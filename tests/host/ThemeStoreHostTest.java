@@ -1,3 +1,4 @@
+import com.gen5w.launcher.ipc.NowPlayingNormalizer;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
 import com.gen5w.launcher.render.SafeThemeZipExtractor;
 import com.gen5w.launcher.store.StoreThemeListing;
@@ -71,6 +72,7 @@ public final class ThemeStoreHostTest {
             testStoreHttpMockClient(tmpRoot);
             testSafeZipExtractorPassAndSecurity(tmpRoot);
             testLegacyThemeBackwardsCompatibility(tmpRoot);
+            testNowPlayingNormalizationAndBitmasks(tmpRoot);
             if (runLive) {
                 testLiveStoreEndpoint(tmpRoot);
             }
@@ -115,8 +117,13 @@ public final class ThemeStoreHostTest {
         com.gen5w.launcher.model.ThemePack pack = com.gen5w.launcher.model.ThemePack.fromJson(json, "bundled:default", "");
         check(pack != null && pack.root != null, "Default layout failed to parse");
         check(json.contains("\"open_theme_store\""), "Default layout must contain front-and-center open_theme_store tile");
+        check(json.contains("\"media.art\"") && json.contains("\"media.title\"") && json.contains("\"media_play_pause\""),
+                "Default layout must showcase composable Now Playing bindings and transport controls");
         check(new File(defLayout.getParentFile(), "icons/store.svg").isFile(), "icons/store.svg missing from default pack");
-        System.out.println("ok  Bundled default layout.json parses cleanly with front-and-center Theme Store tile");
+        for (String ic : new String[] { "play.svg", "pause.svg", "skip_prev.svg", "skip_next.svg", "disc.svg" }) {
+            check(new File(defLayout.getParentFile(), "icons/" + ic).isFile(), "icons/" + ic + " missing from default pack");
+        }
+        System.out.println("ok  Bundled default layout.json parses cleanly with Now Playing + Theme Store showcase");
     }
 
     private static void testCompatibilityAndFormatting() {
@@ -527,6 +534,121 @@ public final class ThemeStoreHostTest {
         check(new File(outDir, "media/unused_old_wallpaper.jpg").isFile()
                 && new File(outDir, "icons/music.svg").isFile(), "Extra assets in legacy ZIP should still extract safely");
         System.out.println("ok  Backwards compatibility verified for legacy v0.1-v0.4.x ThemePack JSON & pre-v0.5.0 ZIPs");
+    }
+
+    private static void testNowPlayingNormalizationAndBitmasks(File tmpRoot) throws Exception {
+        // 1. Idle state defaults cleanly
+        NowPlayingNormalizer.State st = NowPlayingNormalizer.State.IDLE;
+        Map<String, String> idleMap = st.toTelemetryMap(1000L);
+        check("Not Playing".equals(idleMap.get("media.title")), "Idle title mismatch");
+        check("IDLE".equals(idleMap.get("media.state")), "Idle state mismatch");
+        check("0".equals(idleMap.get("media.playing")), "Idle playing flag mismatch");
+
+        // 2. Full CarPlay update with raw artwork bytes & millisecond timing
+        Map<String, Object> cpExtras = new LinkedHashMap<String, Object>();
+        cpExtras.put("filename", "Midnight City");
+        cpExtras.put("artist_name", "M83");
+        cpExtras.put("playstate", Integer.valueOf(1));
+        cpExtras.put("audio_current_time", Long.valueOf(60_000L));
+        cpExtras.put("audio_total_time", Long.valueOf(240_000L));
+        cpExtras.put("artwork_raw_image", JPG_HDR);
+        st = NowPlayingNormalizer.applyBroadcast(st, "com.hkmc.dipoaudio.widgetupdate", cpExtras, 10_000L);
+        Map<String, String> cpMap = st.toTelemetryMap(10_000L);
+        check("CarPlay".equals(cpMap.get("media.source")) && "carplay".equals(cpMap.get("media.source_id")), "CarPlay source mismatch");
+        check("Midnight City".equals(cpMap.get("media.title")) && "M83".equals(cpMap.get("media.artist")), "CarPlay meta mismatch");
+        check("1".equals(cpMap.get("media.playing")) && "PLAYING".equals(cpMap.get("media.state")), "CarPlay playing state mismatch");
+        check("1:00".equals(cpMap.get("media.elapsed")) && "4:00".equals(cpMap.get("media.duration")) && "25".equals(cpMap.get("media.progress")),
+                "CarPlay time/progress mismatch: " + cpMap);
+        check(st.hasArtwork && st.artworkChanged && st.artworkRawBytes == JPG_HDR, "CarPlay raw artwork missing");
+
+        // 3. Partial OEM update_key=0x08 (MASK_CUR_TIME only) must update elapsed time WITHOUT wiping title/artist/art
+        Map<String, Object> partialTick = new LinkedHashMap<String, Object>();
+        partialTick.put("update_key", Integer.valueOf(NowPlayingNormalizer.MASK_CUR_TIME));
+        partialTick.put("audio_current_time", Long.valueOf(120_000L));
+        partialTick.put("filename", ""); // OEM sends empty defaults for unmasked extras!
+        partialTick.put("artwork_raw_image", null);
+        st = NowPlayingNormalizer.applyBroadcast(st, "com.hkmc.dipoaudio.widgetupdate", partialTick, 70_000L);
+        Map<String, String> tickMap = st.toTelemetryMap(70_000L);
+        check("Midnight City".equals(tickMap.get("media.title")) && "M83".equals(tickMap.get("media.artist")),
+                "Partial update_key wiped title/artist!");
+        check(st.hasArtwork && st.artworkRawBytes == JPG_HDR && !st.artworkChanged,
+                "Partial update_key wiped existing album art!");
+        check("2:00".equals(tickMap.get("media.elapsed")) && "50".equals(tickMap.get("media.progress")),
+                "Partial update_key failed to advance elapsed time");
+
+        // 4. Smooth 1s interpolation while playing, and stops advancing when paused
+        Map<String, String> interpMap = st.toTelemetryMap(72_000L);
+        check("2:02".equals(interpMap.get("media.elapsed")), "Smooth interpolation mismatch: " + interpMap.get("media.elapsed"));
+
+        Map<String, Object> pauseEx = new LinkedHashMap<String, Object>();
+        pauseEx.put("update_key", Integer.valueOf(NowPlayingNormalizer.MASK_PLAYSTATE));
+        pauseEx.put("playstate", Integer.valueOf(0));
+        st = NowPlayingNormalizer.applyBroadcast(st, "com.hkmc.dipoaudio.widgetupdate", pauseEx, 72_000L);
+        check("PAUSED".equals(st.toTelemetryMap(75_000L).get("media.state")) && "0".equals(st.toTelemetryMap(75_000L).get("media.playing")),
+                "Pause update_key failed");
+
+        // 5. FM Radio, SiriusXM, Sounds of Nature, Bluetooth device fallback, & Spotify
+        Map<String, Object> fmEx = new LinkedHashMap<String, Object>();
+        fmEx.put("radio_mode", "FM1");
+        fmEx.put("frq_total", Float.valueOf(98.7f));
+        fmEx.put("broad_name", "KOST");
+        fmEx.put("pty_name", "Pop");
+        fmEx.put("HDradio_num", Integer.valueOf(1));
+        st = NowPlayingNormalizer.applyBroadcast(st, "com.hkmc.radio.widgetupdate", fmEx, 80_000L);
+        Map<String, String> fmMap = st.toTelemetryMap(80_000L);
+        check("98.7 FM HD1".equals(fmMap.get("media.title")) && "KOST \u2022 Pop".equals(fmMap.get("media.artist"))
+                && "FM Radio".equals(fmMap.get("media.source")) && "LIVE".equals(fmMap.get("media.elapsed")) && !st.hasArtwork,
+                "FM Radio normalization mismatch: " + fmMap);
+
+        Map<String, Object> sxmEx = new LinkedHashMap<String, Object>();
+        sxmEx.put("title_name", "Titanium");
+        sxmEx.put("artist_name", "David Guetta");
+        sxmEx.put("channel_name", "BPM");
+        sxmEx.put("channel_no", Integer.valueOf(51));
+        st = NowPlayingNormalizer.applyBroadcast(st, "com.hkmc.sxmradio.widgetupdate", sxmEx, 85_000L);
+        Map<String, String> sxmMap = st.toTelemetryMap(85_000L);
+        check("Titanium".equals(sxmMap.get("media.title")) && "David Guetta \u2022 CH 51 BPM".equals(sxmMap.get("media.artist"))
+                && "SiriusXM".equals(sxmMap.get("media.source")), "SiriusXM normalization mismatch: " + sxmMap);
+
+        Map<String, Object> natEx = new LinkedHashMap<String, Object>();
+        natEx.put("title", "forest");
+        natEx.put("playstate", Integer.valueOf(1));
+        st = NowPlayingNormalizer.applyBroadcast(st, "com.hkmc.nature_sound.widgetupdate", natEx, 90_000L);
+        check("Lively Forest".equals(st.toTelemetryMap(90_000L).get("media.title")), "Nature sound humanization mismatch");
+
+        Map<String, Object> spotEx = new LinkedHashMap<String, Object>();
+        spotEx.put("track", "Starboy");
+        spotEx.put("artist", "The Weeknd");
+        spotEx.put("playing", Boolean.TRUE);
+        spotEx.put("length", Long.valueOf(230_000L));
+        spotEx.put("playbackPosition", Long.valueOf(115_000L));
+        st = NowPlayingNormalizer.applyBroadcast(st, "com.spotify.music.metadatachanged", spotEx, 95_000L);
+        Map<String, String> spotMap = st.toTelemetryMap(95_000L);
+        check("Spotify".equals(spotMap.get("media.source")) && "Starboy".equals(spotMap.get("media.title")) && "50".equals(spotMap.get("media.progress")),
+                "Spotify broadcast normalization mismatch: " + spotMap);
+
+        // 6. Verify SafeThemeZipExtractor accepts Now Playing theme bundles (media.art + media_* preset actions)
+        String mediaThemeJson = "{\n"
+                + "  \"formatVersion\": 2,\n"
+                + "  \"id\": \"np-test-theme\",\n"
+                + "  \"name\": \"NP Test\",\n"
+                + "  \"root\": {\n"
+                + "    \"id\": \"r\", \"type\": \"panel\", \"layout\": \"flex_row\",\n"
+                + "    \"children\": [\n"
+                + "      {\"id\": \"art\", \"kind\": \"image\", \"telemetryKey\": \"media.art\", \"icon\": \"icons/disc.svg\", \"scaleType\": \"cover\", \"action\": {\"type\": \"preset\", \"cmd\": \"media_open\"}},\n"
+                + "      {\"id\": \"play\", \"kind\": \"icon\", \"telemetryKey\": \"media.playing\", \"icon\": \"icons/play.svg\", \"action\": {\"type\": \"preset\", \"cmd\": \"media_play_pause\"}}\n"
+                + "    ]\n"
+                + "  }\n"
+                + "}\n";
+        Map<String, byte[]> npFiles = new LinkedHashMap<String, byte[]>();
+        npFiles.put("layout.json", mediaThemeJson.getBytes(StandardCharsets.UTF_8));
+        npFiles.put("icons/disc.svg", VALID_SVGREPO.getBytes(StandardCharsets.UTF_8));
+        npFiles.put("icons/play.svg", VALID_SVGREPO.getBytes(StandardCharsets.UTF_8));
+        File npZip = new File(tmpRoot, "np_theme.zip");
+        writeZip(npZip, npFiles, -1);
+        SafeThemeZipExtractor.ExtractResult npExtracted = SafeThemeZipExtractor.extractSafely(npZip, new File(tmpRoot, "np_out"));
+        check(npExtracted.pack != null && "np-test-theme".equals(npExtracted.pack.id), "Now Playing ZIP failed SafeThemeZipExtractor");
+        System.out.println("ok  NowPlayingNormalizer bitmasks, Radio/SXM/CarPlay/Spotify metadata & ZIP compatibility verified");
     }
 
     private static void check(boolean cond, String msg) {

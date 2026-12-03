@@ -1,0 +1,1138 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Gen5WStudio.Controls;
+using Gen5WStudio.Models;
+using Gen5WStudio.Services;
+
+namespace Gen5WStudio;
+
+public sealed class MainWindow : Window
+{
+    private readonly PackWorkspaceService workspace;
+    private readonly TelemetrySimState sim = new();
+    private ThemePackModel currentPack = new();
+    private LayoutNodeModel? selectedNode;
+    private bool hasActiveTheme;
+    private readonly string? recentStoragePath;
+    private bool suppressEvents;
+    private bool suppressThemeSelect;
+
+    private readonly Stack<string> undoStack = new();
+    private readonly Stack<string> redoStack = new();
+
+    private readonly ComboBox themeSelectorCombo = new() { Width = 190 };
+    private readonly Button saveBtn, saveAsBtn, uploadStoreBtn, recentBtn;
+    private readonly CheckBox topBarCheck = new() { Content = "90px Bar", IsChecked = true };
+    private readonly Slider hvSlider = new() { Width = 70, Minimum = 0, Maximum = 100, Value = 78 };
+    private readonly TextBlock hvReadout = new() { Text = "78%", Width = 36, FontWeight = FontWeight.Bold, Foreground = UiHelpers.AccentBrush, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Slider tempSlider = new() { Width = 58, Minimum = -10, Maximum = 115, Value = 68 };
+    private readonly TextBlock tempReadout = new() { Text = "68\u00B0F", Width = 40, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#FF34D399")), VerticalAlignment = VerticalAlignment.Center };
+    private readonly CheckBox chargingCheck = new() { Content = "Chg" };
+    private readonly CheckBox parkCheck = new() { Content = "Park", IsChecked = true };
+    private readonly CheckBox mediaPlayCheck = new() { Content = "Media", IsChecked = true };
+
+    private readonly Border leftSidebarPanel;
+    private readonly TreeView hierarchyTree = new();
+    private readonly StudioCanvasControl studioCanvas = new();
+    private readonly Border emptyWorkspaceOverlay;
+    private readonly ScrollViewer rightInspectorScroll;
+    private readonly TextBlock statusFooterText = new() { Foreground = UiHelpers.TextMuted, FontSize = 11.5 };
+    private readonly TextBlock workspacePathText = new() { Foreground = UiHelpers.TextMuted, FontSize = 11.5 };
+
+    // Theme & Backdrop inspector controls
+    private readonly TextBox packNameBox = new(), packIdBox = new(), packAuthorBox = new();
+    private readonly ComboBox packCatCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox speedUnitCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox tempUnitCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox bgTypeCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBox bgPrimaryBox = new(), bgSecondaryBox = new(), bgAccentBox = new(), bgAssetBox = new();
+
+    // Node inspector controls
+    private readonly TextBox nodeIdBox = new();
+    private readonly ComboBox nodeTypeCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBox titleBox = new(), subtitleBox = new(), badgeBox = new();
+    private readonly ComboBox sensorCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBox unitBox = new(), minValBox = new(), maxValBox = new();
+    private readonly ComboBox iconCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBox boundsXBox = new(), boundsYBox = new(), boundsWBox = new(), boundsHBox = new();
+    private readonly TextBox widthBox = new(), heightBox = new(), flexBox = new(), gapBox = new(), colsBox = new(), rowsBox = new(), pageTitleBox = new();
+    private readonly CheckBox transparentCheck = new() { Content = "Transparent Background" };
+    private readonly TextBox bgColBox = new(), bgEndColBox = new(), borderColBox = new(), accentColBox = new(), textColBox = new(), subTextColBox = new(), iconTintBox = new();
+    private readonly TextBox cornerRadiusBox = new(), borderWBox = new(), titleSizeBox = new(), subSizeBox = new(), iconSizeBox = new(), opacityBox = new();
+    private readonly ComboBox textAlignCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox fontCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox fontWeightCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox actionPresetCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox actionTypeCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBox actionCmdBox = new(), actionPkgBox = new(), actionClsBox = new();
+    private readonly ComboBox idleEffectCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+
+    public bool HasActiveTheme => hasActiveTheme && workspace.HasActiveTheme;
+
+    public MainWindow() : this(new PackWorkspaceService(), RecentWorkspacesService.DefaultStoragePath) { }
+
+    public MainWindow(PackWorkspaceService customWorkspace, string? customRecentPath)
+    {
+        workspace = customWorkspace;
+        recentStoragePath = customRecentPath;
+        Title = $"Gen5W Studio v{PresetCatalog.StudioVersion} (macOS) \u2014 ThemePack v2 Customizer";
+        Width = 1520;
+        Height = 900;
+        MinWidth = 1180;
+        MinHeight = 720;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        // Top Toolbar
+        var newBtn = UiHelpers.StyledButton("+ New Theme...", "#FF0F766E", "#FF14B8A6");
+        newBtn.Click += async (_, _) => await OnNewThemeClickAsync();
+
+        var openBtn = UiHelpers.StyledButton("Open...");
+        openBtn.Click += async (_, _) => await OnOpenFolderClickAsync();
+
+        recentBtn = UiHelpers.StyledButton("Recent \u25BE");
+        recentBtn.Click += (_, _) => OnRecentClick();
+
+        saveBtn = UiHelpers.StyledButton("Save");
+        saveBtn.Click += (_, _) => SaveCurrentTheme();
+
+        saveAsBtn = UiHelpers.StyledButton("Save As...");
+        saveAsBtn.Click += async (_, _) => await OnSaveAsClickAsync();
+
+        var exportUsbBtn = UiHelpers.StyledButton("Export to USB...", "#FF065F46", "#FF10B981");
+        exportUsbBtn.Click += async (_, _) => await OnExportUsbClickAsync();
+
+        var storeBtn = UiHelpers.StyledButton("Theme Store", "#FF1E3A8A", "#FF3B82F6");
+        storeBtn.Click += async (_, _) => await OnOpenThemeStoreAsync();
+
+        uploadStoreBtn = UiHelpers.StyledButton("Upload to Theme Store", "#FF065F46", "#FF10B981");
+        uploadStoreBtn.Click += async (_, _) => await OnUploadThemeStoreAsync();
+
+        var aiBtn = UiHelpers.StyledButton("AI Context", "#FF4C1D95", "#FF8B5CF6");
+        aiBtn.Click += async (_, _) => await new AiContextDialog(HasActiveTheme ? currentPack : null).ShowDialog(this);
+
+        themeSelectorCombo.SelectionChanged += (_, _) => OnThemeSelectorChanged();
+        topBarCheck.IsCheckedChanged += (_, _) => OnSimChanged();
+        hvSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) OnSimChanged(); };
+        tempSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) OnSimChanged(); };
+        chargingCheck.IsCheckedChanged += (_, _) => OnSimChanged();
+        parkCheck.IsCheckedChanged += (_, _) => OnSimChanged();
+        mediaPlayCheck.IsCheckedChanged += (_, _) => OnSimChanged();
+
+        var topToolbar = new Border
+        {
+            Background = UiHelpers.PanelBg,
+            BorderBrush = UiHelpers.BorderSubtle,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(12, 6),
+            Child = new WrapPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Children =
+                {
+                    new TextBlock { Text = "GEN5W STUDIO", FontWeight = FontWeight.Bold, FontSize = 15, Foreground = UiHelpers.AccentBrush, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) },
+                    newBtn,
+                    new TextBlock { Text = "Theme:", Foreground = UiHelpers.TextMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) },
+                    themeSelectorCombo,
+                    openBtn, recentBtn, saveBtn, saveAsBtn,
+                    exportUsbBtn, storeBtn, uploadStoreBtn, aiBtn,
+                    topBarCheck,
+                    new TextBlock { Text = "HV %", Foreground = UiHelpers.TextMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 2, 0) },
+                    hvSlider, hvReadout,
+                    new TextBlock { Text = "EXT", Foreground = UiHelpers.TextMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 2, 0) },
+                    tempSlider, tempReadout,
+                    chargingCheck, parkCheck, mediaPlayCheck
+                }
+            }
+        };
+
+        // Left Hierarchy
+        hierarchyTree.ItemTemplate = new FuncTreeDataTemplate<LayoutNodeModel>(
+            (n, _) => new TextBlock { Text = n.DisplayLabel, Foreground = UiHelpers.TextPrimary, FontSize = 12 },
+            n => n.TreeChildren ?? Array.Empty<LayoutNodeModel>());
+        hierarchyTree.SelectionChanged += (_, _) =>
+        {
+            if (suppressEvents) return;
+            if (hierarchyTree.SelectedItem is LayoutNodeModel node) SelectNodeFromTree(node);
+        };
+
+        var addPanelBtn = UiHelpers.StyledButton("+ Panel", "#FF1E3A8A", "#FF3B82F6");
+        addPanelBtn.Click += (_, _) => AddChildNode(isPanel: true);
+        var addWidgetBtn = UiHelpers.StyledButton("+ Tile", "#FF0F766E", "#FF14B8A6");
+        addWidgetBtn.Click += (_, _) => AddChildNode(isPanel: false);
+        var addNowPlayingBtn = UiHelpers.StyledButton("+ Now Playing", "#FF1E294B", "#FF60A5FA");
+        addNowPlayingBtn.Click += (_, _) => AddPresetNode(PresetCatalog.CreatePresetNowPlayingCardPanel());
+        var addMiniPlayerBtn = UiHelpers.StyledButton("+ Mini Player", "#FF1E294B", "#FF60A5FA");
+        addMiniPlayerBtn.Click += (_, _) => AddPresetNode(PresetCatalog.CreatePresetNowPlayingStripPanel());
+        var addEvHeroBtn = UiHelpers.StyledButton("+ EV Hero", "#FF0D3B4C", "#FF0284C7");
+        addEvHeroBtn.Click += (_, _) => AddPresetNode(PresetCatalog.CreatePresetEvHeroPanel());
+        var dupBtn = UiHelpers.StyledButton("Duplicate");
+        dupBtn.Click += (_, _) => DuplicateSelectedNode();
+        var delBtn = UiHelpers.StyledButton("Delete", "#FF5F1D1D", "#FFEF4444");
+        delBtn.Click += (_, _) => DeleteSelectedNode();
+        var upBtn = UiHelpers.StyledButton("Up");
+        upBtn.Click += (_, _) => MoveSelectedNode(-1);
+        var downBtn = UiHelpers.StyledButton("Down");
+        downBtn.Click += (_, _) => MoveSelectedNode(1);
+
+        var leftGrid = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        leftGrid.Children.Add(new TextBlock { Text = "LAYOUT HIERARCHY", FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.Parse("#FF7DD3FC")), Margin = new Thickness(2, 2, 0, 8) });
+        Grid.SetRow(hierarchyTree, 1);
+        leftGrid.Children.Add(hierarchyTree);
+        var leftBtns = new WrapPanel { Margin = new Thickness(0, 8, 0, 0), Children = { addPanelBtn, addWidgetBtn, addNowPlayingBtn, addMiniPlayerBtn, addEvHeroBtn, dupBtn, delBtn, upBtn, downBtn } };
+        Grid.SetRow(leftBtns, 2);
+        leftGrid.Children.Add(leftBtns);
+        leftSidebarPanel = new Border
+        {
+            Background = UiHelpers.PanelBg,
+            BorderBrush = UiHelpers.BorderSubtle,
+            BorderThickness = new Thickness(0, 0, 1, 0),
+            Padding = new Thickness(10),
+            Child = leftGrid
+        };
+
+        // Center Canvas + Empty Overlay
+        studioCanvas.NodeSelected += n =>
+        {
+            if (suppressEvents) return;
+            CommitInspectorToSelectedNode();
+            selectedNode = n;
+            BindSelectedInspector();
+        };
+        studioCanvas.PackMutated += () =>
+        {
+            PushUndoSnapshot();
+            BindSelectedInspector();
+            SaveCurrentTheme(quiet: true);
+        };
+
+        var emptyNewBtn = UiHelpers.StyledButton("+ Create New Theme", "#FF0F766E", "#FF14B8A6");
+        emptyNewBtn.Click += async (_, _) => await OnNewThemeClickAsync();
+        var emptyOpenBtn = UiHelpers.StyledButton("Open Theme / Pack Folder...", "#FF1E3A8A", "#FF3B82F6");
+        emptyOpenBtn.Click += async (_, _) => await OnOpenFolderClickAsync();
+        var emptyStoreBtn = UiHelpers.StyledButton("Browse Theme Store", "#FF1E3A8A", "#FF3B82F6");
+        emptyStoreBtn.Click += async (_, _) => await OnOpenThemeStoreAsync();
+        var emptyUsbBtn = UiHelpers.StyledButton("Prepare NEMESIS USB Installer", "#FF065F46", "#FF10B981");
+        emptyUsbBtn.Click += async (_, _) => await OnExportUsbClickAsync();
+
+        emptyWorkspaceOverlay = new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#E6070B12")),
+            Child = new StackPanel
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Spacing = 12,
+                MaxWidth = 520,
+                Children =
+                {
+                    new TextBlock { Text = $"GEN5W STUDIO v{PresetCatalog.StudioVersion} (macOS)", FontSize = 22, FontWeight = FontWeight.Bold, Foreground = UiHelpers.AccentBrush, HorizontalAlignment = HorizontalAlignment.Center },
+                    new TextBlock { Text = "Create a new theme, open an existing ThemePack folder, or download community themes from market.ioniqthemes.com.", TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, Foreground = UiHelpers.TextMuted },
+                    new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Children = { emptyNewBtn, emptyOpenBtn, emptyStoreBtn, emptyUsbBtn } }
+                }
+            }
+        };
+
+        var centerHost = new Grid { Margin = new Thickness(10), Children = { studioCanvas, emptyWorkspaceOverlay } };
+
+        // Right Inspector
+        rightInspectorScroll = BuildInspectorPanel();
+
+        var workbench = new Grid { ColumnDefinitions = new ColumnDefinitions("290,*,410") };
+        workbench.Children.Add(leftSidebarPanel);
+        Grid.SetColumn(centerHost, 1); workbench.Children.Add(centerHost);
+        var rightWrap = new Border
+        {
+            Background = UiHelpers.PanelBg,
+            BorderBrush = UiHelpers.BorderSubtle,
+            BorderThickness = new Thickness(1, 0, 0, 0),
+            Padding = new Thickness(12),
+            Child = rightInspectorScroll
+        };
+        Grid.SetColumn(rightWrap, 2); workbench.Children.Add(rightWrap);
+
+        var footerBar = new Border
+        {
+            Background = UiHelpers.PanelBg,
+            BorderBrush = UiHelpers.BorderSubtle,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(12, 5),
+            Child = new DockPanel
+            {
+                Children = { workspacePathText, statusFooterText }
+            }
+        };
+        DockPanel.SetDock(workspacePathText, Dock.Right);
+
+        var shell = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
+        shell.Children.Add(topToolbar);
+        Grid.SetRow(workbench, 1); shell.Children.Add(workbench);
+        Grid.SetRow(footerBar, 2); shell.Children.Add(footerBar);
+        Content = shell;
+
+        KeyDown += (_, e) =>
+        {
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Meta) || e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            {
+                if (e.Key == Key.Z) { PerformUndo(); e.Handled = true; }
+                else if (e.Key == Key.Y) { PerformRedo(); e.Handled = true; }
+                else if (e.Key == Key.S) { SaveCurrentTheme(); e.Handled = true; }
+            }
+        };
+
+        PopulateStaticDropdowns();
+        ApplyWorkspaceActiveState();
+    }
+
+    private ScrollViewer BuildInspectorPanel()
+    {
+        var sp = new StackPanel { Spacing = 4 };
+
+        var importBgBtn = UiHelpers.StyledButton("Import Wallpaper...", "#FF0F766E", "#FF14B8A6");
+        importBgBtn.Click += async (_, _) => await OnImportWallpaperAsync();
+        var importVideoBtn = UiHelpers.StyledButton("Import GIF/Video...", "#FF4C1D95", "#FF8B5CF6");
+        importVideoBtn.Click += async (_, _) => await OnImportAnimatedBackdropAsync();
+        var importIconBtn = UiHelpers.StyledButton("Import SVG/Img...");
+        importIconBtn.Click += async (_, _) => await OnImportIconOrImageAsync();
+        var importFontBtn = UiHelpers.StyledButton("Import Font...");
+        importFontBtn.Click += async (_, _) => await OnImportFontAsync();
+
+        sp.Children.Add(UiHelpers.SectionHeader("THEME & BACKDROP"));
+        sp.Children.Add(UiHelpers.FieldLabel("Theme Name")); sp.Children.Add(packNameBox);
+        sp.Children.Add(UiHelpers.FieldLabel("Theme ID")); sp.Children.Add(packIdBox);
+        sp.Children.Add(UiHelpers.FieldLabel("Author")); sp.Children.Add(packAuthorBox);
+        sp.Children.Add(UiHelpers.FieldLabel("Category")); sp.Children.Add(packCatCombo);
+        sp.Children.Add(UiHelpers.FieldLabel("Speed Unit / Temp Unit"));
+        sp.Children.Add(TwoCol(speedUnitCombo, tempUnitCombo));
+        sp.Children.Add(UiHelpers.FieldLabel("Background Type")); sp.Children.Add(bgTypeCombo);
+        sp.Children.Add(UiHelpers.FieldLabel("Backdrop Primary / Secondary"));
+        sp.Children.Add(TwoCol(WithPicker(bgPrimaryBox), WithPicker(bgSecondaryBox)));
+        sp.Children.Add(UiHelpers.FieldLabel("Backdrop Accent / Asset Path"));
+        sp.Children.Add(TwoCol(WithPicker(bgAccentBox), bgAssetBox));
+        sp.Children.Add(new WrapPanel { Margin = new Thickness(0, 4, 0, 4), Children = { importBgBtn, importVideoBtn, importIconBtn, importFontBtn } });
+
+        sp.Children.Add(UiHelpers.SectionHeader("SELECTED NODE"));
+        sp.Children.Add(TwoCol(Labeled("ID", nodeIdBox), Labeled("Kind / Layout", nodeTypeCombo)));
+        sp.Children.Add(UiHelpers.FieldLabel("Title / Text (supports {hv.soc})")); sp.Children.Add(titleBox);
+        sp.Children.Add(TwoCol(Labeled("Subtitle", subtitleBox), Labeled("Badge", badgeBox)));
+        sp.Children.Add(UiHelpers.FieldLabel("Telemetry Sensor")); sp.Children.Add(sensorCombo);
+        sp.Children.Add(ThreeCol(Labeled("Unit", unitBox), Labeled("Min", minValBox), Labeled("Max", maxValBox)));
+        sp.Children.Add(UiHelpers.FieldLabel("Icon / Image Asset")); sp.Children.Add(iconCombo);
+
+        sp.Children.Add(UiHelpers.SectionHeader("LAYOUT & GEOMETRY"));
+        sp.Children.Add(FourCol(Labeled("X", boundsXBox), Labeled("Y", boundsYBox), Labeled("W", boundsWBox), Labeled("H", boundsHBox)));
+        sp.Children.Add(FourCol(Labeled("Width", widthBox), Labeled("Height", heightBox), Labeled("Flex", flexBox), Labeled("Gap", gapBox)));
+        sp.Children.Add(ThreeCol(Labeled("Cols", colsBox), Labeled("Rows", rowsBox), Labeled("PageTitle", pageTitleBox)));
+
+        sp.Children.Add(UiHelpers.SectionHeader("STYLE & TYPOGRAPHY"));
+        sp.Children.Add(transparentCheck);
+        sp.Children.Add(TwoCol(Labeled("BgColor", WithPicker(bgColBox)), Labeled("BgEndColor", WithPicker(bgEndColBox))));
+        sp.Children.Add(TwoCol(Labeled("BorderColor", WithPicker(borderColBox)), Labeled("AccentColor", WithPicker(accentColBox))));
+        sp.Children.Add(TwoCol(Labeled("TextColor", WithPicker(textColBox)), Labeled("SubTextColor", WithPicker(subTextColBox))));
+        sp.Children.Add(TwoCol(Labeled("IconTint", WithPicker(iconTintBox)), Labeled("Opacity (0-1)", opacityBox)));
+        sp.Children.Add(FourCol(Labeled("Radius", cornerRadiusBox), Labeled("BorderW", borderWBox), Labeled("TitlePx", titleSizeBox), Labeled("SubPx", subSizeBox)));
+        sp.Children.Add(TwoCol(Labeled("IconSizePx", iconSizeBox), Labeled("Align", textAlignCombo)));
+        sp.Children.Add(TwoCol(Labeled("Font", fontCombo), Labeled("Weight", fontWeightCombo)));
+
+        sp.Children.Add(UiHelpers.SectionHeader("TAP ACTION & ANIMATION"));
+        sp.Children.Add(UiHelpers.FieldLabel("Action Preset")); sp.Children.Add(actionPresetCombo);
+        sp.Children.Add(TwoCol(Labeled("Action Type", actionTypeCombo), Labeled("Cmd", actionCmdBox)));
+        sp.Children.Add(TwoCol(Labeled("Package", actionPkgBox), Labeled("Class", actionClsBox)));
+        sp.Children.Add(UiHelpers.FieldLabel("Idle Animation")); sp.Children.Add(idleEffectCombo);
+
+        var applyBtn = UiHelpers.StyledButton("Apply Inspector Changes", "#FF1E3A8A", "#FF3B82F6");
+        applyBtn.Margin = new Thickness(0, 10, 0, 16);
+        applyBtn.Click += (_, _) => CommitInspectorToSelectedNode();
+        sp.Children.Add(applyBtn);
+
+        WireAutoCommit(packNameBox, packIdBox, packAuthorBox, bgPrimaryBox, bgSecondaryBox, bgAccentBox, bgAssetBox,
+            nodeIdBox, titleBox, subtitleBox, badgeBox, unitBox, minValBox, maxValBox,
+            boundsXBox, boundsYBox, boundsWBox, boundsHBox, widthBox, heightBox, flexBox, gapBox, colsBox, rowsBox, pageTitleBox,
+            bgColBox, bgEndColBox, borderColBox, accentColBox, textColBox, subTextColBox, iconTintBox,
+            cornerRadiusBox, borderWBox, titleSizeBox, subSizeBox, iconSizeBox, opacityBox, actionCmdBox, actionPkgBox, actionClsBox);
+
+        WireComboCommit(packCatCombo, speedUnitCombo, tempUnitCombo, bgTypeCombo, nodeTypeCombo, sensorCombo,
+            iconCombo, textAlignCombo, fontCombo, fontWeightCombo, actionTypeCombo, idleEffectCombo);
+        transparentCheck.IsCheckedChanged += (_, _) => { if (!suppressEvents) CommitInspectorToSelectedNode(); };
+        actionPresetCombo.SelectionChanged += (_, _) => OnActionPresetPicked();
+
+        return new ScrollViewer { Content = sp };
+    }
+
+    private Control WithPicker(TextBox tb)
+    {
+        var btn = new Button { Content = "\u25A3", Padding = new Thickness(6, 2), Margin = new Thickness(4, 0, 0, 0) };
+        btn.Click += async (_, _) =>
+        {
+            var dlg = new ColorPickerDialog(tb.Text);
+            await dlg.ShowDialog(this);
+            if (dlg.Accepted) { tb.Text = dlg.ResultHex; CommitInspectorToSelectedNode(); }
+        };
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        g.Children.Add(tb);
+        Grid.SetColumn(btn, 1); g.Children.Add(btn);
+        return g;
+    }
+
+    private static StackPanel Labeled(string label, Control c) => new() { Children = { UiHelpers.FieldLabel(label), c } };
+    private static Grid TwoCol(Control a, Control b) { var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") }; a.Margin = new Thickness(0, 0, 4, 0); b.Margin = new Thickness(4, 0, 0, 0); g.Children.Add(a); Grid.SetColumn(b, 1); g.Children.Add(b); return g; }
+    private static Grid ThreeCol(Control a, Control b, Control c) { var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*") }; a.Margin = new Thickness(0, 0, 3, 0); b.Margin = new Thickness(3, 0, 3, 0); c.Margin = new Thickness(3, 0, 0, 0); g.Children.Add(a); Grid.SetColumn(b, 1); g.Children.Add(b); Grid.SetColumn(c, 2); g.Children.Add(c); return g; }
+    private static Grid FourCol(Control a, Control b, Control c, Control d) { var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*,*,*") }; a.Margin = new Thickness(0, 0, 3, 0); b.Margin = new Thickness(2, 0, 2, 0); c.Margin = new Thickness(2, 0, 2, 0); d.Margin = new Thickness(3, 0, 0, 0); g.Children.Add(a); Grid.SetColumn(b, 1); g.Children.Add(b); Grid.SetColumn(c, 2); g.Children.Add(c); Grid.SetColumn(d, 3); g.Children.Add(d); return g; }
+
+    private void WireAutoCommit(params TextBox[] boxes)
+    {
+        foreach (var b in boxes) b.LostFocus += (_, _) => { if (!suppressEvents) CommitInspectorToSelectedNode(); };
+    }
+
+    private void WireComboCommit(params ComboBox[] combos)
+    {
+        foreach (var c in combos) c.SelectionChanged += (_, _) => { if (!suppressEvents) CommitInspectorToSelectedNode(); };
+    }
+
+    private void PopulateStaticDropdowns()
+    {
+        foreach (string c in PresetCatalog.ThemeCategories) packCatCombo.Items.Add(c);
+        speedUnitCombo.Items.Add("mph"); speedUnitCombo.Items.Add("kmh");
+        tempUnitCombo.Items.Add("F"); tempUnitCombo.Items.Add("C");
+        foreach (string b in PresetCatalog.BackgroundTypes) bgTypeCombo.Items.Add(b);
+
+        foreach (string k in new[] { "freeform", "flex_row", "flex_col", "grid", "pager" }) nodeTypeCombo.Items.Add(k);
+        foreach (string k in PresetCatalog.WidgetKinds) nodeTypeCombo.Items.Add(k);
+
+        foreach (var s in PresetCatalog.TelemetrySensors) if (!s.IsHeader) sensorCombo.Items.Add(s.Key);
+        foreach (string f in PresetCatalog.FontPresets) fontCombo.Items.Add(f);
+        fontWeightCombo.Items.Add(""); fontWeightCombo.Items.Add("normal"); fontWeightCombo.Items.Add("bold");
+        textAlignCombo.Items.Add("left"); textAlignCombo.Items.Add("center"); textAlignCombo.Items.Add("right");
+        foreach (string fx in PresetCatalog.IdleEffects) idleEffectCombo.Items.Add(fx);
+        foreach (var a in PresetCatalog.ActionPresets) if (!a.IsHeader) actionPresetCombo.Items.Add(a);
+        foreach (string at in new[] { "none", "preset", "car_cmd", "open_car_controls", "open_drawer", "open_theme_store", "open_themes", "open_switcher", "open_stock_tester", "launch_stock", "launch_climate", "goto_page", "toggle_bar", "cycle_sound", "toggle_bg", "launch", "broadcast", "root_start", "root_service", "root_broadcast" })
+            actionTypeCombo.Items.Add(at);
+    }
+
+    private void ApplyWorkspaceActiveState()
+    {
+        bool active = HasActiveTheme;
+        emptyWorkspaceOverlay.IsVisible = !active;
+        leftSidebarPanel.IsEnabled = active;
+        rightInspectorScroll.IsEnabled = active;
+        saveBtn.IsEnabled = active;
+        saveAsBtn.IsEnabled = active;
+        uploadStoreBtn.IsEnabled = active;
+        themeSelectorCombo.IsEnabled = active;
+        if (!active)
+        {
+            hierarchyTree.ItemsSource = null;
+            studioCanvas.Bind(null, null, sim, null);
+            workspacePathText.Text = "No theme open";
+            statusFooterText.Text = "Ready";
+        }
+    }
+
+    private void RefreshThemeSelectorCombo(string? selectDir = null)
+    {
+        suppressThemeSelect = true;
+        try
+        {
+            themeSelectorCombo.Items.Clear();
+            var list = workspace.ListActivePackThemes();
+            int selIdx = 0;
+            for (int i = 0; i < list.Count; i++)
+            {
+                themeSelectorCombo.Items.Add(list[i]);
+                if (!string.IsNullOrEmpty(selectDir) && string.Equals(list[i].Directory, selectDir, StringComparison.OrdinalIgnoreCase))
+                    selIdx = i;
+            }
+            if (list.Count > 0) themeSelectorCombo.SelectedIndex = selIdx;
+        }
+        finally { suppressThemeSelect = false; }
+    }
+
+    private void RefreshIconsAndFontsDropdowns()
+    {
+        iconCombo.Items.Clear();
+        iconCombo.Items.Add("");
+        foreach (string i in PresetCatalog.BuiltInIcons) iconCombo.Items.Add(i);
+        if (HasActiveTheme && Directory.Exists(workspace.WorkspaceDir))
+        {
+            foreach (string sub in new[] { "icons", "img" })
+            {
+                string d = Path.Combine(workspace.WorkspaceDir, sub);
+                if (Directory.Exists(d))
+                    foreach (string f in Directory.GetFiles(d))
+                    {
+                        string rel = sub + "/" + Path.GetFileName(f);
+                        if (!iconCombo.Items.Contains(rel)) iconCombo.Items.Add(rel);
+                    }
+            }
+        }
+        fontCombo.Items.Clear();
+        foreach (string f in PresetCatalog.FontPresets) fontCombo.Items.Add(f);
+        foreach (string f in workspace.ListAvailableFonts()) if (!fontCombo.Items.Contains(f)) fontCombo.Items.Add(f);
+    }
+
+    private void BindWholePack(LayoutNodeModel? selectTarget)
+    {
+        suppressEvents = true;
+        try
+        {
+            packNameBox.Text = currentPack.Name;
+            packIdBox.Text = currentPack.Id;
+            packAuthorBox.Text = currentPack.Author;
+            packCatCombo.SelectedItem = currentPack.Category;
+            speedUnitCombo.SelectedItem = currentPack.Tokens.SpeedUnit;
+            tempUnitCombo.SelectedItem = currentPack.Tokens.TempUnit;
+            bgTypeCombo.SelectedItem = currentPack.Background.Type;
+            bgPrimaryBox.Text = currentPack.Background.PrimaryColor;
+            bgSecondaryBox.Text = currentPack.Background.SecondaryColor;
+            bgAccentBox.Text = currentPack.Background.AccentColor;
+            bgAssetBox.Text = currentPack.Background.Type == "animated_frames" ? currentPack.Background.FramesDir : currentPack.Background.BitmapAsset;
+            topBarCheck.IsChecked = currentPack.Tokens.ShowSystemBar;
+            hierarchyTree.ItemsSource = new[] { currentPack.Root };
+            selectedNode = selectTarget ?? currentPack.Root;
+            hierarchyTree.SelectedItem = selectedNode;
+            BindSelectedInspector();
+            studioCanvas.Bind(currentPack, workspace, sim, selectedNode);
+        }
+        finally { suppressEvents = false; }
+    }
+
+    private void SelectNodeFromTree(LayoutNodeModel node)
+    {
+        CommitInspectorToSelectedNode();
+        selectedNode = node;
+        BindSelectedInspector();
+        studioCanvas.SetSelected(node);
+    }
+
+    private void BindSelectedInspector()
+    {
+        if (selectedNode == null) return;
+        suppressEvents = true;
+        try
+        {
+            var n = selectedNode;
+            nodeIdBox.Text = n.Id;
+            nodeTypeCombo.SelectedItem = n.IsPanel ? (n.Layout ?? "flex_col") : (n.Kind ?? "tile");
+            titleBox.Text = n.Title ?? "";
+            subtitleBox.Text = n.Subtitle ?? "";
+            badgeBox.Text = n.BadgeText ?? "";
+            sensorCombo.SelectedItem = n.TelemetryKey ?? "";
+            unitBox.Text = n.Unit ?? "";
+            minValBox.Text = n.MinValue?.ToString(CultureInfo.InvariantCulture) ?? "";
+            maxValBox.Text = n.MaxValue?.ToString(CultureInfo.InvariantCulture) ?? "";
+            iconCombo.SelectedItem = n.Icon ?? "";
+
+            if (n.Bounds is { Length: >= 4 })
+            {
+                boundsXBox.Text = n.Bounds[0].ToString(CultureInfo.InvariantCulture);
+                boundsYBox.Text = n.Bounds[1].ToString(CultureInfo.InvariantCulture);
+                boundsWBox.Text = n.Bounds[2].ToString(CultureInfo.InvariantCulture);
+                boundsHBox.Text = n.Bounds[3].ToString(CultureInfo.InvariantCulture);
+            }
+            else if (studioCanvas.TryGetNodeLocalRefRect(n, out Rect lr))
+            {
+                boundsXBox.Text = Math.Round(lr.X).ToString(CultureInfo.InvariantCulture);
+                boundsYBox.Text = Math.Round(lr.Y).ToString(CultureInfo.InvariantCulture);
+                boundsWBox.Text = Math.Round(lr.Width).ToString(CultureInfo.InvariantCulture);
+                boundsHBox.Text = Math.Round(lr.Height).ToString(CultureInfo.InvariantCulture);
+            }
+            else { boundsXBox.Text = boundsYBox.Text = boundsWBox.Text = boundsHBox.Text = ""; }
+
+            widthBox.Text = n.Width?.ToString(CultureInfo.InvariantCulture) ?? "";
+            heightBox.Text = n.Height?.ToString(CultureInfo.InvariantCulture) ?? "";
+            flexBox.Text = n.FlexWeight?.ToString(CultureInfo.InvariantCulture) ?? "";
+            gapBox.Text = n.GapPx?.ToString(CultureInfo.InvariantCulture) ?? "";
+            colsBox.Text = n.Columns?.ToString(CultureInfo.InvariantCulture) ?? "";
+            rowsBox.Text = n.Rows?.ToString(CultureInfo.InvariantCulture) ?? "";
+            pageTitleBox.Text = n.PageTitle ?? "";
+
+            var st = n.Style;
+            transparentCheck.IsChecked = st?.Transparent == true;
+            bgColBox.Text = st?.BgColor ?? "";
+            bgEndColBox.Text = st?.BgEndColor ?? "";
+            borderColBox.Text = st?.BorderColor ?? "";
+            accentColBox.Text = st?.AccentColor ?? "";
+            textColBox.Text = st?.TextColor ?? "";
+            subTextColBox.Text = st?.SubTextColor ?? "";
+            iconTintBox.Text = st?.IconTint ?? "";
+            cornerRadiusBox.Text = st?.CornerRadiusPx?.ToString(CultureInfo.InvariantCulture) ?? "";
+            borderWBox.Text = st?.BorderWidthPx?.ToString(CultureInfo.InvariantCulture) ?? "";
+            titleSizeBox.Text = st?.TitleSizePx?.ToString(CultureInfo.InvariantCulture) ?? "";
+            subSizeBox.Text = st?.SubtitleSizePx?.ToString(CultureInfo.InvariantCulture) ?? "";
+            iconSizeBox.Text = st?.IconSizePx?.ToString(CultureInfo.InvariantCulture) ?? "";
+            opacityBox.Text = st?.Opacity?.ToString(CultureInfo.InvariantCulture) ?? "";
+            textAlignCombo.SelectedItem = st?.TextAlign ?? "left";
+            fontCombo.SelectedItem = st?.FontFamily ?? "";
+            fontWeightCombo.SelectedItem = st?.FontWeight ?? "";
+
+            actionTypeCombo.SelectedItem = n.Action?.Type ?? "none";
+            actionCmdBox.Text = n.Action?.Cmd ?? "";
+            actionPkgBox.Text = n.Action?.Package ?? "";
+            actionClsBox.Text = n.Action?.Class ?? "";
+            idleEffectCombo.SelectedItem = n.Animation?.IdleEffect ?? "none";
+        }
+        finally { suppressEvents = false; }
+    }
+
+    private void CommitInspectorToSelectedNode()
+    {
+        if (!HasActiveTheme || selectedNode == null) return;
+        PushUndoSnapshot();
+
+        currentPack.Name = string.IsNullOrWhiteSpace(packNameBox.Text) ? currentPack.Name : packNameBox.Text.Trim();
+        currentPack.Id = PackWorkspaceService.SanitizeId(packIdBox.Text);
+        currentPack.Author = packAuthorBox.Text?.Trim() ?? "";
+        if (packCatCombo.SelectedItem is string cat) currentPack.Category = cat;
+        if (speedUnitCombo.SelectedItem is string su) currentPack.Tokens.SpeedUnit = su;
+        if (tempUnitCombo.SelectedItem is string tu) currentPack.Tokens.TempUnit = tu;
+        if (bgTypeCombo.SelectedItem is string bgt) currentPack.Background.Type = bgt;
+        if (!string.IsNullOrWhiteSpace(bgPrimaryBox.Text)) currentPack.Background.PrimaryColor = bgPrimaryBox.Text.Trim();
+        if (!string.IsNullOrWhiteSpace(bgSecondaryBox.Text)) currentPack.Background.SecondaryColor = bgSecondaryBox.Text.Trim();
+        if (!string.IsNullOrWhiteSpace(bgAccentBox.Text)) currentPack.Background.AccentColor = bgAccentBox.Text.Trim();
+        if (currentPack.Background.Type == "animated_frames") currentPack.Background.FramesDir = NullIfBlank(bgAssetBox.Text);
+        else if (currentPack.Background.Type == "bitmap") currentPack.Background.BitmapAsset = NullIfBlank(bgAssetBox.Text);
+
+        var n = selectedNode;
+        if (!string.IsNullOrWhiteSpace(nodeIdBox.Text)) n.Id = nodeIdBox.Text.Trim();
+        if (nodeTypeCombo.SelectedItem is string nt)
+        {
+            bool isPanelType = nt is "freeform" or "flex_row" or "flex_col" or "grid" or "pager";
+            if (isPanelType)
+            {
+                bool wasGrid = n.IsPanel && string.Equals(n.Layout, "grid", StringComparison.OrdinalIgnoreCase);
+                n.Type = "panel";
+                n.Layout = nt;
+                n.Kind = null;
+                n.Children ??= new List<LayoutNodeModel>();
+                if (nt == "freeform" && wasGrid && n.Children.Count > 0)
+                {
+                    foreach (var ch in n.Children)
+                    {
+                        if (ch.Bounds == null && studioCanvas.TryGetNodeLocalRefRect(ch, out Rect lr))
+                            ch.Bounds = new[] { Math.Round(lr.X), Math.Round(lr.Y), Math.Round(lr.Width), Math.Round(lr.Height) };
+                    }
+                }
+            }
+            else if (!ReferenceEquals(n, currentPack.Root))
+            {
+                n.Type = null;
+                n.Layout = null;
+                n.Kind = nt;
+            }
+        }
+
+        n.Title = NullIfBlank(titleBox.Text);
+        n.Subtitle = NullIfBlank(subtitleBox.Text);
+        n.BadgeText = NullIfBlank(badgeBox.Text);
+        n.TelemetryKey = NullIfBlank(sensorCombo.SelectedItem as string);
+        n.Unit = NullIfBlank(unitBox.Text);
+        n.MinValue = TryParseDouble(minValBox.Text);
+        n.MaxValue = TryParseDouble(maxValBox.Text);
+        n.Icon = NullIfBlank(iconCombo.SelectedItem as string);
+
+        if (FindParent(currentPack.Root, n)?.Layout == "freeform"
+            && double.TryParse(boundsXBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double bx)
+            && double.TryParse(boundsYBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double by)
+            && double.TryParse(boundsWBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double bw)
+            && double.TryParse(boundsHBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double bh))
+        {
+            n.Bounds = new[] { bx, by, Math.Max(20, bw), Math.Max(20, bh) };
+        }
+
+        n.Width = TryParseInt(widthBox.Text);
+        n.Height = TryParseInt(heightBox.Text);
+        n.FlexWeight = TryParseDouble(flexBox.Text);
+        n.GapPx = TryParseInt(gapBox.Text);
+        n.Columns = TryParseInt(colsBox.Text);
+        n.Rows = TryParseInt(rowsBox.Text);
+        n.PageTitle = NullIfBlank(pageTitleBox.Text);
+
+        n.Style ??= new WidgetStyleModel();
+        n.Style.Transparent = transparentCheck.IsChecked == true ? true : null;
+        n.Style.BgColor = NullIfBlank(bgColBox.Text);
+        n.Style.BgEndColor = NullIfBlank(bgEndColBox.Text);
+        n.Style.BorderColor = NullIfBlank(borderColBox.Text);
+        n.Style.AccentColor = NullIfBlank(accentColBox.Text);
+        n.Style.TextColor = NullIfBlank(textColBox.Text);
+        n.Style.SubTextColor = NullIfBlank(subTextColBox.Text);
+        n.Style.IconTint = NullIfBlank(iconTintBox.Text);
+        n.Style.CornerRadiusPx = TryParseInt(cornerRadiusBox.Text);
+        n.Style.BorderWidthPx = TryParseInt(borderWBox.Text);
+        n.Style.TitleSizePx = TryParseDouble(titleSizeBox.Text);
+        n.Style.SubtitleSizePx = TryParseDouble(subSizeBox.Text);
+        n.Style.IconSizePx = TryParseInt(iconSizeBox.Text);
+        n.Style.Opacity = TryParseDouble(opacityBox.Text);
+        n.Style.TextAlign = NullIfBlank(textAlignCombo.SelectedItem as string);
+        n.Style.FontFamily = NullIfBlank(fontCombo.SelectedItem as string);
+        n.Style.FontWeight = NullIfBlank(fontWeightCombo.SelectedItem as string);
+
+        string actType = actionTypeCombo.SelectedItem as string ?? "none";
+        if (actType == "none") n.Action = null;
+        else
+        {
+            n.Action ??= new ActionSpecModel();
+            n.Action.Type = actType;
+            n.Action.Cmd = NullIfBlank(actionCmdBox.Text);
+            n.Action.Package = NullIfBlank(actionPkgBox.Text);
+            n.Action.Class = NullIfBlank(actionClsBox.Text);
+        }
+
+        string idleFx = idleEffectCombo.SelectedItem as string ?? "none";
+        if (idleFx == "none") { if (n.Animation != null) n.Animation.IdleEffect = null; }
+        else { n.Animation ??= new AnimationSpecModel(); n.Animation.IdleEffect = idleFx; }
+
+        n.NotifyLabelChanged();
+        studioCanvas.Bind(currentPack, workspace, sim, selectedNode);
+        SaveCurrentTheme(quiet: true);
+    }
+
+    private void OnActionPresetPicked()
+    {
+        if (suppressEvents || selectedNode == null || actionPresetCombo.SelectedItem is not ActionPresetOption opt) return;
+        suppressEvents = true;
+        try
+        {
+            actionTypeCombo.SelectedItem = opt.ActionType;
+            actionCmdBox.Text = opt.Cmd;
+            if (!string.IsNullOrEmpty(opt.DefaultIcon)) iconCombo.SelectedItem = opt.DefaultIcon;
+            if (!string.IsNullOrEmpty(opt.DefaultTitle)) titleBox.Text = opt.DefaultTitle;
+            if (!string.IsNullOrEmpty(opt.DefaultSubtitle)) subtitleBox.Text = opt.DefaultSubtitle;
+            if (!string.IsNullOrEmpty(opt.DefaultSensorKey)) sensorCombo.SelectedItem = opt.DefaultSensorKey;
+        }
+        finally { suppressEvents = false; }
+        CommitInspectorToSelectedNode();
+    }
+
+    private void OnSimChanged()
+    {
+        sim.HvSoc = Math.Round(hvSlider.Value);
+        sim.OutsideTempF = Math.Round(tempSlider.Value);
+        sim.Charging = chargingCheck.IsChecked == true;
+        sim.InPark = parkCheck.IsChecked == true;
+        sim.MediaPlaying = mediaPlayCheck.IsChecked == true;
+        hvReadout.Text = $"{sim.HvSoc:0}%";
+        tempReadout.Text = currentPack.Tokens.TempUnit == "C"
+            ? $"{Math.Round((sim.OutsideTempF - 32.0) * 5.0 / 9.0):0}\u00B0C"
+            : $"{sim.OutsideTempF:0}\u00B0F";
+        if (HasActiveTheme)
+        {
+            currentPack.Tokens.ShowSystemBar = topBarCheck.IsChecked == true;
+            studioCanvas.Bind(currentPack, workspace, sim, selectedNode);
+        }
+    }
+
+    private void OnThemeSelectorChanged()
+    {
+        if (suppressThemeSelect || themeSelectorCombo.SelectedItem is not ThemeLibraryEntry entry) return;
+        if (HasActiveTheme) workspace.SaveCurrentTheme(currentPack);
+        currentPack = workspace.SwitchToThemeDirectory(entry.Directory);
+        currentPack.Normalize();
+        ResetUndoHistory();
+        RefreshIconsAndFontsDropdowns();
+        BindWholePack(currentPack.Root);
+        workspacePathText.Text = "Theme folder: " + workspace.WorkspaceDir;
+    }
+
+    private void AddPresetNode(LayoutNodeModel preset)
+    {
+        if (!HasActiveTheme) return;
+        var parent = (selectedNode != null && selectedNode.IsPanel) ? selectedNode : (FindParent(currentPack.Root, selectedNode) ?? currentPack.Root);
+        if (parent.Layout == "pager" && parent.Children != null && parent.Children.Count > 0)
+        {
+            parent = parent.Children[0];
+        }
+        parent.Children ??= new List<LayoutNodeModel>();
+        PushUndoSnapshot();
+        if (parent.Layout == "freeform" && preset.Bounds == null)
+        {
+            double w = preset.Width is > 0 ? preset.Width.Value : 420;
+            double h = preset.Height is > 0 ? preset.Height.Value : 240;
+            double x = Math.Clamp(60 + parent.Children.Count * 20, 0, Math.Max(0, 1920 - w));
+            double y = Math.Clamp(120 + parent.Children.Count * 16, 0, Math.Max(0, 720 - h));
+            preset.Bounds = new double[] { x, y, w, h };
+        }
+        parent.Children.Add(preset);
+        parent.IsExpanded = true;
+        BindWholePack(preset);
+        SaveCurrentTheme(quiet: true);
+    }
+
+    private void AddChildNode(bool isPanel)
+    {
+        if (!HasActiveTheme) return;
+        var parent = (selectedNode != null && selectedNode.IsPanel) ? selectedNode : (FindParent(currentPack.Root, selectedNode) ?? currentPack.Root);
+        parent.Children ??= new List<LayoutNodeModel>();
+        PushUndoSnapshot();
+        var node = isPanel
+            ? new LayoutNodeModel { Id = "panel_" + (parent.Children.Count + 1), Type = "panel", Layout = "flex_col", Children = new List<LayoutNodeModel>(), Bounds = new double[] { 60, 60, 420, 260 } }
+            : new LayoutNodeModel { Id = "tile_" + (parent.Children.Count + 1), Kind = "tile", Title = "New Tile", Icon = "icons/apps.svg", Bounds = new double[] { 80, 80, 260, 150 } };
+        parent.Children.Add(node);
+        BindWholePack(node);
+        SaveCurrentTheme(quiet: true);
+    }
+
+    private void DuplicateSelectedNode()
+    {
+        if (!HasActiveTheme || selectedNode == null || ReferenceEquals(selectedNode, currentPack.Root)) return;
+        var parent = FindParent(currentPack.Root, selectedNode);
+        if (parent?.Children == null) return;
+        PushUndoSnapshot();
+        var clone = selectedNode.DeepCloneWithFreshIds();
+        parent.Children.Insert(parent.Children.IndexOf(selectedNode) + 1, clone);
+        BindWholePack(clone);
+        SaveCurrentTheme(quiet: true);
+    }
+
+    private void DeleteSelectedNode()
+    {
+        if (!HasActiveTheme || selectedNode == null || ReferenceEquals(selectedNode, currentPack.Root)) return;
+        var parent = FindParent(currentPack.Root, selectedNode);
+        if (parent?.Children == null) return;
+        PushUndoSnapshot();
+        parent.Children.Remove(selectedNode);
+        BindWholePack(parent);
+        SaveCurrentTheme(quiet: true);
+    }
+
+    private void MoveSelectedNode(int delta)
+    {
+        if (!HasActiveTheme || selectedNode == null || ReferenceEquals(selectedNode, currentPack.Root)) return;
+        var parent = FindParent(currentPack.Root, selectedNode);
+        if (parent?.Children == null) return;
+        int idx = parent.Children.IndexOf(selectedNode);
+        int next = idx + delta;
+        if (idx < 0 || next < 0 || next >= parent.Children.Count) return;
+        PushUndoSnapshot();
+        parent.Children.RemoveAt(idx);
+        parent.Children.Insert(next, selectedNode);
+        BindWholePack(selectedNode);
+        SaveCurrentTheme(quiet: true);
+    }
+
+    private static LayoutNodeModel? FindParent(LayoutNodeModel cur, LayoutNodeModel? target)
+    {
+        if (target == null || cur.Children == null) return null;
+        foreach (var ch in cur.Children)
+        {
+            if (ReferenceEquals(ch, target)) return cur;
+            var sub = FindParent(ch, target);
+            if (sub != null) return sub;
+        }
+        return null;
+    }
+
+    private void SaveCurrentTheme(bool quiet = false)
+    {
+        if (!HasActiveTheme) return;
+        workspace.SaveCurrentTheme(currentPack);
+        if (!quiet) statusFooterText.Text = $"Saved '{currentPack.Name}'";
+    }
+
+    private void ResetUndoHistory() { undoStack.Clear(); redoStack.Clear(); }
+    private void PushUndoSnapshot() { if (HasActiveTheme) { undoStack.Push(currentPack.ToJsonString()); redoStack.Clear(); } }
+
+    private void PerformUndo()
+    {
+        if (!HasActiveTheme || undoStack.Count == 0) return;
+        redoStack.Push(currentPack.ToJsonString());
+        currentPack = ThemePackModel.FromJson(undoStack.Pop());
+        BindWholePack(currentPack.Root);
+    }
+
+    private void PerformRedo()
+    {
+        if (!HasActiveTheme || redoStack.Count == 0) return;
+        undoStack.Push(currentPack.ToJsonString());
+        currentPack = ThemePackModel.FromJson(redoStack.Pop());
+        BindWholePack(currentPack.Root);
+    }
+
+    private async Task OnNewThemeClickAsync()
+    {
+        var dlg = new NewThemeDialog(!workspace.HasActivePack, workspace.HasActivePack, HasActiveTheme);
+        await dlg.ShowDialog(this);
+        if (!dlg.Accepted) return;
+
+        var pack = dlg.StarterStyle switch
+        {
+            "default_starter" => workspace.LoadRepoDefaultStarter(),
+            "clone_current" when HasActiveTheme => currentPack.DeepClone(),
+            _ => PresetCatalog.CreateNewPack(dlg.PackId, dlg.ThemeName, dlg.AuthorName, dlg.StarterStyle, dlg.ShowSystemBar)
+        };
+        pack.Id = dlg.PackId;
+        pack.Name = dlg.ThemeName;
+        pack.Author = string.IsNullOrWhiteSpace(dlg.AuthorName) ? "Creator" : dlg.AuthorName;
+        pack.Tokens.SpeedUnit = dlg.SelectedSpeedUnit;
+        pack.Tokens.TempUnit = dlg.SelectedTempUnit;
+        pack.Tokens.ShowSystemBar = dlg.ShowSystemBar;
+
+        var newEntry = dlg.StartNewCleanPack
+            ? workspace.CreateNewCleanPackWithTheme(pack)
+            : workspace.AddThemeToCurrentPack(pack);
+        currentPack = workspace.SwitchToThemeDirectory(newEntry.Directory);
+
+        hasActiveTheme = true;
+        ResetUndoHistory();
+        ApplyWorkspaceActiveState();
+        RefreshIconsAndFontsDropdowns();
+        RefreshThemeSelectorCombo(workspace.WorkspaceDir);
+        BindWholePack(currentPack.Root);
+        workspacePathText.Text = "Theme folder: " + workspace.WorkspaceDir;
+        statusFooterText.Text = $"Created '{currentPack.Name}'";
+    }
+
+    private async Task OnOpenFolderClickAsync()
+    {
+        string? dir = await UiHelpers.PickFolderAsync(this, "Open Theme Folder or Multi-Theme Pack Folder");
+        if (string.IsNullOrWhiteSpace(dir)) return;
+        try
+        {
+            var list = workspace.OpenPackOrThemeFolder(dir);
+            currentPack = workspace.SwitchToThemeDirectory(list[0].Directory);
+            currentPack.Normalize();
+            hasActiveTheme = true;
+            ResetUndoHistory();
+            ApplyWorkspaceActiveState();
+            RefreshIconsAndFontsDropdowns();
+            RefreshThemeSelectorCombo(workspace.WorkspaceDir);
+            BindWholePack(currentPack.Root);
+            RecentWorkspacesService.RecordOpened(dir, currentPack.Name, workspace.IsSingleThemeMode, recentStoragePath);
+            workspacePathText.Text = "Theme folder: " + workspace.WorkspaceDir;
+        }
+        catch (Exception ex) { await UiHelpers.ShowMessageAsync(this, ex.Message, "Open Error"); }
+    }
+
+    private void OnRecentClick()
+    {
+        var recents = RecentWorkspacesService.LoadRecent(recentStoragePath);
+        var menu = new ContextMenu();
+        if (recents.Count == 0) menu.Items.Add(new MenuItem { Header = "(No recent folders)", IsEnabled = false });
+        else
+        {
+            foreach (var r in recents)
+            {
+                var mi = new MenuItem { Header = $"{r.DisplayName} \u2014 {r.Path}" };
+                mi.Click += async (_, _) =>
+                {
+                    try
+                    {
+                        var list = workspace.OpenPackOrThemeFolder(r.Path);
+                        currentPack = workspace.SwitchToThemeDirectory(list[0].Directory);
+                        currentPack.Normalize();
+                        hasActiveTheme = true;
+                        ApplyWorkspaceActiveState();
+                        RefreshIconsAndFontsDropdowns();
+                        RefreshThemeSelectorCombo(workspace.WorkspaceDir);
+                        BindWholePack(currentPack.Root);
+                        workspacePathText.Text = "Theme folder: " + workspace.WorkspaceDir;
+                    }
+                    catch (Exception ex) { await UiHelpers.ShowMessageAsync(this, ex.Message, "Recent Error"); }
+                };
+                menu.Items.Add(mi);
+            }
+        }
+        menu.Open(recentBtn);
+    }
+
+    private async Task OnSaveAsClickAsync()
+    {
+        if (!HasActiveTheme) return;
+        string? dir = await UiHelpers.PickFolderAsync(this, "Save Theme Copy to Folder");
+        if (string.IsNullOrWhiteSpace(dir)) return;
+        workspace.SaveCurrentTheme(currentPack);
+        PackWorkspaceService.CopyReferencedThemeToDirectory(currentPack, workspace.WorkspaceDir, dir);
+        statusFooterText.Text = $"Saved referenced copy -> {dir}";
+    }
+
+    private async Task OnExportUsbClickAsync()
+    {
+        if (HasActiveTheme) workspace.SaveCurrentTheme(currentPack);
+        var dlg = new ExportUsbDialog(workspace, HasActiveTheme ? currentPack : null);
+        await dlg.ShowDialog(this);
+        if (!string.IsNullOrWhiteSpace(dlg.ResultMessage)) statusFooterText.Text = dlg.ResultMessage;
+    }
+
+    private async Task OnOpenThemeStoreAsync()
+    {
+        if (HasActiveTheme) workspace.SaveCurrentTheme(currentPack);
+        var dlg = new ThemeStoreWindow(workspace, null, canUploadActiveTheme: HasActiveTheme);
+        await dlg.ShowDialog(this);
+        if (dlg.Accepted && !string.IsNullOrWhiteSpace(dlg.InstalledThemeDir))
+        {
+            currentPack = workspace.SwitchToThemeDirectory(dlg.InstalledThemeDir);
+            currentPack.Normalize();
+            hasActiveTheme = true;
+            ResetUndoHistory();
+            ApplyWorkspaceActiveState();
+            RefreshIconsAndFontsDropdowns();
+            RefreshThemeSelectorCombo(workspace.WorkspaceDir);
+            BindWholePack(currentPack.Root);
+            workspacePathText.Text = "Theme folder: " + workspace.WorkspaceDir;
+        }
+    }
+
+    private async Task OnUploadThemeStoreAsync()
+    {
+        if (!HasActiveTheme) return;
+        ThemePackageService.StampPackDatesForRelease(currentPack);
+        workspace.SaveCurrentTheme(currentPack);
+        byte[] thumb = studioCanvas.CaptureThumbnailPng(960, 360);
+        var dlg = new UploadThemeDialog(currentPack, workspace.WorkspaceDir, thumb,
+            () => studioCanvas.CaptureThumbnailPng(960, 360),
+            p => { workspace.SaveCurrentTheme(p); return true; });
+        await dlg.ShowDialog(this);
+        if (dlg.MetadataModified) BindWholePack(selectedNode);
+    }
+
+    private async Task OnImportWallpaperAsync()
+    {
+        if (!HasActiveTheme) return;
+        string? file = await UiHelpers.PickOpenFileAsync(this, "Select Static Wallpaper Image", "Images", "*.jpg", "*.jpeg", "*.png", "*.webp");
+        if (string.IsNullOrWhiteSpace(file)) return;
+        try
+        {
+            string rel = MediaConverterService.ImportStaticBitmap(file, workspace.WorkspaceDir, 1920, 720);
+            currentPack.Background.Type = "bitmap";
+            currentPack.Background.BitmapAsset = rel;
+            BindWholePack(selectedNode);
+            SaveCurrentTheme(quiet: true);
+        }
+        catch (Exception ex) { await UiHelpers.ShowMessageAsync(this, ex.Message, "Import Wallpaper Error"); }
+    }
+
+    private async Task OnImportAnimatedBackdropAsync()
+    {
+        if (!HasActiveTheme) return;
+        string? file = await UiHelpers.PickOpenFileAsync(this, "Select Animated GIF or Video", "GIF & Video", "*.gif", "*.mp4", "*.mov", "*.m4v", "*.webm");
+        if (string.IsNullOrWhiteSpace(file)) return;
+        try
+        {
+            string slot = "backdrop_" + DateTime.Now.ToString("HHmmss");
+            var res = await MediaConverterService.ConvertAnimatedMediaToFramesAsync(file, workspace.WorkspaceDir, slot, 960, 360, 16, 6, 82);
+            currentPack.Background.Type = "animated_frames";
+            currentPack.Background.FramesDir = res.RelativeRef;
+            currentPack.Background.Fps = res.Fps;
+            BindWholePack(selectedNode);
+            SaveCurrentTheme(quiet: true);
+        }
+        catch (Exception ex) { await UiHelpers.ShowMessageAsync(this, ex.Message, "Import Media Error"); }
+    }
+
+    private async Task OnImportIconOrImageAsync()
+    {
+        if (!HasActiveTheme) return;
+        string? file = await UiHelpers.PickOpenFileAsync(this, "Select SVG Icon or Image", "SVG & Images", "*.svg", "*.png", "*.jpg", "*.jpeg", "*.webp");
+        if (string.IsNullOrWhiteSpace(file)) return;
+        try
+        {
+            string rel = file.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)
+                ? MediaConverterService.ImportSvg(file, workspace.WorkspaceDir)
+                : MediaConverterService.ImportElementImage(file, workspace.WorkspaceDir);
+            RefreshIconsAndFontsDropdowns();
+            if (selectedNode != null) { selectedNode.Icon = rel; BindSelectedInspector(); studioCanvas.Bind(currentPack, workspace, sim, selectedNode); }
+            SaveCurrentTheme(quiet: true);
+        }
+        catch (Exception ex) { await UiHelpers.ShowMessageAsync(this, ex.Message, "Import Asset Error"); }
+    }
+
+    private async Task OnImportFontAsync()
+    {
+        if (!HasActiveTheme) return;
+        string? file = await UiHelpers.PickOpenFileAsync(this, "Select Custom Font (.ttf / .otf)", "Fonts", "*.ttf", "*.otf");
+        if (string.IsNullOrWhiteSpace(file)) return;
+        try
+        {
+            string rel = MediaConverterService.ImportFont(file, workspace.WorkspaceDir);
+            RefreshIconsAndFontsDropdowns();
+            if (selectedNode != null) { selectedNode.Style ??= new WidgetStyleModel(); selectedNode.Style.FontFamily = rel; BindSelectedInspector(); }
+            SaveCurrentTheme(quiet: true);
+        }
+        catch (Exception ex) { await UiHelpers.ShowMessageAsync(this, ex.Message, "Import Font Error"); }
+    }
+
+    public void CloseActiveWorkspace()
+    {
+        workspace.CloseWorkspace();
+        hasActiveTheme = false;
+        selectedNode = null;
+        ResetUndoHistory();
+        ApplyWorkspaceActiveState();
+    }
+
+    private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+    private static int? TryParseInt(string? s) => int.TryParse(s?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int v) ? v : null;
+    private static double? TryParseDouble(string? s) => double.TryParse(s?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v) ? v : null;
+
+    public void SelfTestTreeStateAndBlankPacks()
+    {
+        if (HasActiveTheme) throw new InvalidOperationException("MainWindow must start with no active theme loaded.");
+        var blankFree = PresetCatalog.CreateNewPack("blank-ff-test", "Blank Freeform", "Tester", "blank_freeform", true);
+        var ffEntry = workspace.CreateNewCleanPackWithTheme(blankFree);
+        currentPack = workspace.SwitchToThemeDirectory(ffEntry.Directory);
+        hasActiveTheme = true;
+        ApplyWorkspaceActiveState();
+        BindWholePack(currentPack.Root);
+
+        byte[] thumbPng = studioCanvas.CaptureThumbnailPng(960, 360);
+        if (thumbPng.Length < 100 || thumbPng[0] != 0x89 || thumbPng[1] != 0x50 || thumbPng[2] != 0x4E || thumbPng[3] != 0x47)
+            throw new InvalidOperationException("CaptureThumbnailPng did not produce valid PNG.");
+
+        var defaultInstaller = NemesisInstallerService.ResolveDefaultInstaller()
+            ?? throw new InvalidOperationException("NemesisInstallerService failed to resolve bundled installer.");
+        if (!Version.TryParse(defaultInstaller.Version, out var resolvedVer) || resolvedVer < new Version(0, 5, 0))
+            throw new InvalidOperationException($"NemesisInstallerService resolved stale version '{defaultInstaller.Version}'.");
+
+        var exportDlg = new ExportUsbDialog(workspace, currentPack);
+        string simUsb = Path.Combine(workspace.PacksRootDir, "_sim_usb_mac");
+        var (expThemes, expVer, expFiles) = exportDlg.ExportToDirectory(simUsb, true, true);
+        exportDlg.Close();
+        if (expThemes != 1 || !File.Exists(Path.Combine(simUsb, "packages", "gen5w.launcher.zip")) || !expFiles.Contains("packages/gen5w.launcher.zip"))
+            throw new InvalidOperationException("ExportUsbDialog USB staging failed.");
+
+        // Verify nested freeform drag keeps local relative bounds
+        currentPack.Tokens.ShowSystemBar = true;
+        var nested = new LayoutNodeModel
+        {
+            Id = "ff_host", Type = "panel", Layout = "freeform", Width = 1920, Height = 680,
+            Children = new List<LayoutNodeModel>
+            {
+                new()
+                {
+                    Id = "sys_b", Type = "panel", Layout = "freeform", Bounds = new double[] { 646, 50, 620, 540 }, PaddingPx = new[] { 10, 12, 10, 12 },
+                    Children = new List<LayoutNodeModel>
+                    {
+                        new() { Id = "sys_b_item1", Kind = "tile", Title = "Item 1", Bounds = new double[] { 64, 20, 200, 80 } }
+                    }
+                }
+            }
+        };
+        currentPack.Root.Children ??= new List<LayoutNodeModel>();
+        currentPack.Root.Children.Add(nested);
+        var item1 = nested.Children![0].Children![0];
+        BindWholePack(item1);
+        if (!studioCanvas.SimulateFreeformInteractionForTest(item1, 0, 30, 21))
+            throw new InvalidOperationException("Expected freeform drag to mutate bounds.");
+        if (Math.Abs(item1.Bounds![0] - 94) > 1 || Math.Abs(item1.Bounds[1] - 44) > 1)
+            throw new InvalidOperationException($"Nested freeform drag corrupted bounds [{item1.Bounds[0]}, {item1.Bounds[1]}].");
+
+        string aiPrompt = AiThemeContextBuilder.BuildPrompt(currentPack, includeActiveThemeJson: true);
+        if (!aiPrompt.Contains($"v{PresetCatalog.StudioVersion}", StringComparison.Ordinal))
+            throw new InvalidOperationException("AI Context prompt version mismatch.");
+
+        CloseActiveWorkspace();
+        if (HasActiveTheme) throw new InvalidOperationException("CloseActiveWorkspace failed.");
+    }
+}

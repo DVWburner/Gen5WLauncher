@@ -21,8 +21,10 @@ import android.widget.Toast;
 
 import com.gen5w.launcher.action.AppLauncher;
 import com.gen5w.launcher.audio.SafeClickSoundPlayer;
+import com.gen5w.launcher.ipc.NowPlayingNormalizer;
 import com.gen5w.launcher.ipc.SwitcherClient;
 import com.gen5w.launcher.ipc.TelemetryModel;
+import com.gen5w.launcher.media.NowPlayingController;
 import com.gen5w.launcher.model.ActionSpec;
 import com.gen5w.launcher.model.LayoutNode;
 import com.gen5w.launcher.model.ThemePack;
@@ -52,6 +54,7 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final TelemetryModel telemetry = new TelemetryModel();
+    private NowPlayingController nowPlaying;
 
     private SharedPreferences prefs;
     private SafeClickSoundPlayer soundPlayer;
@@ -87,6 +90,9 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
             }
             if (bindings != null) {
                 bindings.updateClock();
+                if (nowPlaying != null && nowPlaying.getState().playing && !nowPlaying.getState().isLiveStream) {
+                    bindings.updateTelemetry(effectiveTelemetrySnapshot(telemetry.getLatest()));
+                }
             }
             pollSwitcher("STATUS");
             mainHandler.postDelayed(this, 1000L);
@@ -140,6 +146,17 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         applySystemBarMode();
 
         telemetry.setListener(this);
+        nowPlaying = new NowPlayingController(this);
+        nowPlaying.setListener(new NowPlayingController.Listener() {
+            @Override
+            public void onNowPlayingUpdated(NowPlayingNormalizer.State state, android.graphics.Bitmap albumArt) {
+                if (bindings != null) {
+                    bindings.updateNowPlayingArt(albumArt);
+                    bindings.updateTelemetry(effectiveTelemetrySnapshot(telemetry.getLatest()));
+                }
+            }
+        });
+        nowPlaying.start();
     }
 
     @Override
@@ -160,6 +177,9 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         applySystemBarMode();
         syncHomeAnimationsAndOverlayState();
         telemetry.start();
+        if (nowPlaying != null) {
+            nowPlaying.start();
+        }
         mainHandler.removeCallbacks(periodicTicker);
         mainHandler.post(periodicTicker);
     }
@@ -178,6 +198,11 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         mainHandler.removeCallbacksAndMessages(null);
         telemetry.setListener(null);
         telemetry.stop();
+        if (nowPlaying != null) {
+            nowPlaying.setListener(null);
+            nowPlaying.release();
+            nowPlaying = null;
+        }
         if (bindings != null) {
             bindings.release();
         }
@@ -236,16 +261,22 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         // Intentionally swallow Back at root HOME level just like stock Launcher.
     }
 
+    private TelemetryModel.Snapshot effectiveTelemetrySnapshot(TelemetryModel.Snapshot base) {
+        TelemetryModel.Snapshot snap = base == null ? TelemetryModel.Snapshot.EMPTY : base;
+        return nowPlaying != null ? snap.withOverlay(nowPlaying.buildTelemetryOverlay()) : snap;
+    }
+
     @Override
     public void onTelemetryUpdated(TelemetryModel.Snapshot snapshot) {
+        TelemetryModel.Snapshot eff = effectiveTelemetrySnapshot(snapshot);
         if (bindings != null) {
-            bindings.updateTelemetry(snapshot);
+            bindings.updateTelemetry(eff);
         }
         if (switcherDialog != null && switcherDialog.getVisibility() == View.VISIBLE) {
-            switcherDialog.update(latestSwitcherStatus, snapshot);
+            switcherDialog.update(latestSwitcherStatus, eff);
         }
         if (carControlDialog != null && carControlDialog.getVisibility() == View.VISIBLE) {
-            carControlDialog.update(snapshot);
+            carControlDialog.update(eff);
         }
     }
 
@@ -294,7 +325,10 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         if (bindings != null) {
             bindings.setAnimationsActive(resumed && "none".equals(resolveActiveOverlayName()));
             bindings.updateClock();
-            bindings.updateTelemetry(telemetry.getLatest());
+            if (nowPlaying != null) {
+                bindings.updateNowPlayingArt(nowPlaying.getAlbumArt());
+            }
+            bindings.updateTelemetry(effectiveTelemetrySnapshot(telemetry.getLatest()));
             bindings.updateSwitcher(latestSwitcherStatus);
             syncQuickToggleLabels();
         }
@@ -321,11 +355,23 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         if ("open_car_controls".equals(t)
                 || ("preset".equals(t) && "car_controls_popup".equalsIgnoreCase(action.cmd))) {
             openCarControlOverlay();
+        } else if (("preset".equals(t) || "car_cmd".equals(t))
+                && NowPlayingController.isMediaCommand(action.cmd)) {
+            if (nowPlaying != null) {
+                nowPlaying.dispatchMediaCommand(this, action.cmd);
+            } else {
+                AppLauncher.launchAction(this, action);
+            }
         } else if ("car_cmd".equals(t)) {
             dispatchCarCommand(action.cmd, action.extraVal);
         } else if ("preset".equals(t) && action.cmd != null
                 && action.cmd.toLowerCase(Locale.US).startsWith("car_cmd:")) {
-            dispatchCarCommand(action.cmd.substring("car_cmd:".length()), action.extraVal);
+            String subCmd = action.cmd.substring("car_cmd:".length());
+            if (NowPlayingController.isMediaCommand(subCmd) && nowPlaying != null) {
+                nowPlaying.dispatchMediaCommand(this, subCmd);
+            } else {
+                dispatchCarCommand(subCmd, action.extraVal);
+            }
         } else if ("preset".equals(t) || "launch".equals(t) || "launch_climate".equals(t) || "launch_projection".equals(t)
                 || "broadcast".equals(t) || "root_broadcast".equals(t) || "root_start".equals(t) || "root_service".equals(t)) {
             AppLauncher.launchAction(this, action);

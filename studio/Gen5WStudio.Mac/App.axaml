@@ -1,0 +1,31 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Gen5WStudio.App"
+             RequestedThemeVariant="Dark">
+  <Application.Styles>
+    <FluentTheme />
+    <Style Selector="Window">
+      <Setter Property="Background" Value="#FF0A0F18" />
+      <Setter Property="Foreground" Value="#FFF1F5F9" />
+    </Style>
+    <Style Selector="Button">
+      <Setter Property="Background" Value="#FF1B2C44" />
+      <Setter Property="Foreground" Value="#FFF1F5F9" />
+      <Setter Property="BorderBrush" Value="#FF334E73" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="Background" Value="#FF0D1522" />
+      <Setter Property="Foreground" Value="#FFF1F5F9" />
+      <Setter Property="BorderBrush" Value="#FF2E4466" />
+      <Setter Property="Padding" Value="6,4" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="#FF0D1522" />
+      <Setter Property="Foreground" Value="#FFF1F5F9" />
+      <Setter Property="BorderBrush" Value="#FF2E4466" />
+    </Style>
+  </Application.Styles>
+</Application>

@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+#if !AVALONIA_PORT
 using System.Windows.Media;
+#endif
 using Gen5WStudio.Models;
 
 namespace Gen5WStudio.Services;
@@ -20,6 +22,10 @@ public sealed class PackWorkspaceService
     public bool IsSingleThemeMode { get; private set; }
     public string WorkspaceDir { get; private set; } = "";
     public string? ExternalLinkedDir { get; set; }
+
+#if AVALONIA_PORT
+    private readonly Dictionary<string, object> fontCache = new(StringComparer.OrdinalIgnoreCase);
+#endif
 
     public bool HasActiveTheme =>
         !string.IsNullOrWhiteSpace(WorkspaceDir)
@@ -576,6 +582,42 @@ public sealed class PackWorkspaceService
         fontCache.Clear();
     }
 
+    public sealed record UsbVolumeEntry(string RootPath, string VolumeLabel, long FreeBytes);
+
+    public static List<UsbVolumeEntry> DetectUsbVolumes()
+    {
+        if (OperatingSystem.IsMacOS())
+        {
+            var outList = new List<UsbVolumeEntry>();
+            const string volsRoot = "/Volumes";
+            if (!Directory.Exists(volsRoot)) return outList;
+            foreach (string dir in Directory.GetDirectories(volsRoot).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var di = new DirectoryInfo(dir);
+                    if (di.LinkTarget == "/" || string.Equals(di.ResolveLinkTarget(true)?.FullName, "/", StringComparison.Ordinal))
+                        continue;
+                    string name = di.Name;
+                    if (string.Equals(name, "Macintosh HD", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, "Recovery", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, "Preboot", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, "VM", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, "Update", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    var drv = new DriveInfo(dir);
+                    long free = drv.IsReady ? drv.AvailableFreeSpace : 0L;
+                    outList.Add(new UsbVolumeEntry(dir, name, free));
+                }
+                catch { }
+            }
+            return outList;
+        }
+        return DetectRemovableUsbDrives()
+            .Select(d => new UsbVolumeEntry(d.RootDirectory.FullName, d.VolumeLabel, d.AvailableFreeSpace))
+            .ToList();
+    }
+
     public static List<DriveInfo> DetectRemovableUsbDrives()
     {
         return DriveInfo.GetDrives()
@@ -688,6 +730,7 @@ public sealed class PackWorkspaceService
         return list;
     }
 
+#if !AVALONIA_PORT
     private readonly Dictionary<string, FontFamily> fontCache = new(StringComparer.OrdinalIgnoreCase);
 
     public FontFamily ResolveFontFamily(string? fontRef)
@@ -752,6 +795,7 @@ public sealed class PackWorkspaceService
         fontCache[key] = resolved;
         return resolved;
     }
+#endif
 
     public string ResolveAssetFullPath(string? relativeRef)
     {

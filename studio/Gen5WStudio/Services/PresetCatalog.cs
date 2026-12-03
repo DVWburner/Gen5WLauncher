@@ -39,7 +39,7 @@ public sealed class ActionPresetOption
 
 public static class PresetCatalog
 {
-    public const string StudioVersion = "0.5.0";
+    public const string StudioVersion = "0.6.0";
     public const string DefaultMinAppVersion = "0.4.0";
 
     public static IReadOnlyList<string> ThemeCategories { get; } = new List<string>
@@ -115,6 +115,10 @@ public static class PresetCatalog
         new("System Notifications", "preset", "notifications", "icons/home.svg", "Notifications", "Vehicle Alerts"),
 
         ActionPresetOption.Category("RADIO, AUDIO & MEDIA"),
+        new("Now Playing: Play / Pause", "preset", "media_play_pause", "icons/play.svg", "Play / Pause", "{value}", "media.playing"),
+        new("Now Playing: Next Track / Preset", "preset", "media_next", "icons/skip_next.svg", "Next", "Skip Forward"),
+        new("Now Playing: Previous Track / Preset", "preset", "media_prev", "icons/skip_prev.svg", "Previous", "Skip Back"),
+        new("Now Playing: Open Active Player", "preset", "media_open", "icons/disc.svg", "Now Playing", "{media.source}", "media.title"),
         new("Radio / SiriusXM (Auto Region)", "preset", "radio", "icons/radio.svg", "Radio / SXM", "FM \u2022 AM \u2022 SiriusXM"),
         new("Radio NA / SiriusXM (Direct)", "preset", "radio_na", "icons/radio.svg", "Radio / SXM", "North America"),
         new("Radio DAB / DRM (Direct)", "preset", "radio_drm", "icons/radio.svg", "Radio DAB", "Digital Radio"),
@@ -317,6 +321,11 @@ public static class PresetCatalog
         "icons/radio.svg",
         "icons/media.svg",
         "icons/music.svg",
+        "icons/disc.svg",
+        "icons/play.svg",
+        "icons/pause.svg",
+        "icons/skip_prev.svg",
+        "icons/skip_next.svg",
         "icons/volume.svg",
         "icons/projection.svg",
         "icons/bluetooth.svg",
@@ -442,6 +451,18 @@ public static class PresetCatalog
         new("window.rr", "Rear-Right Window (CLOSED / OPEN)", "", 0, 1),
         new("sunroof.open", "Sunroof State (CLOSED / OPEN)", "", 0, 1),
 
+        TelemetrySensorOption.Category("NOW PLAYING & MEDIA METADATA"),
+        new("media.title", "Now Playing Track / Station Title", "", 0, 1),
+        new("media.artist", "Now Playing Artist / Station Info", "", 0, 1),
+        new("media.album", "Now Playing Album / Category", "", 0, 1),
+        new("media.source", "Active Media Source (CarPlay / AA / BT / Radio / SXM)", "", 0, 1),
+        new("media.state", "Playback State Text (PLAYING / PAUSED / IDLE)", "", 0, 1),
+        new("media.playing", "Playback Active Flag (PLAYING / PAUSED; swaps play/pause icon)", "", 0, 1),
+        new("media.progress", "Track Playback Progress (%)", "%", 0, 100),
+        new("media.elapsed", "Track Elapsed Time (m:ss or LIVE)", "", 0, 1),
+        new("media.duration", "Track Total Duration (m:ss or LIVE)", "", 0, 1),
+        new("media.art", "Live Album Artwork (use on image widget with fallback icon)", "", 0, 1),
+
         TelemetrySensorOption.Category("AUDIO, TIRES, 12V & ENERGY DRAW"),
         new("audio.volume", "Active Audio Volume Level", "", 0, 45),
         new("audio.muted", "Audio Mute Status (MUTED / ACTIVE)", "", 0, 1),
@@ -478,6 +499,16 @@ public static class PresetCatalog
             "climate_temp_passenger" => "climate.passenger_temp",
             "climate_fan" => "climate.fan_speed",
             "volume" => "audio.volume",
+            "media_title" => "media.title",
+            "media_artist" => "media.artist",
+            "media_album" => "media.album",
+            "media_source" => "media.source",
+            "media_state" => "media.state",
+            "media_playing" => "media.playing",
+            "media_progress" => "media.progress",
+            "media_elapsed" => "media.elapsed",
+            "media_duration" => "media.duration",
+            "media_art" => "media.art",
             _ => norm
         };
         foreach (var opt in TelemetrySensors)
@@ -1148,6 +1179,337 @@ public static class PresetCatalog
                     VerticalAlign = "center",
                     Style = new WidgetStyleModel { Transparent = true },
                     Children = textChildren
+                }
+            }
+        };
+    }
+
+    public static LayoutNodeModel CreatePresetNowPlayingCardPanel()
+    {
+        string sfx = Guid.NewGuid().ToString("N")[..4];
+        return new LayoutNodeModel
+        {
+            Id = "np_card_" + sfx,
+            Type = "panel",
+            Layout = "flex_col",
+            Width = 420,
+            Height = 258,
+            GapPx = 12,
+            Style = new WidgetStyleModel
+            {
+                BgColor = "#CC0B101A",
+                BgEndColor = "#D4131E30",
+                GradientAngle = 135,
+                BorderColor = "#4438BDF8",
+                BorderWidthPx = 1,
+                CornerRadiusPx = 22,
+                AccentColor = "#FF38BDF8",
+                PaddingPx = new[] { 18, 16, 18, 16 }
+            },
+            Children = new List<LayoutNodeModel>
+            {
+                new()
+                {
+                    Id = "np_hdr_" + sfx,
+                    Type = "panel",
+                    Layout = "flex_row",
+                    Height = 94,
+                    GapPx = 14,
+                    VerticalAlign = "center",
+                    Action = new ActionSpecModel { Type = "preset", Cmd = "media_open" },
+                    Style = new WidgetStyleModel { Transparent = true, PaddingPx = new[] { 0, 0, 0, 0 } },
+                    Children = new List<LayoutNodeModel>
+                    {
+                        new()
+                        {
+                            Id = "np_art_" + sfx,
+                            Kind = "image",
+                            TelemetryKey = "media.art",
+                            Icon = "icons/disc.svg",
+                            ScaleType = "cover",
+                            Width = 90,
+                            Height = 90,
+                            Style = new WidgetStyleModel
+                            {
+                                BgColor = "#AA152236",
+                                BorderColor = "#447DD3FC",
+                                BorderWidthPx = 1,
+                                CornerRadiusPx = 16,
+                                IconSizePx = 44,
+                                IconTint = "#FF7DD3FC",
+                                PaddingPx = new[] { 0, 0, 0, 0 }
+                            }
+                        },
+                        new()
+                        {
+                            Id = "np_meta_" + sfx,
+                            Type = "panel",
+                            Layout = "flex_col",
+                            FlexWeight = 1,
+                            GapPx = 3,
+                            VerticalAlign = "center",
+                            Style = new WidgetStyleModel { Transparent = true, PaddingPx = new[] { 0, 0, 0, 0 } },
+                            Children = new List<LayoutNodeModel>
+                            {
+                                new()
+                                {
+                                    Id = "np_src_" + sfx,
+                                    Kind = "text",
+                                    TelemetryKey = "media.source",
+                                    Title = "{media.source}  \u2022  {media.state}",
+                                    Style = new WidgetStyleModel { Transparent = true, FontWeight = "bold", TitleSizePx = 12, TextColor = "#FF38BDF8" }
+                                },
+                                new()
+                                {
+                                    Id = "np_title_" + sfx,
+                                    Kind = "text",
+                                    TelemetryKey = "media.title",
+                                    Title = "{value}",
+                                    Style = new WidgetStyleModel { Transparent = true, FontWeight = "bold", TitleSizePx = 22, TextColor = "#FFF8FAFC" }
+                                },
+                                new()
+                                {
+                                    Id = "np_artist_" + sfx,
+                                    Kind = "text",
+                                    TelemetryKey = "media.artist",
+                                    Title = "{value}",
+                                    Style = new WidgetStyleModel { Transparent = true, TitleSizePx = 15, TextColor = "#FF94A3B8" }
+                                }
+                            }
+                        }
+                    }
+                },
+                new()
+                {
+                    Id = "np_prog_grp_" + sfx,
+                    Type = "panel",
+                    Layout = "flex_col",
+                    GapPx = 4,
+                    Style = new WidgetStyleModel { Transparent = true, PaddingPx = new[] { 0, 0, 0, 0 } },
+                    Children = new List<LayoutNodeModel>
+                    {
+                        new()
+                        {
+                            Id = "np_bar_" + sfx,
+                            Kind = "progress_bar",
+                            TelemetryKey = "media.progress",
+                            MinValue = 0,
+                            MaxValue = 100,
+                            Height = 8,
+                            Style = new WidgetStyleModel { BgColor = "#44334155", AccentColor = "#FF38BDF8", BgEndColor = "#FF818CF8", CornerRadiusPx = 4 }
+                        },
+                        new()
+                        {
+                            Id = "np_times_" + sfx,
+                            Type = "panel",
+                            Layout = "flex_row",
+                            Height = 18,
+                            VerticalAlign = "center",
+                            Style = new WidgetStyleModel { Transparent = true, PaddingPx = new[] { 0, 0, 0, 0 } },
+                            Children = new List<LayoutNodeModel>
+                            {
+                                new()
+                                {
+                                    Id = "np_elapsed_" + sfx,
+                                    Kind = "text",
+                                    TelemetryKey = "media.elapsed",
+                                    Title = "{value}",
+                                    Style = new WidgetStyleModel { Transparent = true, TitleSizePx = 12, TextColor = "#FF94A3B8" }
+                                },
+                                new()
+                                {
+                                    Id = "np_tspace_" + sfx,
+                                    Kind = "spacer",
+                                    FlexWeight = 1
+                                },
+                                new()
+                                {
+                                    Id = "np_dur_" + sfx,
+                                    Kind = "text",
+                                    TelemetryKey = "media.duration",
+                                    Title = "{value}",
+                                    Style = new WidgetStyleModel { Transparent = true, TitleSizePx = 12, TextAlign = "right", TextColor = "#FF94A3B8" }
+                                }
+                            }
+                        }
+                    }
+                },
+                new()
+                {
+                    Id = "np_btns_" + sfx,
+                    Type = "panel",
+                    Layout = "flex_row",
+                    Height = 52,
+                    GapPx = 10,
+                    VerticalAlign = "center",
+                    Style = new WidgetStyleModel { Transparent = true, PaddingPx = new[] { 0, 0, 0, 0 } },
+                    Children = new List<LayoutNodeModel>
+                    {
+                        new()
+                        {
+                            Id = "np_prev_" + sfx,
+                            Kind = "icon",
+                            Icon = "icons/skip_prev.svg",
+                            FlexWeight = 1,
+                            Height = 50,
+                            Action = new ActionSpecModel { Type = "preset", Cmd = "media_prev" },
+                            Style = new WidgetStyleModel { BgColor = "#88162234", PressedColor = "#CC1E3A5F", BorderColor = "#3394A3B8", BorderWidthPx = 1, CornerRadiusPx = 14, IconSizePx = 24, IconTint = "#FFE2E8F0" }
+                        },
+                        new()
+                        {
+                            Id = "np_play_" + sfx,
+                            Kind = "icon",
+                            Icon = "icons/play.svg",
+                            TelemetryKey = "media.playing",
+                            FlexWeight = 1.35,
+                            Height = 50,
+                            Action = new ActionSpecModel { Type = "preset", Cmd = "media_play_pause" },
+                            Style = new WidgetStyleModel { BgColor = "#CC0284C7", BgEndColor = "#CC2563EB", GradientAngle = 0, PressedColor = "#EE0369A1", BorderColor = "#887DD3FC", BorderWidthPx = 1, CornerRadiusPx = 14, IconSizePx = 26, IconTint = "#FFFFFFFF" }
+                        },
+                        new()
+                        {
+                            Id = "np_next_" + sfx,
+                            Kind = "icon",
+                            Icon = "icons/skip_next.svg",
+                            FlexWeight = 1,
+                            Height = 50,
+                            Action = new ActionSpecModel { Type = "preset", Cmd = "media_next" },
+                            Style = new WidgetStyleModel { BgColor = "#88162234", PressedColor = "#CC1E3A5F", BorderColor = "#3394A3B8", BorderWidthPx = 1, CornerRadiusPx = 14, IconSizePx = 24, IconTint = "#FFE2E8F0" }
+                        }
+                    }
+                }
+            }
+        };
+    }
+
+    public static LayoutNodeModel CreatePresetNowPlayingStripPanel()
+    {
+        string sfx = Guid.NewGuid().ToString("N")[..4];
+        return new LayoutNodeModel
+        {
+            Id = "np_strip_" + sfx,
+            Type = "panel",
+            Layout = "flex_row",
+            Width = 520,
+            Height = 96,
+            GapPx = 10,
+            VerticalAlign = "center",
+            Style = new WidgetStyleModel
+            {
+                BgColor = "#C80B1018",
+                BgEndColor = "#CC131C2B",
+                GradientAngle = 0,
+                BorderColor = "#3894A3B8",
+                BorderWidthPx = 1,
+                CornerRadiusPx = 22,
+                AccentColor = "#FF38BDF8",
+                PaddingPx = new[] { 14, 12, 14, 12 }
+            },
+            Children = new List<LayoutNodeModel>
+            {
+                new()
+                {
+                    Id = "nps_open_" + sfx,
+                    Type = "panel",
+                    Layout = "flex_row",
+                    FlexWeight = 1,
+                    GapPx = 12,
+                    VerticalAlign = "center",
+                    Action = new ActionSpecModel { Type = "preset", Cmd = "media_open" },
+                    Style = new WidgetStyleModel { Transparent = true, PaddingPx = new[] { 0, 0, 0, 0 } },
+                    Children = new List<LayoutNodeModel>
+                    {
+                        new()
+                        {
+                            Id = "nps_art_" + sfx,
+                            Kind = "image",
+                            TelemetryKey = "media.art",
+                            Icon = "icons/disc.svg",
+                            ScaleType = "cover",
+                            Width = 68,
+                            Height = 68,
+                            Style = new WidgetStyleModel
+                            {
+                                BgColor = "#99172336",
+                                BorderColor = "#387DD3FC",
+                                BorderWidthPx = 1,
+                                CornerRadiusPx = 14,
+                                IconSizePx = 34,
+                                IconTint = "#FF7DD3FC",
+                                PaddingPx = new[] { 0, 0, 0, 0 }
+                            }
+                        },
+                        new()
+                        {
+                            Id = "nps_txt_" + sfx,
+                            Type = "panel",
+                            Layout = "flex_col",
+                            FlexWeight = 1,
+                            GapPx = 4,
+                            VerticalAlign = "center",
+                            Style = new WidgetStyleModel { Transparent = true, PaddingPx = new[] { 0, 0, 0, 0 } },
+                            Children = new List<LayoutNodeModel>
+                            {
+                                new()
+                                {
+                                    Id = "nps_title_" + sfx,
+                                    Kind = "text",
+                                    TelemetryKey = "media.title",
+                                    Title = "{value}",
+                                    Style = new WidgetStyleModel { Transparent = true, FontWeight = "bold", TitleSizePx = 19, TextColor = "#FFF8FAFC" }
+                                },
+                                new()
+                                {
+                                    Id = "nps_sub_" + sfx,
+                                    Kind = "text",
+                                    TelemetryKey = "media.artist",
+                                    Title = "{media.artist}  \u2022  {media.source}",
+                                    Style = new WidgetStyleModel { Transparent = true, TitleSizePx = 13, TextColor = "#FF94A3B8" }
+                                },
+                                new()
+                                {
+                                    Id = "nps_bar_" + sfx,
+                                    Kind = "progress_bar",
+                                    TelemetryKey = "media.progress",
+                                    MinValue = 0,
+                                    MaxValue = 100,
+                                    Height = 6,
+                                    Style = new WidgetStyleModel { BgColor = "#44334155", AccentColor = "#FF38BDF8", BgEndColor = "#FF34D399", CornerRadiusPx = 3 }
+                                }
+                            }
+                        }
+                    }
+                },
+                new()
+                {
+                    Id = "nps_prev_" + sfx,
+                    Kind = "icon",
+                    Icon = "icons/skip_prev.svg",
+                    Width = 46,
+                    Height = 46,
+                    Action = new ActionSpecModel { Type = "preset", Cmd = "media_prev" },
+                    Style = new WidgetStyleModel { BgColor = "#661E293B", PressedColor = "#BB1E3A5F", BorderColor = "#3394A3B8", BorderWidthPx = 1, CornerRadiusPx = 23, IconSizePx = 20, IconTint = "#FFE2E8F0" }
+                },
+                new()
+                {
+                    Id = "nps_play_" + sfx,
+                    Kind = "icon",
+                    Icon = "icons/play.svg",
+                    TelemetryKey = "media.playing",
+                    Width = 52,
+                    Height = 52,
+                    Action = new ActionSpecModel { Type = "preset", Cmd = "media_play_pause" },
+                    Style = new WidgetStyleModel { BgColor = "#CC0284C7", PressedColor = "#EE0369A1", BorderColor = "#887DD3FC", BorderWidthPx = 1, CornerRadiusPx = 26, IconSizePx = 24, IconTint = "#FFFFFFFF" }
+                },
+                new()
+                {
+                    Id = "nps_next_" + sfx,
+                    Kind = "icon",
+                    Icon = "icons/skip_next.svg",
+                    Width = 46,
+                    Height = 46,
+                    Action = new ActionSpecModel { Type = "preset", Cmd = "media_next" },
+                    Style = new WidgetStyleModel { BgColor = "#661E293B", PressedColor = "#BB1E3A5F", BorderColor = "#3394A3B8", BorderWidthPx = 1, CornerRadiusPx = 23, IconSizePx = 20, IconTint = "#FFE2E8F0" }
                 }
             }
         };

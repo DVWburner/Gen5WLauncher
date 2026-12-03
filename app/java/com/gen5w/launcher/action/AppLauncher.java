@@ -272,6 +272,15 @@ public final class AppLauncher {
             Toast.makeText(context, "Open Live Car Controls from the Home launcher", Toast.LENGTH_SHORT).show();
             return false;
         }
+        if ("media_open".equalsIgnoreCase(presetKey)) {
+            return launchPreset(context, "mediagate");
+        }
+        if ("media_play_pause".equalsIgnoreCase(presetKey)
+                || "media_next".equalsIgnoreCase(presetKey)
+                || "media_prev".equalsIgnoreCase(presetKey)
+                || "media_previous".equalsIgnoreCase(presetKey)) {
+            return sendCarCommand(context, presetKey.toLowerCase(Locale.US), "");
+        }
         if (presetKey != null && presetKey.toLowerCase(Locale.US).startsWith("car_cmd:")) {
             return sendCarCommand(context, presetKey.substring("car_cmd:".length()), "");
         }

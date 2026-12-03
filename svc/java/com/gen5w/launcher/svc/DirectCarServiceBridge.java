@@ -61,7 +61,7 @@ final class DirectCarServiceBridge {
     private static final String IFACE_AUDIO = "com.hkmc.media.IMicomAudioService";
 
     // HEVManager$HEVFlag constants (verified against Gen5W framework & HKMC_TAppEV3)
-    private static final int HEV_EV_RDY = 0x01;
+    private static final int HEV_EV_RDY = 0x2C;
     private static final int HEV_DISPLAY_SOC = 0x19;
     private static final int HEV_ODOMETER = 0x1F;
     private static final int HEV_PWR_OTHER_ECU = 0x24;
@@ -83,7 +83,7 @@ final class DirectCarServiceBridge {
     private static final long CLUSTER_TEMP_POLL_MS = 5000L;
     private static final int COND_ROUTE_KM = 9;
     private static final int COND_ROUTE_MIN = 18;
-    private static final int FB_CLUSTER_ON_BATT_INFO = 2;
+    private static final int FB_CLUSTER_ON_BATT_INFO = 16;
 
     // Fallback IBCMListener transaction IDs from Gen5W framework (overridden by runtime reflection when present)
     private static final int FB_BCM_ON_DOOR_ALL = 2;
@@ -258,7 +258,10 @@ final class DirectCarServiceBridge {
             out.put("gear.park", gearP == 1 ? "1" : "0");
         }
         Integer evReady = pollHevEvReady();
-        if (evReady != null && evReady >= 0 && evReady != 0xFFFF) {
+        if (evReady == null || evReady < 0 || evReady >= 0xFF) {
+            evReady = callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getEvRdy", true);
+        }
+        if (evReady != null && evReady >= 0 && evReady < 0xFF) {
             out.put("hv.ready", String.valueOf(evReady));
         }
 
@@ -337,7 +340,7 @@ final class DirectCarServiceBridge {
         putUnsignedByteFlag(out, "battery12v.saver", callUnsignedByteNoArg(SVC_HSCAN, IFACE_HSCAN, "get_BAT_AuxBattOpt", true));
 
         Integer soh = callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getXEV_Bms_GDS_SOH", true);
-        if (soh != null && soh >= 0 && soh <= 100) {
+        if (soh != null && soh > 0 && soh <= 100) {
             out.put("hv.health", String.valueOf(soh));
         }
         Integer chg = callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getChargingStatus", true);
@@ -488,7 +491,7 @@ final class DirectCarServiceBridge {
 
         // Live CAN-FD TPMS_01_200ms_1 (canId 0x03A1) inside ITM_HSCANService.getOneTimeServiceData():
         // Record layout = [canIdHi, canIdLo, raw0..raw7] (10 bytes per CAN-FD entry).
-        // raw[3] (buf+5) = warning bits; raw[4..7] (buf+6..9) = FR, FL, RR, RL PSI (1 psi/LSB, 0 when sleeping).
+        // raw[3] (buf+5) = warning bits; raw[4..7] (buf+6..9) = FL, FR, RL, RR PSI (1 psi/LSB, 0 when sleeping; verified against instrument cluster).
         byte[] buf = callByteArrayNoArg(SVC_HSCAN, IFACE_HSCAN, "getOneTimeServiceData", true);
         if (buf != null && buf.length >= 10 && (buf.length % 10) == 0) {
             int pos = cachedTpmsOffset;
@@ -510,10 +513,10 @@ final class DirectCarServiceBridge {
                     if (stRl == null) putTpmsStatusFlag(out, "tyre.rl_status", Integer.valueOf((statusByte >> 4) & 0x03));
                     if (stRr == null) putTpmsStatusFlag(out, "tyre.rr_status", Integer.valueOf((statusByte >> 6) & 0x03));
                 }
-                int frPsi = buf[pos + 6] & 0xFF;
-                int flPsi = buf[pos + 7] & 0xFF;
-                int rrPsi = buf[pos + 8] & 0xFF;
-                int rlPsi = buf[pos + 9] & 0xFF;
+                int flPsi = buf[pos + 6] & 0xFF;
+                int frPsi = buf[pos + 7] & 0xFF;
+                int rlPsi = buf[pos + 8] & 0xFF;
+                int rrPsi = buf[pos + 9] & 0xFF;
                 updateCachedTpmsPsi(0, flPsi);
                 updateCachedTpmsPsi(1, frPsi);
                 updateCachedTpmsPsi(2, rlPsi);
@@ -1228,6 +1231,15 @@ final class DirectCarServiceBridge {
             boolean ok = callVoidNoArg(SVC_AUDIO, IFACE_AUDIO, muted ? "unMuteAV" : "muteAV");
             return new CommandReply(ok, ok ? (muted ? "Audio Unmuted" : "Audio Muted") : "MicomAudioService unavailable");
         }
+        if ("media_play_pause".equals(cmd) || "media_next".equals(cmd) || "media_prev".equals(cmd)
+                || "media_previous".equals(cmd) || "media_play".equals(cmd) || "media_pause".equals(cmd)) {
+            int keyCode = "media_next".equals(cmd) ? 87
+                    : (("media_prev".equals(cmd) || "media_previous".equals(cmd)) ? 88
+                    : ("media_play".equals(cmd) ? 126
+                    : ("media_pause".equals(cmd) ? 127 : 85)));
+            boolean ok = injectSystemMediaKey(keyCode);
+            return new CommandReply(ok, ok ? "" : "Media key dispatch unavailable");
+        }
         if ("precondition_toggle".equals(cmd)) {
             boolean active = conditioningHeld
                     || "1".equals(snap.get("hv.conditioning_active"))
@@ -1286,6 +1298,33 @@ final class DirectCarServiceBridge {
             Thread.sleep(ms);
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    private boolean injectSystemMediaKey(int keyCode) {
+        try {
+            Class<?> imCls = Class.forName("android.hardware.input.InputManager");
+            Method getInst = imCls.getMethod("getInstance");
+            Object im = getInst.invoke(null);
+            Method inject = imCls.getMethod("injectInputEvent", android.view.InputEvent.class, int.class);
+            long now = android.os.SystemClock.uptimeMillis();
+            android.view.KeyEvent down = new android.view.KeyEvent(
+                    now, now, android.view.KeyEvent.ACTION_DOWN, keyCode, 0, 0, -1, 0, 0, 0x101);
+            android.view.KeyEvent up = new android.view.KeyEvent(
+                    now, now, android.view.KeyEvent.ACTION_UP, keyCode, 0, 0, -1, 0, 0, 0x101);
+            Boolean okDown = (Boolean) inject.invoke(im, down, Integer.valueOf(0));
+            Boolean okUp = (Boolean) inject.invoke(im, up, Integer.valueOf(0));
+            if (Boolean.TRUE.equals(okDown) || Boolean.TRUE.equals(okUp)) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            PreferredHomeHelper.CommandResult res = PreferredHomeHelper.runCommandCapture(
+                    new String[] { "/system/bin/input", "keyevent", String.valueOf(keyCode) }, 1200L);
+            return res.exitCode == 0;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -2496,7 +2535,8 @@ final class DirectCarServiceBridge {
     }
 
     private static void putTpmsStatusFlag(Map<String, String> out, String key, Integer val) {
-        if (val != null && val >= 0 && val <= 3) {
+        // 0=OK, 1=LOW, 2=FAULT; 3 (0x03) is the 2-bit CAN invalid/unavailable sentinel.
+        if (val != null && val >= 0 && val <= 2) {
             out.put(key, String.valueOf(val));
         }
     }

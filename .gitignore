@@ -26,3 +26,4 @@ Thumbs.db
 # Local agent handoff & server scratch folders
 CONTEXT_FOR_NEXT_AGENT.md
 webserver-handoff/
+End-User-Dump/

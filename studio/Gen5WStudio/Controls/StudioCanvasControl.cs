@@ -68,6 +68,14 @@ public sealed class TelemetrySimState
     public bool TrunkOpen { get; set; } = false;
     public bool HoodOpen { get; set; } = false;
     public bool SunroofOpen { get; set; } = false;
+    public bool MediaPlaying { get; set; } = true;
+    public string MediaTitle { get; set; } = "Midnight City";
+    public string MediaArtist { get; set; } = "M83";
+    public string MediaAlbum { get; set; } = "Hurry Up, We're Dreaming";
+    public string MediaSource { get; set; } = "CarPlay";
+    public double MediaProgress { get; set; } = 62;
+    public string MediaElapsed { get; set; } = "2:31";
+    public string MediaDuration { get; set; } = "4:03";
 }
 
 /// <summary>
@@ -1013,16 +1021,32 @@ public sealed class StudioCanvasControl : Border
             return grid;
         }
 
-        if (kind is "icon" or "image")
+        if (kind is "icon" or "image" or "album_art")
         {
             bool cover = string.Equals(w.ScaleType, "cover", StringComparison.OrdinalIgnoreCase);
             bool explicitStretch = (w.Width is > 0 && w.Height is > 0) || (w.FlexWeight ?? 0) > 0 || w.Bounds != null;
             double imgSize = Smin(w.Style?.IconSizePx ?? 64);
+            string canonKey = CanonicalSensorKey(w.TelemetryKey);
+            bool isAlbumArt = canonKey == "media.art" || kind == "album_art";
             string? assetRef = !string.IsNullOrWhiteSpace(w.AnimIcon) ? w.AnimIcon
                              : (!string.IsNullOrWhiteSpace(w.BitmapAsset) ? w.BitmapAsset
                              : (!string.IsNullOrWhiteSpace(w.Icon) ? w.Icon : w.Style?.BgBitmapAsset));
 
-            UIElement? media = LoadAssetVisual(assetRef, w.Style?.IconTint, explicitStretch ? double.NaN : imgSize, cover);
+            if (isAlbumArt && sim.MediaPlaying)
+            {
+                double artR = Smin(w.Style?.CornerRadiusPx ?? pack?.Tokens?.CornerRadiusPx ?? 16);
+                return BuildSimulatedAlbumArtWpf(explicitStretch ? double.NaN : imgSize, artR, accent);
+            }
+            if (isAlbumArt && string.IsNullOrWhiteSpace(assetRef))
+            {
+                assetRef = "icons/disc.svg";
+            }
+            else
+            {
+                assetRef = ResolvePlayPauseIconRef(w, assetRef);
+            }
+
+            UIElement? media = LoadAssetVisual(assetRef, w.Style?.IconTint, explicitStretch && !isAlbumArt ? double.NaN : imgSize, cover && !isAlbumArt);
             if (media == null)
             {
                 return new TextBlock
@@ -1034,11 +1058,11 @@ public sealed class StudioCanvasControl : Border
                     VerticalAlignment = VerticalAlignment.Center
                 };
             }
-            if (explicitStretch) return media;
+            if (explicitStretch && !isAlbumArt) return media;
             if (media is FrameworkElement feImg)
             {
-                feImg.HorizontalAlignment = ResolveTextAlignment(w.HorizontalAlign ?? w.Style?.TextAlign, HorizontalAlignment.Center);
-                feImg.VerticalAlignment = ResolveVerticalAlignment(w.VerticalAlign ?? w.Style?.VerticalAlign, VerticalAlignment.Center);
+                feImg.HorizontalAlignment = isAlbumArt ? HorizontalAlignment.Center : ResolveTextAlignment(w.HorizontalAlign ?? w.Style?.TextAlign, HorizontalAlignment.Center);
+                feImg.VerticalAlignment = isAlbumArt ? VerticalAlignment.Center : ResolveVerticalAlignment(w.VerticalAlign ?? w.Style?.VerticalAlign, VerticalAlignment.Center);
             }
             return new Grid { Children = { media } };
         }
@@ -1271,10 +1295,71 @@ public sealed class StudioCanvasControl : Border
         return tileGrid;
     }
 
+    private string? ResolvePlayPauseIconRef(LayoutNodeModel w, string? iconRef)
+    {
+        if (string.IsNullOrWhiteSpace(iconRef)) return iconRef;
+        bool isPlayPause = CanonicalSensorKey(w.TelemetryKey) == "media.playing"
+                           || (w.Action?.Cmd != null && w.Action.Cmd.Contains("media_play_pause", StringComparison.OrdinalIgnoreCase));
+        if (isPlayPause && iconRef.Contains("play", StringComparison.OrdinalIgnoreCase))
+        {
+            return sim.MediaPlaying ? "icons/pause.svg" : iconRef;
+        }
+        return iconRef;
+    }
+
+    private static UIElement BuildSimulatedAlbumArtWpf(double fixedSizePx, double cornerRadius, Color accent)
+    {
+        var bgGrad = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(1, 1),
+            GradientStops = new GradientStopCollection
+            {
+                new GradientStop(Color.FromRgb(18, 28, 56), 0.0),
+                new GradientStop(Color.FromRgb(49, 27, 92), 0.52),
+                new GradientStop(Color.FromRgb(14, 96, 138), 1.0)
+            }
+        };
+        var card = new Border
+        {
+            CornerRadius = new CornerRadius(cornerRadius),
+            Background = bgGrad,
+            ClipToBounds = true
+        };
+        if (!double.IsNaN(fixedSizePx))
+        {
+            card.Width = fixedSizePx;
+            card.Height = fixedSizePx;
+        }
+        var inner = new Grid();
+        inner.Children.Add(new Ellipse
+        {
+            Margin = new Thickness(12),
+            Stroke = new SolidColorBrush(Color.FromArgb(65, 255, 255, 255)),
+            StrokeThickness = 1.5
+        });
+        inner.Children.Add(new Ellipse
+        {
+            Margin = new Thickness(24),
+            Stroke = new SolidColorBrush(Color.FromArgb(95, accent.R, accent.G, accent.B)),
+            StrokeThickness = 2
+        });
+        inner.Children.Add(new Ellipse
+        {
+            Width = 14,
+            Height = 14,
+            Fill = new SolidColorBrush(Color.FromArgb(220, accent.R, accent.G, accent.B)),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        card.Child = inner;
+        return card;
+    }
+
     private UIElement? LoadIconElement(LayoutNodeModel w, double sizePx)
     {
         string? iconRef = !string.IsNullOrWhiteSpace(w.AnimIcon) ? w.AnimIcon
-                        : (!string.IsNullOrWhiteSpace(w.BitmapAsset) ? w.BitmapAsset : w.Icon);
+                        : (!string.IsNullOrWhiteSpace(w.BitmapAsset) ? w.BitmapAsset : ResolvePlayPauseIconRef(w, w.Icon));
         return LoadAssetVisual(iconRef, w.Style?.IconTint, sizePx, cover: false);
     }
 
@@ -1433,7 +1518,8 @@ public sealed class StudioCanvasControl : Border
             or "climate.rear_lock" or "climate.air_clean" or "climate.temp_unit"
             or "climate.recirc" or "climate.sync" or "climate.driver_only" or "climate.front_defrost"
             or "climate.smart_vent" or "climate.auto_defog" or "climate.after_blow" or "battery12v.saver"
-            or "audio.muted" or "trunk.open" or "trunk.ptg_state" or "charge_door.open" or "hood.open" or "sunroof.open")
+            or "audio.muted" or "media.playing" or "media.has_art"
+            or "trunk.open" or "trunk.ptg_state" or "charge_door.open" or "hood.open" or "sunroof.open")
             return 1;
         return 100;
     }
@@ -1459,6 +1545,16 @@ public sealed class StudioCanvasControl : Border
         "speed_kmh" => "speed",
         "odometer_mi" => "odometer",
         "odometer_km" => "odometer",
+        "media_title" => "media.title",
+        "media_artist" => "media.artist",
+        "media_album" => "media.album",
+        "media_source" => "media.source",
+        "media_state" => "media.state",
+        "media_playing" => "media.playing",
+        "media_progress" => "media.progress",
+        "media_elapsed" => "media.elapsed",
+        "media_duration" => "media.duration",
+        "media_art" => "media.art",
         var other => other
     };
 
@@ -1519,6 +1615,9 @@ public sealed class StudioCanvasControl : Border
             case "climate.after_blow": return sim.ClimateAfterBlow ? 1 : 0;
             case "audio.volume": return sim.AudioVolume;
             case "audio.muted": return sim.AudioMuted ? 1 : 0;
+            case "media.playing":
+            case "media.has_art": return sim.MediaPlaying ? 1 : 0;
+            case "media.progress": return sim.MediaPlaying ? sim.MediaProgress : 0;
             case "door.lock_state":
             case "door.lock.fl":
             case "door.lock.fr":
@@ -1676,6 +1775,16 @@ public sealed class StudioCanvasControl : Border
             },
             "audio.volume" => $"{sim.AudioVolume}{u}",
             "audio.muted" => sim.AudioMuted ? "MUTED" : "ACTIVE",
+            "media.playing" => sim.MediaPlaying ? "PLAYING" : "PAUSED",
+            "media.state" => sim.MediaPlaying ? "PLAYING" : "PAUSED",
+            "media.title" => sim.MediaPlaying ? sim.MediaTitle : "Not Playing",
+            "media.artist" => sim.MediaPlaying ? sim.MediaArtist : "Tap to open media",
+            "media.album" => sim.MediaPlaying ? sim.MediaAlbum : "",
+            "media.source" => sim.MediaPlaying ? sim.MediaSource : "Media",
+            "media.progress" => $"{(sim.MediaPlaying ? sim.MediaProgress : 0):0}{(string.IsNullOrEmpty(u) ? "%" : u)}",
+            "media.elapsed" => sim.MediaPlaying ? sim.MediaElapsed : "0:00",
+            "media.duration" => sim.MediaPlaying ? sim.MediaDuration : "--:--",
+            "media.has_art" => sim.MediaPlaying ? "1" : "0",
             "door.lock_state" or "door.lock.fl" or "door.lock.fr" or "door.lock.rl" or "door.lock.rr"
                 => sim.DoorsLocked ? "LOCKED" : "UNLOCKED",
             "door.any_open" => sim.AnyDoorOpen ? "DOOR OPEN" : "ALL CLOSED",

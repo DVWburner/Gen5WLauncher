@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.6.0 — 2026-12-03
+
+### Universal "Now Playing" Metadata, Live Album Art & Media Transport
+- **Multi-Source OEM Media Broadcast Engine (`NowPlayingNormalizer`, `NowPlayingController`):**
+  - Captures live track metadata, playback state, elapsed/total duration, and cover art across **Apple CarPlay**, **Android Auto**, **Bluetooth Audio**, **FM / AM / HD / DAB Radio**, **SiriusXM**, **USB / My Music / iPod / Disc**, **Sounds of Nature**, **Baidu CarLife**, regional OEM streaming sources, and standard Android/Spotify media broadcasts.
+  - Honors OEM `Launcher_WP3` `update_key` bitmasks so partial `timeupdate` ticks never overwrite title, artist, play state, or album artwork, and smoothly interpolates `media.elapsed` / `media.progress` every second while playing.
+  - Automatically requests fresh metadata (`com.hkmc.request.widgetupdate`) on launcher resume and decodes `artwork_raw_image` / `artwork_uri` off the UI thread (`<= 320x320` with byte-hash deduplication).
+- **10 New Media Telemetry Sensors & 4 Media Transport Actions (`LayoutEngine`, `DirectCarServiceBridge`, `AppLauncher`):**
+  - Sensors: `media.title`, `media.artist`, `media.album`, `media.source`, `media.state`, `media.playing`, `media.elapsed`, `media.duration`, `media.progress`, and `media.art` (total **107 sensors**).
+  - Actions: `media_play_pause`, `media_next`, `media_prev`, and `media_open`, routed natively to the active OEM `IRemote*Service`, `BluetoothAvrcpController`, `AudioManager`, or `HomeSwitcher` root key injection fallback.
+  - **KitKat-Safe Rounded Album Art & Dynamic Play/Pause Swapping:** `kind: "image"` bound to `media.art` renders rounded cover art with automatic fallback to `icon` (e.g., `icons/disc.svg`); `kind: "icon"` bound to `media.playing` (or `media_play_pause`) automatically swaps `play.svg` ↔ `pause.svg`.
+  - Added 5 built-in vector SVG icons (`play.svg`, `pause.svg`, `skip_prev.svg`, `skip_next.svg`, `disc.svg` — **33 total**).
+
+### Redesigned Stock Showcase Theme ("Obsidian Circuit EV")
+- Replaced the built-in default `layout.json` with a full-bleed `1920x720` (`showSystemBar: false`, `animated_aurora`) showcase featuring a driver-side smoked-glass shortcut rail, 3-page workspace (`Home`, `EV & Tires`, `Apps & Themes`) with bottom capsule tabs, composable Now Playing + Volume card, dual-zone climate controls, live EV range/`soc_ring`/power-draw bars, 4-corner TPMS grid, compact Mini Player strip, and Rear View Monitor card.
+
+### Gen5W Studio — Composable Now Playing Widgets & macOS Apple Silicon Port (`v0.6.0`)
+- **Break-Apart Now Playing Presets (`PresetCatalog`, `MainWindow`):**
+  - Added **`+ Now Playing`** (full card) and **`+ Mini Player`** (compact horizontal strip) built entirely out of standard nested `panel`/`image`/`text`/`progress_bar`/`icon` nodes so creators can inspect, customize, or break apart every element.
+  - Added a live **`Media`** simulation toggle in the Studio toolbar (toggles procedural rounded album art preview, `PLAYING`/`PAUSED` metadata, progress fill, and `play.svg` ↔ `pause.svg` swapping) and synced all new sensors, icons, and actions into **AI Context**.
+- **Native macOS Studio (`Gen5WStudio.Mac`):**
+  - Added full Avalonia macOS (`osx-arm64`) port of Gen5W Studio with full canvas preview, simulation controls, Theme Store integration, and `.app` release packaging.
+
+### Vehicle Telemetry, Home Button & NEMESIS Fixes
+- **Fixed Swapped Left/Right TPMS Tire Pressure PSI (`DirectCarServiceBridge`):**
+  - Corrected CAN-FD `0x03A1` byte order to `FL, FR, RL, RR` to match the vehicle instrument cluster without requiring any theme edits.
+- **Fixed Top-Bar On-Screen Home Button While CarPlay / Android Auto Is Connected (`HomeBlockReceiver`, `AndroidManifest.xml`):**
+  - Registered the OEM `com.hkmc.intent.action.HOME_KEY` / projection home-key receiver so tapping the on-screen status bar Home button reliably returns to Gen5W Launcher even when CarPlay or Android Auto is active.
+- **Expanded Gen 0 EV (`AEPEEV` / Legacy CAN) Telemetry & TPMS Fallbacks (`DirectCarServiceBridge`, `usb-sensor-diag`):**
+  - Added fallback polling for legacy Gen 0 EV models where CAN-FD `0x03A1` or Gen2 `IHEVService` methods differ, plus a standalone USB diagnostic script (`usb-sensor-diag/`).
+- **NEMESIS Upgrade Data Preservation & Release Cleanup (`preuninstall.sh`, `scripts/release.ps1`):**
+  - Added `/data/gen5w_launcher/upgrade_backup` in `preuninstall.sh` so standalone NEMESIS upgrades (both `<= 1.16.x` and LivePatch `1.17.2+`) preserve installed Theme Store themes and user preferences.
+  - Added `scripts/release.ps1` and auto-pruning in `scripts/build.ps1` so `dist/` stays clean with only current release artifacts.
+
+---
+
 ## v0.5.0 — 2026-11-23
 
 ### Standalone Native NEMESIS Architecture (Zero HMG-API Dependency)

@@ -135,7 +135,8 @@
                     <Slider x:Name="TempSlider" Width="54" Minimum="-10" Maximum="115" Value="68" VerticalAlignment="Center" ValueChanged="OnSimChanged" />
                     <TextBlock x:Name="TempReadout" Text="68°F" Width="38" Foreground="#FF34D399" FontWeight="Bold" VerticalAlignment="Center" />
                     <CheckBox x:Name="ChargingCheck" Content="Chg" ToolTip="Charging Active" Foreground="#FF34D399" VerticalAlignment="Center" Margin="4,0,6,0" Checked="OnSimChanged" Unchecked="OnSimChanged" />
-                    <CheckBox x:Name="ParkCheck" Content="Park" Foreground="#FFF1F5F9" IsChecked="True" VerticalAlignment="Center" Checked="OnSimChanged" Unchecked="OnSimChanged" />
+                    <CheckBox x:Name="ParkCheck" Content="Park" Foreground="#FFF1F5F9" IsChecked="True" VerticalAlignment="Center" Margin="0,0,6,0" Checked="OnSimChanged" Unchecked="OnSimChanged" />
+                    <CheckBox x:Name="MediaPlayCheck" Content="Media" ToolTip="Simulate Now Playing active track + album art" Foreground="#FF93C5FD" IsChecked="True" VerticalAlignment="Center" Checked="OnSimChanged" Unchecked="OnSimChanged" />
                 </StackPanel>
             </WrapPanel>
         </Border>
@@ -206,6 +207,8 @@
                             <Button Content="+ EV Hero" Background="#FF0D3B4C" BorderBrush="#FF0284C7" Click="OnAddPresetEvHeroClick" />
                             <Button Content="+ Tile" Background="#FF0D3B4C" BorderBrush="#FF0284C7" Click="OnAddPresetTileClick" />
                             <Button Content="+ Pill" Background="#FF0D3B4C" BorderBrush="#FF0284C7" Click="OnAddPresetPillClick" />
+                            <Button Content="+ Now Playing" ToolTip="Add editable Now Playing card (album art, title/artist, progress bar &amp; transport buttons)" Background="#FF1E294B" BorderBrush="#FF60A5FA" Click="OnAddPresetNowPlayingCardClick" />
+                            <Button Content="+ Mini Player" ToolTip="Add compact horizontal Now Playing bar (break apart or customize any element)" Background="#FF1E294B" BorderBrush="#FF60A5FA" Click="OnAddPresetNowPlayingStripClick" />
                         </UniformGrid>
 
                         <TextBlock Text="ARRANGE / RE-PARENT (OR DRAG IN TREE)" FontWeight="Bold" Foreground="#FF7DD3FC" FontSize="11" Margin="2,8,0,4" />

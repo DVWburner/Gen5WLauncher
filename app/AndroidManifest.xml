@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.gen5w.launcher"
-    android:versionCode="27"
-    android:versionName="0.5.0">
+    android:versionCode="28"
+    android:versionName="0.6.0">
 
     <uses-sdk
         android:minSdkVersion="19"
@@ -52,5 +52,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".HomeBlockReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.hkmc.mobis.action.HOME_BLOCK" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

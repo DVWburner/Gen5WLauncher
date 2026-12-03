@@ -1813,6 +1813,7 @@ public partial class MainWindow : Window
         if (SpeedSlider != null) sim.SpeedKmh = (int)Math.Round(SpeedSlider.Value);
         sim.Charging = ChargingCheck.IsChecked == true;
         sim.InPark = ParkCheck.IsChecked == true;
+        if (MediaPlayCheck != null) sim.MediaPlaying = MediaPlayCheck.IsChecked == true;
         if (!sim.InPark && sim.SpeedKmh == 0) sim.SpeedKmh = 45;
         UpdateSimReadouts();
         if (!HasActiveTheme) return;
@@ -2022,12 +2023,14 @@ public partial class MainWindow : Window
         panel.Children ??= new List<LayoutNodeModel>();
         if (panel.Layout == "freeform" && widget.Bounds == null)
         {
-            double defW = widget.Kind == "progress_bar" ? 320
+            double defW = widget.Width is > 0 ? widget.Width.Value
+                        : (widget.Kind == "progress_bar" ? 320
                         : widget.Kind == "page_indicator" ? 360
-                        : (widget.Kind is "icon" or "image" ? 96 : (widget.Layout == "pager" ? 900 : (widget.IsPanel ? 380 : 320)));
-            double defH = widget.Kind == "progress_bar" ? 28
+                        : (widget.Kind is "icon" or "image" ? 96 : (widget.Layout == "pager" ? 900 : (widget.IsPanel ? 380 : 320))));
+            double defH = widget.Height is > 0 ? widget.Height.Value
+                        : (widget.Kind == "progress_bar" ? 28
                         : widget.Kind == "page_indicator" ? 44
-                        : (widget.Kind is "icon" or "image" ? 96 : (widget.Layout == "pager" ? 420 : (widget.IsPanel ? 240 : 120)));
+                        : (widget.Kind is "icon" or "image" ? 96 : (widget.Layout == "pager" ? 420 : (widget.IsPanel ? 240 : 120))));
             double pInnerW = StudioCanvas.TryGetPanelInnerRefRect(panel, out Rect pInner) ? pInner.Width : (currentPack.ReferenceWidth);
             double pInnerH = StudioCanvas.TryGetPanelInnerRefRect(panel, out pInner) ? pInner.Height : (currentPack.ReferenceHeight);
             defW = Math.Max(40, Math.Min(defW, Math.Max(40, pInnerW - 24)));
@@ -2115,6 +2118,8 @@ public partial class MainWindow : Window
     private void OnAddPresetEvHeroClick(object sender, RoutedEventArgs e) => AddWidgetToTargetPanel(PresetCatalog.CreatePresetEvHeroPanel());
     private void OnAddPresetTileClick(object sender, RoutedEventArgs e) => AddWidgetToTargetPanel(PresetCatalog.CreatePresetActionTilePanel());
     private void OnAddPresetPillClick(object sender, RoutedEventArgs e) => AddWidgetToTargetPanel(PresetCatalog.CreatePresetActionPillPanel());
+    private void OnAddPresetNowPlayingCardClick(object sender, RoutedEventArgs e) => AddWidgetToTargetPanel(PresetCatalog.CreatePresetNowPlayingCardPanel());
+    private void OnAddPresetNowPlayingStripClick(object sender, RoutedEventArgs e) => AddWidgetToTargetPanel(PresetCatalog.CreatePresetNowPlayingStripPanel());
 
     private void OnAddPageClick(object sender, RoutedEventArgs e)
     {
@@ -3255,13 +3260,25 @@ public partial class MainWindow : Window
         if (topStrip == null || pager == null || firstPage == null || firstPage.Children == null || firstPage.Children.Count < 2)
             throw new InvalidOperationException("Starter layout missing expected hierarchy for delete self-test.");
 
-        // Test Breaking Apart legacy ev_hero widget into editable sub-panel
-        var legacyHero = firstPage.Children[0];
+        // Test Breaking Apart legacy ev_hero widget into editable sub-panel, plus Now Playing composite presets
+        var legacyHero = new LayoutNodeModel
+        {
+            Id = "test_legacy_ev_hero",
+            Kind = "ev_hero",
+            Title = "EV TELEMETRY",
+            Action = new ActionSpecModel { Type = "preset", Cmd = "ev" }
+        };
+        firstPage.Children.Insert(0, legacyHero);
         BindWholePack(legacyHero);
         OnBreakApartClick(this, new RoutedEventArgs());
         var brokePanel = firstPage.Children[0];
         if (!brokePanel.IsPanel || brokePanel.Action?.Type != "preset" || brokePanel.Action?.Cmd != "ev" || (brokePanel.Children?.Count ?? 0) < 3)
             throw new InvalidOperationException("BreakApartPreset did not produce editable sub-panel with children and panel action.");
+
+        var npCardPreset = PresetCatalog.CreatePresetNowPlayingCardPanel();
+        var npStripPreset = PresetCatalog.CreatePresetNowPlayingStripPanel();
+        if (!npCardPreset.IsPanel || (npCardPreset.Children?.Count ?? 0) < 3 || !npStripPreset.IsPanel || (npStripPreset.Children?.Count ?? 0) < 4)
+            throw new InvalidOperationException("Now Playing composite presets must be editable multi-child panels.");
 
         topStrip.IsExpanded = false;
         pager.IsExpanded = true;

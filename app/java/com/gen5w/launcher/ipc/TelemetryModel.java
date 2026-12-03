@@ -82,6 +82,16 @@ public final class TelemetryModel {
             return pick(allValues, canonicalKey(key));
         }
 
+        public Snapshot withOverlay(Map<String, String> overlay) {
+            if (overlay == null || overlay.isEmpty()) {
+                return this;
+            }
+            Map<String, String> merged = new LinkedHashMap<String, String>(allValues.size() + overlay.size());
+            merged.putAll(allValues);
+            merged.putAll(overlay);
+            return new Snapshot(connected, Collections.unmodifiableMap(merged), error);
+        }
+
         private static String pick(Map<String, String> m, String key) {
             String v = m.get(key);
             if (v == null) {
@@ -152,6 +162,16 @@ public final class TelemetryModel {
         if ("hv.battery_temp_min_f".equals(k) || "hv.battery_temp_min_c".equals(k)) return "hv.battery_temp_min";
         if ("speed_mph".equals(k) || "speed_kmh".equals(k)) return "speed";
         if ("odometer_mi".equals(k) || "odometer_km".equals(k)) return "odometer";
+        if ("media_title".equals(k)) return "media.title";
+        if ("media_artist".equals(k)) return "media.artist";
+        if ("media_album".equals(k)) return "media.album";
+        if ("media_source".equals(k)) return "media.source";
+        if ("media_state".equals(k)) return "media.state";
+        if ("media_playing".equals(k)) return "media.playing";
+        if ("media_elapsed".equals(k)) return "media.elapsed";
+        if ("media_duration".equals(k)) return "media.duration";
+        if ("media_progress".equals(k)) return "media.progress";
+        if ("media_art".equals(k)) return "media.art";
         return k;
     }
 
@@ -160,8 +180,11 @@ public final class TelemetryModel {
         if (keys != null) {
             for (String raw : keys) {
                 String k = canonicalKey(raw);
-                if (!"gear_speed".equals(k) && VehicleQueryClient.isValidKey(k)) {
+                if (!"gear_speed".equals(k) && !k.startsWith("media.") && VehicleQueryClient.isValidKey(k)) {
                     extraKeys.add(k);
+                    if (k.startsWith("tyre.") && k.endsWith("_psi")) {
+                        extraKeys.add(k.substring(0, k.length() - 4) + "_status");
+                    }
                 }
             }
         }

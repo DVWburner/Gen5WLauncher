@@ -2,8 +2,11 @@ package com.gen5w.launcher.render;
 
 import android.animation.ObjectAnimator;
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.RectF;
@@ -125,6 +128,8 @@ public final class LayoutEngine {
         public final List<ProgressBarBinding> progressBars = new ArrayList<ProgressBarBinding>();
         public final List<EvHeroBinding> evHeroes = new ArrayList<EvHeroBinding>();
         public final List<RingGaugeBinding> ringGauges = new ArrayList<RingGaugeBinding>();
+        public final List<AlbumArtView> albumArts = new ArrayList<AlbumArtView>();
+        public final List<PlayPauseIconBinding> playPauseIcons = new ArrayList<PlayPauseIconBinding>();
         public final List<InteractiveCardFrame> evReactiveCards = new ArrayList<InteractiveCardFrame>();
         public final List<SwitcherBinding> switcherPills = new ArrayList<SwitcherBinding>();
         public final List<HorizontalPagerView> pagers = new ArrayList<HorizontalPagerView>();
@@ -200,6 +205,12 @@ public final class LayoutEngine {
             for (TextView tv : clockDates) setTextIfChanged(tv, d);
         }
 
+        public void updateNowPlayingArt(Bitmap art) {
+            for (AlbumArtView v : albumArts) {
+                v.setAlbumArt(art);
+            }
+        }
+
         public void updateTelemetry(TelemetryModel.Snapshot s) {
             for (BadgeBinding b : telemetryBadges) {
                 setTextIfChanged(b.valueView, resolveTelemetryValue(b.spec.telemetryKey, b.spec.unit, s));
@@ -246,6 +257,10 @@ public final class LayoutEngine {
             for (InteractiveCardFrame cf : evReactiveCards) {
                 int c = s.isChargingActive() ? 0xFF10B981 : (s.isReady() ? 0xFF38BDF8 : 0xFF64748B);
                 cf.setDynamicGlowColor(c);
+            }
+            boolean isMediaPlaying = "1".equals(s.getRaw("media.playing"));
+            for (PlayPauseIconBinding pp : playPauseIcons) {
+                pp.setPlaying(isMediaPlaying);
             }
             for (EvHeroBinding h : evHeroes) {
                 float pct = s.parseHvSocPercent(-1f);
@@ -475,6 +490,7 @@ public final class LayoutEngine {
                     || "climate.driver_only".equals(k) || "climate.front_defrost".equals(k)
                     || "climate.smart_vent".equals(k) || "climate.auto_defog".equals(k)
                     || "climate.after_blow".equals(k) || "audio.muted".equals(k)
+                    || "media.playing".equals(k) || "media.has_art".equals(k)
                     || "sunroof.open".equals(k) || "trunk.open".equals(k)
                     || "trunk.ptg_state".equals(k) || "hood.open".equals(k)
                     || "charge_door.open".equals(k)
@@ -491,6 +507,14 @@ public final class LayoutEngine {
             String u = unitOverride == null ? "" : unitOverride.trim();
             String raw = s.getRaw(k);
             if ("--".equals(raw)) {
+                if (k.startsWith("tyre.") && k.endsWith("_psi")) {
+                    String stRaw = s.getRaw(k.substring(0, k.length() - 4) + "_status");
+                    if (!"--".equals(stRaw)) {
+                        String n = stripTrailingZero(stRaw);
+                        if ("0".equals(n)) return 36f;
+                        if ("1".equals(n)) return 22f;
+                    }
+                }
                 return fallback;
             }
             if ("climate.driver_temp".equals(k) || "climate.passenger_temp".equals(k)) {
@@ -731,8 +755,44 @@ public final class LayoutEngine {
             if ("audio.muted".equals(k)) {
                 return fmtBinaryFlag(s.getRaw(k), "MUTED", "ACTIVE");
             }
+            if ("media.playing".equals(k)) {
+                return fmtBinaryFlag(s.getRaw(k), "PLAYING", "PAUSED");
+            }
+            if ("media.title".equals(k)) {
+                String r = s.getRaw(k);
+                return "--".equals(r) ? "Not Playing" : r;
+            }
+            if ("media.artist".equals(k)) {
+                String r = s.getRaw(k);
+                return "--".equals(r) ? "Tap to open media" : r;
+            }
+            if ("media.album".equals(k)) {
+                String r = s.getRaw(k);
+                return "--".equals(r) ? "" : r;
+            }
+            if ("media.source".equals(k)) {
+                String r = s.getRaw(k);
+                return "--".equals(r) ? "Media" : r;
+            }
+            if ("media.state".equals(k)) {
+                String r = s.getRaw(k);
+                return "--".equals(r) ? "IDLE" : r;
+            }
+            if ("media.elapsed".equals(k)) {
+                String r = s.getRaw(k);
+                return "--".equals(r) ? "0:00" : r;
+            }
+            if ("media.duration".equals(k)) {
+                String r = s.getRaw(k);
+                return "--".equals(r) ? "--:--" : r;
+            }
+            if ("media.progress".equals(k)) {
+                String r = s.getRaw(k);
+                String v = "--".equals(r) ? "0" : stripTrailingZero(r);
+                return u.isEmpty() ? (v + "%") : (v + u);
+            }
             if (k.startsWith("tyre.") && k.endsWith("_status")) {
-                return fmtZeroFlag(s.getRaw(k), "OK", "LOW");
+                return fmtTpmsStatus(s.getRaw(k));
             }
             if (k.startsWith("tyre.") && k.endsWith("_psi")) {
                 String r = s.getRaw(k);
@@ -753,7 +813,7 @@ public final class LayoutEngine {
                 String statusKey = k.substring(0, k.length() - 4) + "_status";
                 String stRaw = s.getRaw(statusKey);
                 if (!"--".equals(stRaw)) {
-                    return fmtZeroFlag(stRaw, "OK", "LOW");
+                    return fmtTpmsStatus(stRaw);
                 }
                 return "--";
             }
@@ -783,6 +843,15 @@ public final class LayoutEngine {
         private static String fmtZeroFlag(String r, String zeroLabel, String nonZeroLabel) {
             if ("--".equals(r)) return "--";
             return "0".equals(stripTrailingZero(r)) ? zeroLabel : nonZeroLabel;
+        }
+
+        private static String fmtTpmsStatus(String r) {
+            if ("--".equals(r)) return "--";
+            String n = stripTrailingZero(r);
+            if ("0".equals(n)) return "OK";
+            if ("1".equals(n)) return "LOW";
+            if ("2".equals(n)) return "FAULT";
+            return "--";
         }
 
         private static String fmtVentMode(String r) {
@@ -1269,7 +1338,7 @@ public final class LayoutEngine {
         if ("progress_bar".equals(w.kind)) {
             return buildProgressBarWidget(w, ancestorHandlesClicks);
         }
-        if ("icon".equals(w.kind) || "image".equals(w.kind)) {
+        if ("icon".equals(w.kind) || "image".equals(w.kind) || "album_art".equals(w.kind)) {
             return buildImageWidget(w, ancestorHandlesClicks);
         }
         if ("page_indicator".equals(w.kind)) {
@@ -1390,8 +1459,19 @@ public final class LayoutEngine {
         View mediaView;
         boolean explicitStretch = (w.width > 0 && w.height > 0) || w.flexWeight > 0f || w.bounds != null;
         int fallbackSize = smin(w.style.iconSizePx > 0 ? w.style.iconSizePx : 64);
+        String canonKey = TelemetryModel.canonicalKey(w.telemetryKey);
+        boolean isAlbumArt = "media.art".equals(canonKey) || "album_art".equalsIgnoreCase(w.kind);
 
-        if (!w.animIcon.isEmpty()) {
+        if (isAlbumArt) {
+            String fallbackRef = !assetRef.isEmpty() ? assetRef : "icons/disc.svg";
+            Drawable fallbackDrawable = loadTintedDrawable(fallbackRef, w.style.iconTint);
+            float artRadius = smin(effectiveCornerRadiusPx(w.style));
+            AlbumArtView artView = new AlbumArtView(
+                    context, fallbackDrawable, fallbackSize, artRadius,
+                    !"fit".equalsIgnoreCase(w.scaleType));
+            bindings.albumArts.add(artView);
+            mediaView = artView;
+        } else if (!w.animIcon.isEmpty()) {
             AnimatedMediaLayer anim = new AnimatedMediaLayer(context);
             anim.setCornerRadiusPx(smin(effectiveCornerRadiusPx(w.style)));
             if (AnimatedMediaLayer.isGifAsset(w.animIcon)) {
@@ -1407,11 +1487,13 @@ public final class LayoutEngine {
                 iv = new ImageView(context);
             }
             iv.setScaleType("cover".equalsIgnoreCase(w.scaleType) ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+            maybeBindPlayPauseIcon(iv, w, assetRef);
             mediaView = iv;
         }
 
         FrameLayout frame = new FrameLayout(context);
-        applyInsetsOrDefault(frame, w.style, w.style.transparent ? 0 : 8, w.style.transparent ? 0 : 8);
+        int defPad = isAlbumArt ? 0 : (w.style.transparent ? 0 : 8);
+        applyInsetsOrDefault(frame, w.style, defPad, defPad);
         FrameLayout.LayoutParams lp = explicitStretch
                 ? new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 : new FrameLayout.LayoutParams(fallbackSize, fallbackSize,
@@ -1660,7 +1742,10 @@ public final class LayoutEngine {
 
         TextView sub = null;
         String pillSubRaw = w.subtitle == null ? "" : w.subtitle;
+        boolean playPauseIconOnly = "media.playing".equals(TelemetryModel.canonicalKey(w.telemetryKey))
+                && w.icon != null && w.icon.toLowerCase(Locale.US).contains("play");
         boolean autoPillSub = !w.telemetryKey.isEmpty() && !hasTitleBinding && pillSubRaw.isEmpty()
+                && !playPauseIconOnly
                 && !"toggle_bar".equals(w.action.type) && !"cycle_sound".equals(w.action.type);
         boolean hasSubBinding = containsToken(pillSubRaw) || autoPillSub;
         if (!pillSubRaw.isEmpty() || hasSubBinding) {
@@ -1747,7 +1832,9 @@ public final class LayoutEngine {
 
         TextView sub = null;
         String tileSubRaw = w.subtitle == null ? "" : w.subtitle;
-        boolean autoTileSub = !w.telemetryKey.isEmpty() && !hasTitleBinding && tileSubRaw.isEmpty();
+        boolean playPauseIconOnly = "media.playing".equals(TelemetryModel.canonicalKey(w.telemetryKey))
+                && w.icon != null && w.icon.toLowerCase(Locale.US).contains("play");
+        boolean autoTileSub = !w.telemetryKey.isEmpty() && !hasTitleBinding && tileSubRaw.isEmpty() && !playPauseIconOnly;
         boolean hasSubBinding = containsToken(tileSubRaw) || autoTileSub;
         if (!tileSubRaw.isEmpty() || hasSubBinding) {
             sub = new TextView(context);
@@ -1792,10 +1879,12 @@ public final class LayoutEngine {
             registerMediaLayerAnim(anim);
             return anim;
         }
-        return createIconView(w.icon, sizePx, w.style.iconTint);
+        ImageView iv = createIconView(w.icon, sizePx, w.style.iconTint);
+        maybeBindPlayPauseIcon(iv, w, w.icon);
+        return iv;
     }
 
-    private ImageView createIconView(String ref, int sizePx, int iconTint) {
+    private Drawable loadTintedDrawable(String ref, int iconTint) {
         Drawable d = assets.loadDrawable(ref);
         if (d == null) {
             return null;
@@ -1803,6 +1892,32 @@ public final class LayoutEngine {
         Drawable iconDrawable = d.mutate();
         if (iconTint != 0) {
             iconDrawable.setColorFilter(iconTint, PorterDuff.Mode.SRC_IN);
+        }
+        return iconDrawable;
+    }
+
+    private void maybeBindPlayPauseIcon(ImageView iv, WidgetSpec w, String iconRef) {
+        if (iv == null || w == null) {
+            return;
+        }
+        String canon = TelemetryModel.canonicalKey(w.telemetryKey);
+        boolean isPlayPauseAction = w.action != null
+                && w.action.cmd != null
+                && w.action.cmd.toLowerCase(Locale.US).contains("media_play_pause");
+        String lowRef = iconRef == null ? "" : iconRef.toLowerCase(Locale.US);
+        if (("media.playing".equals(canon) || isPlayPauseAction) && lowRef.contains("play")) {
+            Drawable playDr = loadTintedDrawable(iconRef, w.style.iconTint);
+            Drawable pauseDr = loadTintedDrawable("icons/pause.svg", w.style.iconTint);
+            if (playDr != null && pauseDr != null) {
+                bindings.playPauseIcons.add(new PlayPauseIconBinding(iv, playDr, pauseDr));
+            }
+        }
+    }
+
+    private ImageView createIconView(String ref, int sizePx, int iconTint) {
+        Drawable iconDrawable = loadTintedDrawable(ref, iconTint);
+        if (iconDrawable == null) {
+            return null;
         }
         ImageView iv = new ImageView(context);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -2254,6 +2369,102 @@ public final class LayoutEngine {
             if (fillW > 0f) {
                 rect.set(0f, 0f, Math.min(w, fillW), h);
                 canvas.drawRoundRect(rect, r, r, fillPaint);
+            }
+        }
+    }
+
+    public static final class PlayPauseIconBinding {
+        private final ImageView view;
+        private final Drawable playDrawable;
+        private final Drawable pauseDrawable;
+        private Boolean lastPlaying = null;
+
+        PlayPauseIconBinding(ImageView view, Drawable playDrawable, Drawable pauseDrawable) {
+            this.view = view;
+            this.playDrawable = playDrawable;
+            this.pauseDrawable = pauseDrawable;
+        }
+
+        void setPlaying(boolean playing) {
+            if (lastPlaying != null && lastPlaying.booleanValue() == playing) {
+                return;
+            }
+            lastPlaying = Boolean.valueOf(playing);
+            view.setImageDrawable(playing ? pauseDrawable : playDrawable);
+        }
+    }
+
+    /**
+     * Hardware-safe rounded album artwork view for Android 4.4 KitKat (API 19).
+     * Renders live album art with smooth rounded corners via BitmapShader when playing,
+     * and falls back cleanly to the widget's configured SVG/bitmap icon when no art is present.
+     */
+    public static final class AlbumArtView extends View {
+        private final Drawable fallbackDrawable;
+        private final int fallbackIconSizePx;
+        private final float cornerRadiusPx;
+        private final boolean centerCrop;
+        private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Matrix shaderMatrix = new Matrix();
+        private final RectF drawRect = new RectF();
+        private Bitmap currentBitmap;
+        private BitmapShader currentShader;
+
+        public AlbumArtView(Context context, Drawable fallbackDrawable, int fallbackIconSizePx,
+                float cornerRadiusPx, boolean centerCrop) {
+            super(context);
+            this.fallbackDrawable = fallbackDrawable;
+            this.fallbackIconSizePx = fallbackIconSizePx;
+            this.cornerRadiusPx = Math.max(0f, cornerRadiusPx);
+            this.centerCrop = centerCrop;
+        }
+
+        public void setAlbumArt(Bitmap bmp) {
+            if (this.currentBitmap == bmp) {
+                return;
+            }
+            this.currentBitmap = (bmp != null && !bmp.isRecycled()) ? bmp : null;
+            this.currentShader = this.currentBitmap != null
+                    ? new BitmapShader(this.currentBitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                    : null;
+            bitmapPaint.setShader(this.currentShader);
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            if (currentBitmap != null && !currentBitmap.isRecycled() && currentShader != null) {
+                int bw = Math.max(1, currentBitmap.getWidth());
+                int bh = Math.max(1, currentBitmap.getHeight());
+                float scale = centerCrop
+                        ? Math.max(w / (float) bw, h / (float) bh)
+                        : Math.min(w / (float) bw, h / (float) bh);
+                float dx = (w - bw * scale) * 0.5f;
+                float dy = (h - bh * scale) * 0.5f;
+                shaderMatrix.reset();
+                shaderMatrix.setScale(scale, scale);
+                shaderMatrix.postTranslate(dx, dy);
+                currentShader.setLocalMatrix(shaderMatrix);
+                drawRect.set(0f, 0f, w, h);
+                if (cornerRadiusPx > 0.5f) {
+                    canvas.drawRoundRect(drawRect, cornerRadiusPx, cornerRadiusPx, bitmapPaint);
+                } else {
+                    canvas.drawRect(drawRect, bitmapPaint);
+                }
+                return;
+            }
+            if (fallbackDrawable != null) {
+                int maxDim = Math.round(Math.min(w, h) * 0.62f);
+                int sz = fallbackIconSizePx > 0 ? Math.min(fallbackIconSizePx, Math.min(w, h)) : Math.max(16, maxDim);
+                int left = (w - sz) / 2;
+                int top = (h - sz) / 2;
+                fallbackDrawable.setBounds(left, top, left + sz, top + sz);
+                fallbackDrawable.draw(canvas);
             }
         }
     }

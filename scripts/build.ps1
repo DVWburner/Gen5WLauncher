@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Version = "0.5.0"
+$Version = "0.6.0"
 $ArtifactPrefix = "gen5w-launcher"
 $NemesisPkgId = "gen5w.launcher"
 
@@ -97,6 +97,9 @@ $KeysDir = Join-Path $Root "keys"
 
 if (Test-Path $BuildDir) { Remove-Item -Recurse -Force $BuildDir }
 New-Item -ItemType Directory -Force -Path $BuildDir, $DistDir, $KeysDir | Out-Null
+
+# Keep dist/ clean: remove older launcher archives before writing fresh ones
+Get-ChildItem $DistDir -Filter "$ArtifactPrefix-*.zip" -ErrorAction SilentlyContinue | Remove-Item -Force
 
 function Invoke-Checked([string]$Exe, [string[]]$ArgList, [string]$StepName) {
     Write-Host "[$StepName]" -ForegroundColor Cyan
@@ -429,6 +432,7 @@ $HostTestDir = Join-Path $BuildDir "host-test-classes"
 New-Item -ItemType Directory -Force -Path $HostTestDir | Out-Null
 $HostTestSrcs = @(
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\TemperatureNormalizer.java"),
+    (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\NowPlayingNormalizer.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\StoreTlsHelper.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\StoreThemeListing.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\ThemeStoreClient.java"),
