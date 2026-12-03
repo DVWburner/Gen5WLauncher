@@ -320,7 +320,20 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
         bar.addView(tabs, tabsLp);
 
         // Utility buttons
-        TextView failsafeBtn = makeHeaderBtn("Default Home / Failsafe", 0xFF132840, 0xFF38BDF8);
+        TextView resetHomeBtn = makeHeaderBtn("Reset Default Home", 0xFF422006, 0xFFF59E0B);
+        resetHomeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                soundPlayer.playClick(v);
+                resetDefaultHomeAndPrompt();
+            }
+        });
+        LinearLayout.LayoutParams rhp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rhp.rightMargin = 10;
+        bar.addView(resetHomeBtn, rhp);
+
+        TextView failsafeBtn = makeHeaderBtn("Failsafe", 0xFF132840, 0xFF38BDF8);
         failsafeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -333,7 +346,7 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
         fp.rightMargin = 10;
         bar.addView(failsafeBtn, fp);
 
-        TextView homeBtn = makeHeaderBtn("Open Gen5W Home", 0xFF065F46, 0xFF10B981);
+        TextView homeBtn = makeHeaderBtn("Open Home", 0xFF065F46, 0xFF10B981);
         homeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1838,6 +1851,10 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
             switcherDialog = new SwitcherOverlayDialog(this, soundPlayer, new SwitcherOverlayDialog.Actions() {
                 @Override
                 public void onSendSwitcherCmd(String cmd) {
+                    if ("RESET_HOME_CHOOSER".equals(cmd)) {
+                        resetDefaultHomeAndPrompt();
+                        return;
+                    }
                     SwitcherClient.sendAsync(cmd, new SwitcherClient.Callback() {
                         @Override
                         public void onResult(SwitcherClient.Status status) {
@@ -1960,6 +1977,42 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
         themedSettingsLab.reload();
         themedSettingsLab.setVisibility(View.VISIBLE);
         themedSettingsLab.bringToFront();
+    }
+
+    private void resetDefaultHomeAndPrompt() {
+        SwitcherClient.sendAsync("RESET_HOME_CHOOSER", new SwitcherClient.Callback() {
+            @Override
+            public void onResult(SwitcherClient.Status status) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                latestSwitcherStatus = status;
+                if (switcherDialog != null && switcherDialog.getVisibility() == View.VISIBLE) {
+                    switcherDialog.update(status, telemetry.getLatest());
+                }
+                if (!status.serviceReachable) {
+                    Toast.makeText(ThemeManagerActivity.this,
+                            "Home Switcher service is offline — cannot reset default Home",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (switcherDialog != null && switcherDialog.getVisibility() == View.VISIBLE) {
+                    switcherDialog.setVisibility(View.GONE);
+                    telemetry.stop();
+                }
+                try {
+                    Intent homeChooser = new Intent(Intent.ACTION_MAIN);
+                    homeChooser.addCategory(Intent.CATEGORY_HOME);
+                    homeChooser.addCategory(Intent.CATEGORY_DEFAULT);
+                    homeChooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(homeChooser);
+                } catch (Throwable t) {
+                    Toast.makeText(ThemeManagerActivity.this,
+                            "Default Home cleared — press the HOME button to pick your launcher",
+                            Toast.LENGTH_LONG).show();
+                }
+            }
+        });
     }
 
     private void openGen5WHome() {

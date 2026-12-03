@@ -352,7 +352,9 @@ public final class SwitcherClient {
     public static Status sendBlocking(String command) {
         Status st = new Status();
         try {
-            String line = sendRawCommandBlocking(command == null ? "STATUS" : command);
+            String cmd = command == null ? "STATUS" : command;
+            int timeoutMs = "STATUS".equals(cmd) ? FAST_TIMEOUT_MS : CMD_TIMEOUT_MS;
+            String line = sendRawCommandBlocking(cmd, timeoutMs);
             st.rawJson = line;
             JSONObject j = new JSONObject(line);
             st.serviceReachable = true;

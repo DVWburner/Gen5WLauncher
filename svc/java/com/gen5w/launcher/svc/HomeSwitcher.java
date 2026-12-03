@@ -502,26 +502,37 @@ public final class HomeSwitcher {
     private synchronized JSONObject handleCommand(String line) throws Exception {
         String cmd = line == null ? "" : line.trim();
         long now = SystemClock.elapsedRealtime();
-        if ("PROMPT_CHOOSER".equals(cmd)) {
-            UsbSafetyMonitor.Signal usb = usbMon.scan();
-            if (usb != UsbSafetyMonitor.Signal.NONE) {
-                lastError = "USB safety file (" + usb.name() + ") prevents activation";
-                return buildStatusJson(now, false, lastError);
-            }
+        if ("RESET_HOME_CHOOSER".equals(cmd) || "PROMPT_CHOOSER".equals(cmd)) {
+            boolean launchViaAm = "PROMPT_CHOOSER".equals(cmd);
             deadmanDeadlineMs = 0L;
             healthConfirmDeadlineMs = 0L;
             state.homeEnabled = false;
             state.userChoseStock = false;
             state.trippedReason = "";
             state.strikes = 0;
-            state.lastEvent = "manual_prompt_chooser";
+            state.lastEvent = launchViaAm ? "manual_prompt_chooser" : "manual_reset_home_chooser";
             store.save(state);
             chooserArmed = true;
             needsInitialChooserReset = false;
             lastError = "";
-            boolean ok = pmHelper.promptHomeChooserNow();
-            return buildStatusJson(now, true,
-                    ok ? "Select your preferred Home app" : "Cleared default Home — press the HOME button");
+            boolean cleared = pmHelper.clearHomePreferredActivities();
+            if (launchViaAm) {
+                Thread t = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        PreferredHomeHelper.runCommandCapture(new String[] {
+                                "/system/bin/am", "start",
+                                "-a", android.content.Intent.ACTION_MAIN,
+                                "-c", android.content.Intent.CATEGORY_HOME
+                        }, 8000L);
+                    }
+                }, "home-chooser-am");
+                t.setDaemon(true);
+                t.start();
+            }
+            return buildStatusJson(now, cleared,
+                    cleared ? "Default Home cleared — select your launcher"
+                            : "Cleared Home preference — press HOME if prompt does not appear");
         } else if ("ACTIVATE_TEST".equals(cmd)) {
             UsbSafetyMonitor.Signal usb = usbMon.scan();
             if (usb != UsbSafetyMonitor.Signal.NONE) {

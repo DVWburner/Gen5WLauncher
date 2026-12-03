@@ -778,6 +778,30 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
                 if (switcherDialog != null && switcherDialog.getVisibility() == View.VISIBLE) {
                     switcherDialog.update(status, telemetry.getLatest());
                 }
+                if ("RESET_HOME_CHOOSER".equals(command)) {
+                    if (!status.serviceReachable) {
+                        Toast.makeText(MainActivity.this,
+                                "Home Switcher service is offline — cannot reset default Home",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (switcherDialog != null) {
+                        switcherDialog.setVisibility(View.GONE);
+                        syncHomeAnimationsAndOverlayState();
+                    }
+                    try {
+                        Intent homeChooser = new Intent(Intent.ACTION_MAIN);
+                        homeChooser.addCategory(Intent.CATEGORY_HOME);
+                        homeChooser.addCategory(Intent.CATEGORY_DEFAULT);
+                        homeChooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(homeChooser);
+                    } catch (Throwable t) {
+                        Toast.makeText(MainActivity.this,
+                                "Default Home cleared — press the HOME button to pick your launcher",
+                                Toast.LENGTH_LONG).show();
+                    }
+                    return;
+                }
                 if (!"STATUS".equals(command) && !status.message.isEmpty()) {
                     Toast.makeText(MainActivity.this, status.message, Toast.LENGTH_SHORT).show();
                 }

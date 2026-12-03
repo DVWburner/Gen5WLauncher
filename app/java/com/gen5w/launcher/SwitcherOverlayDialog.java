@@ -95,13 +95,13 @@ final class SwitcherOverlayDialog extends FrameLayout {
         statusSummary = addHeading(context, leftCol, "Checking home-switcher...");
         failsafeDetail = addMono(context, leftCol, "");
 
-        promptChooserBtn = makeBtn(context, "Choose Default Home App (System Prompt)", 0xFF065F46, 0xFF34D399);
+        promptChooserBtn = makeBtn(context, "Reset Default Home & Prompt Again", 0xFF065F46, 0xFF34D399);
         promptChooserBtn.setGravity(Gravity.CENTER);
         promptChooserBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
                 SwitcherOverlayDialog.this.sound.playClick(v);
-                SwitcherOverlayDialog.this.actions.onSendSwitcherCmd("PROMPT_CHOOSER");
+                SwitcherOverlayDialog.this.actions.onSendSwitcherCmd("RESET_HOME_CHOOSER");
             }
         });
         LinearLayout.LayoutParams pcp = new LinearLayout.LayoutParams(
