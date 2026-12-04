@@ -45,6 +45,7 @@ final class AppDrawerOverlay extends FrameLayout {
         void onCloseRequested();
         void onOpenCarControlsRequested();
         void onOpenThemedSettingsLabRequested();
+        void onDynamicShortcutChanged();
     }
 
     private static final int DRAWER_COLS = 5;
@@ -56,6 +57,7 @@ final class AppDrawerOverlay extends FrameLayout {
     private final TextView subtitleLabel;
     private final TextView carCtrlBtn;
     private final TextView labBtn;
+    private final TextView editTileTextBtn;
     private final TextView clearBindingBtn;
     private final TextView svgToggleBtn;
     private final TextView resetAllBtn;
@@ -137,18 +139,40 @@ final class AppDrawerOverlay extends FrameLayout {
         labLp.setMargins(0, 0, 10, 0);
         header.addView(labBtn, labLp);
 
-        clearBindingBtn = makeHeaderBtn(context, "Clear Saved Binding", 0xFF450A0A, 0xFFEF4444);
+        editTileTextBtn = makeHeaderBtn(context, "Edit Tile Text", 0xFF0E3554, 0xFF38BDF8);
+        editTileTextBtn.setVisibility(View.GONE);
+        editTileTextBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                AppDrawerOverlay.this.sound.playClick(v);
+                if (!pickerQuery.isEmpty()) {
+                    openEditTileTextModal();
+                }
+            }
+        });
+        LinearLayout.LayoutParams etLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        etLp.setMargins(0, 0, 10, 0);
+        header.addView(editTileTextBtn, etLp);
+
+        clearBindingBtn = makeHeaderBtn(context, "Revert to Default", 0xFF450A0A, 0xFFEF4444);
         clearBindingBtn.setVisibility(View.GONE);
         clearBindingBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
                 AppDrawerOverlay.this.sound.playClick(v);
                 if (!pickerQuery.isEmpty()) {
-                    CustomAppBindings.clear(getContext(), pickerQuery);
-                    Toast.makeText(getContext(), "Cleared saved binding for \"" + pickerQuery + "\"", Toast.LENGTH_SHORT).show();
+                    String q = pickerQuery;
+                    boolean wasSlot = pickerIsSlot;
+                    CustomAppBindings.clear(getContext(), q);
+                    Toast.makeText(getContext(),
+                            wasSlot ? "Cleared custom slot \"" + AppSearchMatcher.slotDisplayName(q) + "\""
+                                    : "Reverted \"" + q + "\" to theme default",
+                            Toast.LENGTH_SHORT).show();
                     pickerQuery = "";
                     pickerIsSlot = false;
                     if (AppDrawerOverlay.this.listener != null) {
+                        AppDrawerOverlay.this.listener.onDynamicShortcutChanged();
                         AppDrawerOverlay.this.listener.onCloseRequested();
                     }
                 }
@@ -316,8 +340,11 @@ final class AppDrawerOverlay extends FrameLayout {
         carCtrlBtn.setVisibility(isPicker ? View.GONE : View.VISIBLE);
         labBtn.setVisibility(isPicker ? View.GONE : View.VISIBLE);
         manageBtn.setVisibility(isPicker ? View.GONE : View.VISIBLE);
+        editTileTextBtn.setVisibility(isPicker ? View.VISIBLE : View.GONE);
 
-        boolean hasSaved = isPicker && CustomAppBindings.get(getContext(), pickerQuery) != null;
+        CustomAppBindings.Binding existing = isPicker ? CustomAppBindings.get(getContext(), pickerQuery) : null;
+        boolean hasSaved = existing != null && existing.hasAnyOverride();
+        clearBindingBtn.setText(pickerIsSlot ? "Clear Slot" : "Revert to Default");
         clearBindingBtn.setVisibility(hasSaved ? View.VISIBLE : View.GONE);
 
         manageBtn.setText(manageMode ? "Done Managing" : "Manage / Hide Apps");
@@ -504,6 +531,7 @@ final class AppDrawerOverlay extends FrameLayout {
                     pickerQuery = "";
                     pickerIsSlot = false;
                     if (listener != null) {
+                        listener.onDynamicShortcutChanged();
                         listener.onCloseRequested();
                     }
                     return;
@@ -851,6 +879,149 @@ final class AppDrawerOverlay extends FrameLayout {
     private void syncVisibilityPill(TextView btn, boolean hidden) {
         btn.setText(hidden ? "Status: Hidden from Drawer" : "Status: Visible in Drawer");
         applyBox(btn, hidden ? 0xFF451A03 : 0xFF14532D, hidden ? 0xFFD97706 : 0xFF22C55E, 10f);
+    }
+
+    private void openEditTileTextModal() {
+        modalScrim.removeAllViews();
+        final String query = pickerQuery;
+        final CustomAppBindings.Binding existing = CustomAppBindings.get(getContext(), query);
+        String initialText = "";
+        if (existing != null) {
+            if (!existing.customTitle.isEmpty() && !CustomAppBindings.KEEP_THEME_TITLE.equals(existing.customTitle)) {
+                initialText = existing.customTitle;
+            } else if (!existing.label.isEmpty()) {
+                initialText = existing.label;
+            }
+        }
+
+        LinearLayout card = new LinearLayout(getContext());
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(26, 22, 26, 22);
+        card.setClickable(true);
+        applyBox(card, 0xFF0F172A, 0xFF38BDF8, 16f);
+
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(920, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.gravity = Gravity.CENTER;
+        cardLp.setMargins(40, 24, 40, 24);
+        modalScrim.addView(card, cardLp);
+
+        TextView heading = new TextView(getContext());
+        heading.setText("Customize Tile Text");
+        heading.setTextColor(0xFFFFFFFF);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24f);
+        card.addView(heading);
+
+        TextView hint = new TextView(getContext());
+        hint.setText("Enter custom text for this dynamic shortcut tile, or use a quick preset below.");
+        hint.setTextColor(0xFF94A3B8);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hp.topMargin = 4;
+        hp.bottomMargin = 14;
+        card.addView(hint, hp);
+
+        final EditText input = new EditText(getContext());
+        input.setText(initialText);
+        input.setHint("e.g. Precondition, Battery Watchdog...");
+        input.setHintTextColor(0xFF64748B);
+        input.setTextColor(0xFFFFFFFF);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f);
+        input.setSingleLine(true);
+        input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        input.setPadding(16, 12, 16, 12);
+        applyBox(input, 0xFF1E293B, 0xFF475569, 10f);
+        if (initialText.length() > 0) {
+            input.setSelection(initialText.length());
+        }
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ip.bottomMargin = 14;
+        card.addView(input, ip);
+
+        LinearLayout quickRow = new LinearLayout(getContext());
+        quickRow.setOrientation(LinearLayout.HORIZONTAL);
+        if (existing != null && !existing.label.isEmpty()) {
+            TextView useAppBtn = makeHeaderBtn(getContext(), "Match App Name (" + existing.label + ")", 0xFF0C3554, 0xFF38BDF8);
+            useAppBtn.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    sound.playClick(v);
+                    CustomAppBindings.saveCustomTitle(getContext(), query, "");
+                    if (listener != null) {
+                        listener.onDynamicShortcutChanged();
+                    }
+                    Toast.makeText(getContext(), "Tile text set to match " + existing.label, Toast.LENGTH_SHORT).show();
+                    dismissCustomizeModal();
+                    syncHeaderState();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = 10;
+            quickRow.addView(useAppBtn, lp);
+        }
+
+        TextView keepThemeBtn = makeHeaderBtn(getContext(), "Keep Theme Default Text", 0xFF1E293B, 0xFF64748B);
+        keepThemeBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sound.playClick(v);
+                CustomAppBindings.saveCustomTitle(getContext(), query, CustomAppBindings.KEEP_THEME_TITLE);
+                if (listener != null) {
+                    listener.onDynamicShortcutChanged();
+                }
+                Toast.makeText(getContext(), "Tile text locked to theme default", Toast.LENGTH_SHORT).show();
+                dismissCustomizeModal();
+                syncHeaderState();
+            }
+        });
+        quickRow.addView(keepThemeBtn);
+        LinearLayout.LayoutParams qrp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qrp.bottomMargin = 18;
+        card.addView(quickRow, qrp);
+
+        LinearLayout actionsRow = new LinearLayout(getContext());
+        actionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionsRow.setGravity(Gravity.RIGHT);
+
+        TextView cancelBtn = makeHeaderBtn(getContext(), "Cancel", 0xFF1E293B, 0xFF475569);
+        cancelBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sound.playClick(v);
+                dismissCustomizeModal();
+            }
+        });
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cp.rightMargin = 10;
+        actionsRow.addView(cancelBtn, cp);
+
+        TextView saveBtn = makeHeaderBtn(getContext(), "Save Tile Text", 0xFF065F46, 0xFF10B981);
+        saveBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sound.playClick(v);
+                String nextTitle = input.getText() == null ? "" : input.getText().toString().trim();
+                CustomAppBindings.saveCustomTitle(getContext(), query, nextTitle);
+                if (listener != null) {
+                    listener.onDynamicShortcutChanged();
+                }
+                Toast.makeText(getContext(),
+                        nextTitle.isEmpty() ? "Cleared custom tile text" : "Tile text updated to \"" + nextTitle + "\"",
+                        Toast.LENGTH_SHORT).show();
+                dismissCustomizeModal();
+                syncHeaderState();
+            }
+        });
+        actionsRow.addView(saveBtn);
+        card.addView(actionsRow);
+
+        modalScrim.setVisibility(View.VISIBLE);
+        modalScrim.bringToFront();
     }
 
     private void dismissCustomizeModal() {

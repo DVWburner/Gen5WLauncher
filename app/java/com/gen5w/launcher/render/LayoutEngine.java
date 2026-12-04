@@ -25,6 +25,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.gen5w.launcher.action.CustomAppBindings;
 import com.gen5w.launcher.ipc.SwitcherClient;
 import com.gen5w.launcher.ipc.TelemetryModel;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
@@ -133,6 +134,17 @@ public final class LayoutEngine {
         public final List<PlayPauseIconBinding> playPauseIcons = new ArrayList<PlayPauseIconBinding>();
         public final List<InteractiveCardFrame> evReactiveCards = new ArrayList<InteractiveCardFrame>();
         public final List<SwitcherBinding> switcherPills = new ArrayList<SwitcherBinding>();
+        public final List<DynamicShortcutBinding> dynamicShortcuts = new ArrayList<DynamicShortcutBinding>();
+
+        public void refreshDynamicShortcutLabels(Context context) {
+            if (context == null || dynamicShortcuts.isEmpty()) {
+                return;
+            }
+            for (DynamicShortcutBinding b : dynamicShortcuts) {
+                CustomAppBindings.Binding saved = CustomAppBindings.get(context, b.queryKey);
+                b.titleView.setText(CustomAppBindings.resolveDisplayTitle(saved, b.defaultTitle));
+            }
+        }
         public final List<HorizontalPagerView> pagers = new ArrayList<HorizontalPagerView>();
         public final List<FrameLayout> pageIndicatorSlots = new ArrayList<FrameLayout>();
         public final List<PageScopedAnim> scopedAnims = new ArrayList<PageScopedAnim>();
@@ -1418,6 +1430,8 @@ public final class LayoutEngine {
 
         if (hasPrimaryBinding || hasSubBinding) {
             bindings.dynamicTexts.add(new DynamicTextBinding(w, hasPrimaryBinding ? title : null, hasSubBinding ? sub : null, isAtomicText));
+        } else {
+            registerDynamicShortcutTitle(w.action, title, w.title);
         }
 
         boolean ownAction = !ancestorHandlesClicks && hasAction(w.action);
@@ -1740,6 +1754,9 @@ public final class LayoutEngine {
         applyTextTypography(title, w.style, 19f, false, true);
         title.setSingleLine(true);
         textCol.addView(title);
+        if (!hasTitleBinding) {
+            registerDynamicShortcutTitle(w.action, title, w.title);
+        }
 
         TextView sub = null;
         String pillSubRaw = w.subtitle == null ? "" : w.subtitle;
@@ -1830,6 +1847,9 @@ public final class LayoutEngine {
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setGravity(hGravity);
         card.addView(title);
+        if (!hasTitleBinding) {
+            registerDynamicShortcutTitle(w.action, title, w.title);
+        }
 
         TextView sub = null;
         String tileSubRaw = w.subtitle == null ? "" : w.subtitle;
@@ -2022,12 +2042,67 @@ public final class LayoutEngine {
             }
         });
         if (action != null && "launch_search".equals(action.type)) {
+            if (node instanceof PanelSpec) {
+                TextView firstTv = findFirstNonEmptyTextView(view);
+                if (firstTv != null) {
+                    CharSequence cs = firstTv.getText();
+                    registerDynamicShortcutTitle(action, firstTv, cs == null ? "" : cs.toString());
+                }
+            }
             view.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override
                 public boolean onLongClick(View v) {
                     return handler != null && handler.onLongAction(v, node, action);
                 }
             });
+        }
+    }
+
+    private void registerDynamicShortcutTitle(ActionSpec action, TextView titleView, String defaultTitle) {
+        if (action == null || titleView == null || !"launch_search".equals(action.type)) {
+            return;
+        }
+        String key = action.cmd == null ? "" : action.cmd.trim();
+        if (key.isEmpty()) {
+            return;
+        }
+        for (DynamicShortcutBinding existing : bindings.dynamicShortcuts) {
+            if (existing.titleView == titleView) {
+                return;
+            }
+        }
+        bindings.dynamicShortcuts.add(new DynamicShortcutBinding(key, titleView, defaultTitle == null ? "" : defaultTitle));
+    }
+
+    private static TextView findFirstNonEmptyTextView(View v) {
+        if (v instanceof TextView) {
+            CharSequence cs = ((TextView) v).getText();
+            if (cs != null && cs.length() > 0) {
+                return (TextView) v;
+            }
+            return null;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                TextView found = findFirstNonEmptyTextView(vg.getChildAt(i));
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    public static final class DynamicShortcutBinding {
+        final String queryKey;
+        final TextView titleView;
+        final String defaultTitle;
+
+        DynamicShortcutBinding(String queryKey, TextView titleView, String defaultTitle) {
+            this.queryKey = queryKey;
+            this.titleView = titleView;
+            this.defaultTitle = defaultTitle;
         }
     }
 

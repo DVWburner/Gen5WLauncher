@@ -1003,11 +1003,11 @@ public partial class MainWindow : Window
             bool isPill = kind == "action_pill";
             bool isHero = kind == "ev_hero";
 
-            bool showContentSection = !(isMedia || isClock || isSwitcher);
+            bool showContentSection = !(isClock || isSwitcher);
             ContentSensorSection.Visibility = showContentSection ? Visibility.Visible : Visibility.Collapsed;
             if (showContentSection)
             {
-                TitleFieldGroup.Visibility = Visibility.Visible;
+                TitleFieldGroup.Visibility = isMedia ? Visibility.Collapsed : Visibility.Visible;
 
                 bool showSub = isText || isRing || isTile || isPill || isHero || isBadge;
                 bool showChip = isTile || isBadge;
@@ -1015,10 +1015,10 @@ public partial class MainWindow : Window
                 SetGridColumnVisible(SubtitleCol, SubtitleCell, showSub, 2.0);
                 SetGridColumnVisible(BadgeCol, BadgeCell, showChip, 1.0);
 
-                bool showSensor = isText || isBar || isRing || isBadge || isTile || isPill || isHero;
+                bool showSensor = isMedia || isText || isBar || isRing || isBadge || isTile || isPill || isHero;
                 SensorBindGroup.Visibility = showSensor ? Visibility.Visible : Visibility.Collapsed;
 
-                bool showUnit = showSensor;
+                bool showUnit = showSensor && !isMedia;
                 bool showRange = isBar || isRing;
                 bool showDir = isBar;
                 SensorUnitRangeRow.Visibility = (showUnit || showRange || showDir) ? Visibility.Visible : Visibility.Collapsed;
@@ -1056,7 +1056,10 @@ public partial class MainWindow : Window
             bool showIconAsset = isMedia || isTile || isPill || isHero;
             bool showIconProps = isMedia || isTile || isPill || isRing || isHero;
             IconImageSection.Visibility = (showIconAsset || showIconProps) ? Visibility.Visible : Visibility.Collapsed;
-            IconHeaderText.Text = isRing && !showIconAsset ? "Gauge Dimensions" : "Icon SVG / Picture Image";
+            bool isAlbumArt = isMedia && string.Equals(node.TelemetryKey?.Trim(), "media.art", StringComparison.OrdinalIgnoreCase);
+            IconHeaderText.Text = isRing && !showIconAsset
+                ? "Gauge Dimensions"
+                : (isAlbumArt ? "Fallback Icon / Picture (shown when no album art)" : "Icon SVG / Picture Image");
             IconAssetRow.Visibility = showIconAsset ? Visibility.Visible : Visibility.Collapsed;
             IconPropsRow.Visibility = showIconProps ? Visibility.Visible : Visibility.Collapsed;
             if (showIconProps)

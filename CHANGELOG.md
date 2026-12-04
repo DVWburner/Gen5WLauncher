@@ -17,12 +17,14 @@
     3. Exact compact match (ignoring spaces, dashes, underscores, and dots — e.g. `batterywatchdog` matches `Battery Watchdog`)
     4. Starts-with match on app name, NEMESIS ID, or package
     5. Substring / contains match
-- **On-Car App Picker, Custom Slots & Long-Press Rebinding (`CustomAppBindings`, `AppDrawerOverlay`, `MainActivity`):**
+- **On-Car App Picker, Custom Slots, Tile Text Customization & Long-Press Rebinding (`CustomAppBindings`, `AppDrawerOverlay`, `LayoutEngine`, `MainActivity`):**
   - **Custom Slots (`slot:1`, `slot:2`, etc.):** The first time a driver taps a slot button in the car, an on-car App Picker opens showing all installed NEMESIS, Android, and OEM apps and saves their selection locally on the headunit.
-  - **Unmatched Fallback:** If a `launch_search` query doesn't match anything installed on the car, the headunit automatically offers the App Picker so the driver can bind the right app.
-  - **Long-Press Anytime:** Long-pressing any `launch_search` button on the headunit opens the picker to rebind or clear its saved app.
-- **Gen5W Studio (Windows & macOS) Presets & `?` Help Popup:**
+  - **Auto-Matching Tile Text & `Edit Tile Text`:** Picking an app automatically updates the tile's text to match the selected app, and an **Edit Tile Text** button at the top of the picker lets drivers enter custom text, match the app name, or keep the theme's default text.
+  - **`Revert to Default` / `Clear Slot`:** A top-bar button in the picker restores both the theme's original default action and original tile text with one tap.
+  - **Unmatched Fallback & Long-Press Anytime:** If a `launch_search` query doesn't match anything installed on the car, the headunit automatically offers the App Picker; holding down any `launch_search` button opens the picker anytime to rebind, rename, or revert.
+- **Gen5W Studio (Windows & macOS) Presets, `?` Help Popup & `media.art` Inspector Fix:**
   - Added **Launch App (Search by Name / ID / Package)** and **Custom App Slot (Pick on Car)** action presets, synced **AI Context** docs, and added a **`?`** help button next to the **Cmd / App Search** field that opens an in-app guide explaining the matching logic and slot workflow.
+  - Fixed the Studio Inspector hiding **Telemetry Sensor** on `image` and `icon` widgets so `media.art` and `media.playing` can be assigned directly, and relabeled the icon picker to **Fallback Icon / Picture (shown when no album art)** when `media.art` is selected.
 
 ---
 

@@ -337,6 +337,7 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
             bindings.updateTelemetry(effectiveTelemetrySnapshot(telemetry.getLatest()));
             bindings.updateSwitcher(latestSwitcherStatus);
             syncQuickToggleLabels();
+            bindings.refreshDynamicShortcutLabels(this);
         }
     }
 
@@ -591,6 +592,13 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
                         appDrawer.setVisibility(View.GONE);
                     }
                     openThemedSettingsLabOverlay();
+                }
+
+                @Override
+                public void onDynamicShortcutChanged() {
+                    if (bindings != null) {
+                        bindings.refreshDynamicShortcutLabels(MainActivity.this);
+                    }
                 }
             });
             rootFrame.addView(appDrawer, new FrameLayout.LayoutParams(
