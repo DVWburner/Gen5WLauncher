@@ -39,8 +39,31 @@ public sealed class ActionPresetOption
 
 public static class PresetCatalog
 {
-    public const string StudioVersion = "0.6.0";
+    public const string StudioVersion = "0.6.1";
     public const string DefaultMinAppVersion = "0.4.0";
+
+    public const string AppSearchHelpTitle = "How Custom / Unknown App Search Works (launch_search)";
+    public const string AppSearchHelpText =
+        "Use Action Type = launch_search to launch NEMESIS apps, sideloaded APKs, or future apps that Studio doesn't have a built-in preset for.\n\n" +
+        "WHAT TO ENTER IN THE CMD / APP SEARCH FIELD:\n" +
+        "  • App display name:          Battery Watchdog\n" +
+        "  • Partial keyword:           precondition\n" +
+        "  • NEMESIS package ID:        plex.nemesis\n" +
+        "  • Android package name:      com.paytondev.precondition\n" +
+        "  • Comma-separated fallbacks: Precondition, Battery Warmup, com.paytondev.precondition\n" +
+        "  • Driver-chosen custom slot: slot:1   (or slot:my_app)\n\n" +
+        "HOW THE HEADUNIT SEARCHES WHEN TAPPED:\n" +
+        "The launcher scans all installed NEMESIS packages (/data/nemesis/apps), HMG-API mods, Android launcher apps, and OEM shortcuts on that specific car, ranking matches in priority order:\n" +
+        "  1. Exact Android package name, pkg/class, or NEMESIS ID\n" +
+        "  2. Exact app display name (case-insensitive)\n" +
+        "  3. Exact compact match (ignoring spaces, dashes, underscores — e.g. \"batterywatchdog\" matches \"Battery Watchdog\")\n" +
+        "  4. Starts-with match on name, NEMESIS ID, or package\n" +
+        "  5. Contains / substring match\n\n" +
+        "ON-CAR APP PICKER & REBINDING:\n" +
+        "  • Custom slots (slot:1, slot:2, etc.): The first time the driver taps the button in the car, an app picker pops up showing all installed NEMESIS, Android, and OEM apps. Their choice is saved locally on the headunit.\n" +
+        "  • Unmatched search: If no installed app matches your query, the headunit automatically offers the app picker so the driver can bind the right app.\n" +
+        "  • Long-press anytime: Holding down any launch_search button on the headunit opens the picker to rebind or clear its saved app.\n\n" +
+        "TIP: If you already know an app's exact package name, Action Type = launch with Package filled in also works directly.";
 
     public static IReadOnlyList<string> ThemeCategories { get; } = new List<string>
     {
@@ -159,6 +182,8 @@ public static class PresetCatalog
         new("Driving Tips Guide", "preset", "driving_tip_only", "icons/apps.svg", "Driving Tips", "System Tips"),
 
         ActionPresetOption.Category("LAUNCHER, THEME STORE & MODS"),
+        new("Launch App (Search by Name / ID / Package)", "launch_search", "Battery Watchdog", "icons/apps.svg", "Custom App", "Search Installed App"),
+        new("Custom App Slot (Pick on Car)", "launch_search", "slot:1", "icons/apps.svg", "Custom Slot 1", "Tap to Bind App"),
         new("All Apps Drawer (Stock + Installed)", "open_drawer", "", "icons/apps.svg", "All Apps", "Stock Menu & Installed"),
         new("Theme Store (Online)", "open_theme_store", "", "icons/store.svg", "Theme Store", "Browse & Download Themes"),
         new("Installed Themes & USB Importer", "open_themes", "", "icons/home.svg", "Themes", "Import & Switch Themes"),

@@ -1680,6 +1680,71 @@ public partial class MainWindow : Window
         CommitInspectorToSelectedNode();
     }
 
+    private void OnAppSearchHelpClick(object sender, RoutedEventArgs e)
+    {
+        var win = new Window
+        {
+            Title = PresetCatalog.AppSearchHelpTitle,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Width = 640,
+            Height = 520,
+            MinWidth = 480,
+            MinHeight = 360,
+            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(11, 18, 32)),
+            Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240)),
+            ResizeMode = ResizeMode.CanResize
+        };
+
+        var root = new DockPanel { Margin = new Thickness(18) };
+
+        var header = new TextBlock
+        {
+            Text = PresetCatalog.AppSearchHelpTitle,
+            FontSize = 16,
+            FontWeight = FontWeights.Bold,
+            Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)),
+            Margin = new Thickness(0, 0, 0, 10),
+            TextWrapping = TextWrapping.Wrap
+        };
+        DockPanel.SetDock(header, Dock.Top);
+        root.Children.Add(header);
+
+        var closeBtn = new Button
+        {
+            Content = "Got It",
+            Width = 100,
+            Height = 32,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 12, 0, 0),
+            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 74, 111)),
+            BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)),
+            Foreground = System.Windows.Media.Brushes.White,
+            FontWeight = FontWeights.SemiBold
+        };
+        closeBtn.Click += (_, _) => win.Close();
+        DockPanel.SetDock(closeBtn, Dock.Bottom);
+        root.Children.Add(closeBtn);
+
+        var bodyBox = new TextBox
+        {
+            Text = PresetCatalog.AppSearchHelpText,
+            IsReadOnly = true,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 23, 42)),
+            Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240)),
+            BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
+            Padding = new Thickness(12),
+            FontFamily = new System.Windows.Media.FontFamily("Consolas, Segoe UI"),
+            FontSize = 12.5
+        };
+        root.Children.Add(bodyBox);
+
+        win.Content = root;
+        win.ShowDialog();
+    }
+
     private void OnClearActionClick(object sender, RoutedEventArgs e)
     {
         if (selectedNode == null) return;

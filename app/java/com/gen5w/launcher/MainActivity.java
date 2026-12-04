@@ -21,6 +21,7 @@ import android.widget.Toast;
 
 import com.gen5w.launcher.action.AppLauncher;
 import com.gen5w.launcher.audio.SafeClickSoundPlayer;
+import com.gen5w.launcher.ipc.AppSearchMatcher;
 import com.gen5w.launcher.ipc.NowPlayingNormalizer;
 import com.gen5w.launcher.ipc.SwitcherClient;
 import com.gen5w.launcher.ipc.TelemetryModel;
@@ -318,6 +319,11 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
                     public void onAction(View view, LayoutNode node, ActionSpec action) {
                         handleWidgetAction(view, action);
                     }
+
+                    @Override
+                    public boolean onLongAction(View view, LayoutNode node, ActionSpec action) {
+                        return handleWidgetLongAction(view, action);
+                    }
                 }, out);
         bindings = out[0];
         packLayer.addView(rendered);
@@ -372,6 +378,20 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
             } else {
                 dispatchCarCommand(subCmd, action.extraVal);
             }
+        } else if ("launch_search".equals(t)) {
+            AppLauncher.launchBySearch(
+                    this,
+                    action.cmd,
+                    action.pkg,
+                    action.cls,
+                    action.fallbackPkg,
+                    action.fallbackCls,
+                    new AppLauncher.SearchPickerCallback() {
+                        @Override
+                        public void onPickAppForQuery(String rawQuery, boolean isSlot) {
+                            openAppPickerForSearch(rawQuery, isSlot);
+                        }
+                    });
         } else if ("preset".equals(t) || "launch".equals(t) || "launch_climate".equals(t) || "launch_projection".equals(t)
                 || "broadcast".equals(t) || "root_broadcast".equals(t) || "root_start".equals(t) || "root_service".equals(t)) {
             AppLauncher.launchAction(this, action);
@@ -413,6 +433,19 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         } else if ("reload_pack".equals(t)) {
             reloadThemePack();
         }
+    }
+
+    private boolean handleWidgetLongAction(View sourceView, ActionSpec action) {
+        if (action == null || !"launch_search".equals(action.type)) {
+            return false;
+        }
+        String query = action.cmd == null ? "" : action.cmd.trim();
+        if (query.isEmpty()) {
+            return false;
+        }
+        soundPlayer.playClick(sourceView);
+        openAppPickerForSearch(query, AppSearchMatcher.isSlotQuery(query));
+        return true;
     }
 
     private void cycleBackgroundMode() {
@@ -565,6 +598,16 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         } else {
             appDrawer.reload();
         }
+        appDrawer.setVisibility(View.VISIBLE);
+        appDrawer.bringToFront();
+        syncHomeAnimationsAndOverlayState();
+    }
+
+    private void openAppPickerForSearch(String rawQuery, boolean isSlot) {
+        if (appDrawer == null) {
+            openAppDrawer();
+        }
+        appDrawer.openPickerMode(rawQuery, isSlot);
         appDrawer.setVisibility(View.VISIBLE);
         appDrawer.bringToFront();
         syncHomeAnimationsAndOverlayState();

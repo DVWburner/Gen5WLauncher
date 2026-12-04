@@ -238,8 +238,10 @@ public static class AiThemeContextBuilder
         sb.AppendLine("  - `{\"type\": \"toggle_bar\"}` — Toggle 90px OEM System Status Bar");
         sb.AppendLine("  - `{\"type\": \"cycle_sound\"}` — Cycle Click Sound (`system` / `soft` / `off`)");
         sb.AppendLine("  - `{\"type\": \"toggle_bg\"}` — Cycle Backdrop Preview Mode");
-        sb.AppendLine("- **Custom Android Component / Broadcast Actions (for sideloaded or specific OEM apps):**");
-        sb.AppendLine("  - Activity launch: `{\"type\": \"launch\", \"package\": \"org.videolan.vlc\", \"class\": \"org.videolan.vlc.StartActivity\"}` (omit `class` to launch package default launcher activity; use `\"root_start\"` or `\"root_service\"` for non-exported OEM components).");
+        sb.AppendLine("- **Custom Android Component / Fuzzy App Search Actions (for NEMESIS, sideloaded, or future apps):**");
+        sb.AppendLine("  - Smart App Search: `{\"type\": \"launch_search\", \"cmd\": \"Battery Watchdog\"}` (searches installed NEMESIS IDs, Android launcher apps, HMG-API mods, and OEM apps by exact ID, exact name, starts-with, or contains; supports comma-separated fallbacks like `\"Precondition, com.paytondev.precondition\"`).");
+        sb.AppendLine("  - Driver-Bindable Custom Slot: `{\"type\": \"launch_search\", \"cmd\": \"slot:1\"}` (first tap on the headunit opens an on-car app picker and saves the driver's choice; long-press any `launch_search` button to rebind).");
+        sb.AppendLine("  - Direct Activity launch: `{\"type\": \"launch\", \"package\": \"org.videolan.vlc\", \"class\": \"org.videolan.vlc.StartActivity\"}` (omit `class` to launch package default launcher activity; use `\"root_start\"` or `\"root_service\"` for non-exported OEM components).");
         sb.AppendLine("  - Broadcast: `{\"type\": \"broadcast\", \"intentAction\": \"com.example.ACTION\", \"package\": \"com.example\", \"extraKey\": \"k\", \"extraType\": \"int\", \"extraVal\": \"1\"}` (or `\"root_broadcast\"`).");
         sb.AppendLine("- **OEM Head-Unit Shortcuts (`{\"type\": \"preset\", \"cmd\": \"<cmd>\"}`) & Direct Vehicle Controls (`{\"type\": \"car_cmd\", \"cmd\": \"<cmd>\"}`):**");
         sb.AppendLine("  > Tip: For `car_cmd` buttons, bind `telemetryKey` to the paired sensor shown below and use `\"{value}\"` in `subtitle` so the button reflects live vehicle state!");

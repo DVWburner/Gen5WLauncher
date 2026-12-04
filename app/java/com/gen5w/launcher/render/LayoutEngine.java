@@ -51,6 +51,7 @@ import java.util.Set;
 public final class LayoutEngine {
     public interface ActionHandler {
         void onAction(View view, LayoutNode node, ActionSpec action);
+        boolean onLongAction(View view, LayoutNode node, ActionSpec action);
     }
 
     public static Set<String> collectTelemetryKeys(ThemePack pack) {
@@ -2020,6 +2021,14 @@ public final class LayoutEngine {
                 }
             }
         });
+        if (action != null && "launch_search".equals(action.type)) {
+            view.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    return handler != null && handler.onLongAction(v, node, action);
+                }
+            });
+        }
     }
 
     private void applyContainerStyle(View v, WidgetStyle style) {

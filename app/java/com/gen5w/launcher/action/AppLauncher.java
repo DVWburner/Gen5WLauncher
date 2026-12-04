@@ -22,6 +22,7 @@ import android.net.Uri;
 import android.util.LruCache;
 import android.widget.Toast;
 
+import com.gen5w.launcher.ipc.AppSearchMatcher;
 import com.gen5w.launcher.ipc.SwitcherClient;
 import com.gen5w.launcher.model.ActionSpec;
 import com.gen5w.launcher.render.AssetResolver;
@@ -161,6 +162,9 @@ public final class AppLauncher {
         if ("car_cmd".equals(action.type)) {
             return sendCarCommand(context, action.cmd, action.extraVal);
         }
+        if ("launch_search".equals(action.type)) {
+            return launchBySearch(context, action.cmd, action.pkg, action.cls, action.fallbackPkg, action.fallbackCls, null);
+        }
         return launchComponentOrPackage(
                 context,
                 action.pkg,
@@ -168,6 +172,164 @@ public final class AppLauncher {
                 action.actionName,
                 action.fallbackPkg,
                 action.fallbackCls);
+    }
+
+    public interface SearchPickerCallback {
+        void onPickAppForQuery(String rawQuery, boolean isSlot);
+    }
+
+    public static boolean launchBySearch(
+            final Context context,
+            final String rawQuery,
+            final String explicitPkg,
+            final String explicitCls,
+            final String fallbackPkg,
+            final String fallbackCls,
+            final SearchPickerCallback pickerCallback) {
+        final String query = rawQuery == null ? "" : rawQuery.trim();
+        if (query.isEmpty()) {
+            if (explicitPkg != null && !explicitPkg.trim().isEmpty()) {
+                return launchComponentOrPackage(context, explicitPkg, explicitCls, "", fallbackPkg, fallbackCls);
+            }
+            Toast.makeText(context, "No app search query configured on this button", Toast.LENGTH_SHORT).show();
+            return false;
+        }
+
+        // 1. Check user's saved on-car binding first (handles slot:* and long-press rebinds)
+        CustomAppBindings.Binding saved = CustomAppBindings.get(context, query);
+        if (saved != null && saved.isValid()) {
+            if (!saved.stockId.isEmpty()) {
+                for (StockMenuCatalog.StockItem item : StockMenuCatalog.buildAll()) {
+                    if (saved.stockId.equals(item.id)) {
+                        if (launchStockItem(context, item)) {
+                            return true;
+                        }
+                        break;
+                    }
+                }
+            }
+            if (!saved.packageName.isEmpty() && launchComponentOrPackageSilent(context, saved.packageName, saved.className)) {
+                return true;
+            }
+        }
+
+        // 2. Unbound custom slot (e.g. "slot:1") -> open on-car app picker immediately
+        if (AppSearchMatcher.isSlotQuery(query)) {
+            if (pickerCallback != null) {
+                pickerCallback.onPickAppForQuery(query, true);
+                return true;
+            }
+            Toast.makeText(context, "Unbound custom slot: " + AppSearchMatcher.slotDisplayName(query), Toast.LENGTH_SHORT).show();
+            return false;
+        }
+
+        // 3. Fuzzy search across NEMESIS apps, HMG-API mods, Android launcher apps & Stock catalog off UI thread
+        final Context appCtx = context.getApplicationContext();
+        final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                List<SwitcherClient.ModLauncherItem> mods = SwitcherClient.fetchHmgApiLauncherEntriesBlocking();
+                DrawerSections sections = loadDrawerSections(appCtx, mods, true);
+
+                Map<String, String> modIdByComp = new HashMap<String, String>();
+                if (mods != null) {
+                    for (SwitcherClient.ModLauncherItem m : mods) {
+                        if (m != null && !m.packageName.isEmpty() && !m.className.isEmpty()) {
+                            modIdByComp.put(componentKey(m.packageName, normalizeClassName(m.packageName, m.className)), m.modId);
+                        }
+                    }
+                }
+
+                AppEntry bestEntry = null;
+                int bestScore = 0;
+
+                List<AppEntry> candidates = new ArrayList<AppEntry>(
+                        sections.stockAndHmgApi.size() + sections.allApps.size());
+                candidates.addAll(sections.stockAndHmgApi);
+                candidates.addAll(sections.allApps);
+
+                for (AppEntry e : candidates) {
+                    if (e == null) continue;
+                    String modId = modIdByComp.get(e.entryKey);
+                    String stockId = e.stockItem != null ? e.stockItem.id : "";
+                    int s = AppSearchMatcher.scoreCandidateMulti(
+                            query, e.label, e.defaultLabel, modId, e.packageName, e.className, stockId);
+                    if (s > bestScore) {
+                        bestScore = s;
+                        bestEntry = e;
+                    }
+                }
+
+                // Also score raw NEMESIS / HMG-API mod entries in case one isn't in CATEGORY_LAUNCHER
+                SwitcherClient.ModLauncherItem bestMod = null;
+                int bestModScore = bestScore;
+                if (mods != null) {
+                    for (SwitcherClient.ModLauncherItem m : mods) {
+                        if (m == null || m.packageName.isEmpty()) continue;
+                        int s = AppSearchMatcher.scoreCandidateMulti(
+                                query, m.title, m.title, m.modId, m.packageName, m.className, "");
+                        if (s > bestModScore) {
+                            bestModScore = s;
+                            bestMod = m;
+                        }
+                    }
+                }
+
+                final AppEntry chosenEntry = bestMod == null ? bestEntry : null;
+                final SwitcherClient.ModLauncherItem chosenMod = bestMod;
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (chosenMod != null) {
+                            launchComponentOrPackage(context, chosenMod.packageName, chosenMod.className, "", fallbackPkg, fallbackCls);
+                            return;
+                        }
+                        if (chosenEntry != null) {
+                            launchEntry(context, chosenEntry);
+                            return;
+                        }
+                        if (explicitPkg != null && !explicitPkg.trim().isEmpty()
+                                && launchComponentOrPackageSilent(context, explicitPkg, explicitCls)) {
+                            return;
+                        }
+                        if (fallbackPkg != null && !fallbackPkg.trim().isEmpty()
+                                && launchComponentOrPackageSilent(context, fallbackPkg, fallbackCls)) {
+                            return;
+                        }
+                        if (pickerCallback != null) {
+                            Toast.makeText(context,
+                                    "No app found matching \"" + query + "\" \u2014 pick an app to bind",
+                                    Toast.LENGTH_SHORT).show();
+                            pickerCallback.onPickAppForQuery(query, false);
+                        } else {
+                            Toast.makeText(context,
+                                    "No installed app matching \"" + query + "\"",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+            }
+        }, "launch-search");
+        t.setDaemon(true);
+        t.start();
+        return true;
+    }
+
+    private static boolean launchComponentOrPackageSilent(Context context, String pkg, String cls) {
+        if (pkg == null || pkg.trim().isEmpty()) {
+            return false;
+        }
+        if (tryStartComponent(context, pkg, cls)) {
+            return true;
+        }
+        PackageManager pm = context.getPackageManager();
+        if (cls != null && !cls.isEmpty() && isComponentPresent(pm, pkg, cls)) {
+            String fullCls = cls.startsWith(".") ? (pkg + cls) : cls;
+            SwitcherClient.runRootAmAsync("start", pkg, fullCls, "", "", "", "", null);
+            return true;
+        }
+        return tryLaunchPackage(context, pkg);
     }
 
     public static boolean launchEntry(Context context, AppEntry entry) {

@@ -602,7 +602,14 @@
                                             <TextBox x:Name="ActionTypeBox" LostFocus="OnInspectorTextApplied" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Margin="4,0,0,0">
-                                            <TextBlock Text="Preset Cmd / Page" Style="{StaticResource FieldLabel}" />
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Content="?" Width="20" Height="18" Padding="0" Margin="4,0,0,1"
+                                                        FontSize="11" FontWeight="Bold"
+                                                        Background="#FF0E3554" BorderBrush="#FF38BDF8" Foreground="#FF7DD3FC"
+                                                        ToolTip="How launch_search, fuzzy app matching, and slot:* work"
+                                                        Click="OnAppSearchHelpClick" />
+                                                <TextBlock Text="Cmd / Page / App Search" Style="{StaticResource FieldLabel}" />
+                                            </DockPanel>
                                             <TextBox x:Name="ActionCmdBox" LostFocus="OnInspectorTextApplied" />
                                         </StackPanel>
                                     </Grid>

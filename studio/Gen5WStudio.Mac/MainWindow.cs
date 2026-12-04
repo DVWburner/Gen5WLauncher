@@ -349,7 +349,30 @@ public sealed class MainWindow : Window
 
         sp.Children.Add(UiHelpers.SectionHeader("TAP ACTION & ANIMATION"));
         sp.Children.Add(UiHelpers.FieldLabel("Action Preset")); sp.Children.Add(actionPresetCombo);
-        sp.Children.Add(TwoCol(Labeled("Action Type", actionTypeCombo), Labeled("Cmd", actionCmdBox)));
+        var cmdHelpBtn = new Button
+        {
+            Content = "?",
+            Width = 22,
+            Height = 20,
+            Padding = new Thickness(0),
+            FontSize = 11,
+            FontWeight = FontWeight.Bold,
+            Background = Avalonia.Media.Brush.Parse("#FF0E3554"),
+            BorderBrush = Avalonia.Media.Brush.Parse("#FF38BDF8"),
+            Foreground = Avalonia.Media.Brush.Parse("#FF7DD3FC"),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        ToolTip.SetTip(cmdHelpBtn, "How launch_search, fuzzy app matching, and slot:* work");
+        cmdHelpBtn.Click += (_, _) => ShowAppSearchHelpDialog();
+        var cmdHeaderRow = new DockPanel();
+        DockPanel.SetDock(cmdHelpBtn, Dock.Right);
+        cmdHeaderRow.Children.Add(cmdHelpBtn);
+        cmdHeaderRow.Children.Add(UiHelpers.FieldLabel("Cmd / App Search"));
+        var cmdCol = new StackPanel { Spacing = 2 };
+        cmdCol.Children.Add(cmdHeaderRow);
+        cmdCol.Children.Add(actionCmdBox);
+        sp.Children.Add(TwoCol(Labeled("Action Type", actionTypeCombo), cmdCol));
         sp.Children.Add(TwoCol(Labeled("Package", actionPkgBox), Labeled("Class", actionClsBox)));
         sp.Children.Add(UiHelpers.FieldLabel("Idle Animation")); sp.Children.Add(idleEffectCombo);
 
@@ -418,8 +441,55 @@ public sealed class MainWindow : Window
         textAlignCombo.Items.Add("left"); textAlignCombo.Items.Add("center"); textAlignCombo.Items.Add("right");
         foreach (string fx in PresetCatalog.IdleEffects) idleEffectCombo.Items.Add(fx);
         foreach (var a in PresetCatalog.ActionPresets) if (!a.IsHeader) actionPresetCombo.Items.Add(a);
-        foreach (string at in new[] { "none", "preset", "car_cmd", "open_car_controls", "open_drawer", "open_theme_store", "open_themes", "open_switcher", "open_stock_tester", "launch_stock", "launch_climate", "goto_page", "toggle_bar", "cycle_sound", "toggle_bg", "launch", "broadcast", "root_start", "root_service", "root_broadcast" })
+        foreach (string at in new[] { "none", "preset", "launch_search", "car_cmd", "open_car_controls", "open_drawer", "open_theme_store", "open_themes", "open_switcher", "open_stock_tester", "launch_stock", "launch_climate", "goto_page", "toggle_bar", "cycle_sound", "toggle_bg", "launch", "broadcast", "root_start", "root_service", "root_broadcast" })
             actionTypeCombo.Items.Add(at);
+    }
+
+    private void ShowAppSearchHelpDialog()
+    {
+        var win = new Window
+        {
+            Title = PresetCatalog.AppSearchHelpTitle,
+            Width = 640,
+            Height = 520,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Avalonia.Media.Brush.Parse("#FF0B1220")
+        };
+        var root = new DockPanel { Margin = new Thickness(18) };
+        var header = new TextBlock
+        {
+            Text = PresetCatalog.AppSearchHelpTitle,
+            FontSize = 15,
+            FontWeight = FontWeight.Bold,
+            Foreground = Avalonia.Media.Brush.Parse("#FF7DD3FC"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 10)
+        };
+        DockPanel.SetDock(header, Dock.Top);
+        root.Children.Add(header);
+
+        var closeBtn = UiHelpers.StyledButton("Got It", "#FF0E4A6F", "#FF38BDF8");
+        closeBtn.HorizontalAlignment = HorizontalAlignment.Right;
+        closeBtn.Margin = new Thickness(0, 12, 0, 0);
+        closeBtn.Click += (_, _) => win.Close();
+        DockPanel.SetDock(closeBtn, Dock.Bottom);
+        root.Children.Add(closeBtn);
+
+        var body = new TextBox
+        {
+            Text = PresetCatalog.AppSearchHelpText,
+            IsReadOnly = true,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            Background = Avalonia.Media.Brush.Parse("#FF0F172A"),
+            Foreground = Avalonia.Media.Brush.Parse("#FFE2E8F0"),
+            BorderBrush = Avalonia.Media.Brush.Parse("#FF334155"),
+            Padding = new Thickness(12),
+            FontSize = 12
+        };
+        root.Children.Add(body);
+        win.Content = root;
+        _ = win.ShowDialog(this);
     }
 
     private void ApplyWorkspaceActiveState()

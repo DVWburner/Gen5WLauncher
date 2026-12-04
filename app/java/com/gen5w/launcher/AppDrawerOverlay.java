@@ -26,7 +26,9 @@ import android.widget.Toast;
 
 import com.gen5w.launcher.action.AppCatalogOverrides;
 import com.gen5w.launcher.action.AppLauncher;
+import com.gen5w.launcher.action.CustomAppBindings;
 import com.gen5w.launcher.audio.SafeClickSoundPlayer;
+import com.gen5w.launcher.ipc.AppSearchMatcher;
 import com.gen5w.launcher.ipc.SwitcherClient;
 
 import java.util.ArrayList;
@@ -52,6 +54,9 @@ final class AppDrawerOverlay extends FrameLayout {
     private final Listener listener;
     private final TextView titleLabel;
     private final TextView subtitleLabel;
+    private final TextView carCtrlBtn;
+    private final TextView labBtn;
+    private final TextView clearBindingBtn;
     private final TextView svgToggleBtn;
     private final TextView resetAllBtn;
     private final TextView manageBtn;
@@ -60,6 +65,8 @@ final class AppDrawerOverlay extends FrameLayout {
 
     private List<SwitcherClient.ModLauncherItem> cachedModEntries;
     private boolean manageMode = false;
+    private String pickerQuery = "";
+    private boolean pickerIsSlot = false;
     private final AtomicBoolean modRefreshRunning = new AtomicBoolean(false);
 
     AppDrawerOverlay(Context context, SafeClickSoundPlayer sound, Listener listener) {
@@ -96,7 +103,7 @@ final class AppDrawerOverlay extends FrameLayout {
 
         header.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView carCtrlBtn = makeHeaderBtn(context, "Car Controls", 0xFF0E3554, 0xFF38BDF8);
+        carCtrlBtn = makeHeaderBtn(context, "Car Controls", 0xFF0E3554, 0xFF38BDF8);
         carCtrlBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -113,7 +120,7 @@ final class AppDrawerOverlay extends FrameLayout {
         ccLp.setMargins(0, 0, 10, 0);
         header.addView(carCtrlBtn, ccLp);
 
-        TextView labBtn = makeHeaderBtn(context, "Setup Theme Lab", 0xFF0E3B3E, 0xFF10B981);
+        labBtn = makeHeaderBtn(context, "Setup Theme Lab", 0xFF0E3B3E, 0xFF10B981);
         labBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -129,6 +136,28 @@ final class AppDrawerOverlay extends FrameLayout {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         labLp.setMargins(0, 0, 10, 0);
         header.addView(labBtn, labLp);
+
+        clearBindingBtn = makeHeaderBtn(context, "Clear Saved Binding", 0xFF450A0A, 0xFFEF4444);
+        clearBindingBtn.setVisibility(View.GONE);
+        clearBindingBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                AppDrawerOverlay.this.sound.playClick(v);
+                if (!pickerQuery.isEmpty()) {
+                    CustomAppBindings.clear(getContext(), pickerQuery);
+                    Toast.makeText(getContext(), "Cleared saved binding for \"" + pickerQuery + "\"", Toast.LENGTH_SHORT).show();
+                    pickerQuery = "";
+                    pickerIsSlot = false;
+                    if (AppDrawerOverlay.this.listener != null) {
+                        AppDrawerOverlay.this.listener.onCloseRequested();
+                    }
+                }
+            }
+        });
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbLp.setMargins(0, 0, 10, 0);
+        header.addView(clearBindingBtn, cbLp);
 
         svgToggleBtn = makeHeaderBtn(context, "SVG Icons: ON", 0xFF0C2D48, 0xFF38BDF8);
         svgToggleBtn.setOnClickListener(new OnClickListener() {
@@ -223,10 +252,25 @@ final class AppDrawerOverlay extends FrameLayout {
         return false;
     }
 
+    void openPickerMode(String query, boolean isSlot) {
+        this.pickerQuery = query == null ? "" : query.trim();
+        this.pickerIsSlot = isSlot;
+        this.manageMode = false;
+        dismissCustomizeModal();
+        refreshFromCatalog();
+        triggerModRefreshAsync();
+    }
+
     void reload() {
+        pickerQuery = "";
+        pickerIsSlot = false;
         manageMode = false;
         dismissCustomizeModal();
         refreshFromCatalog();
+        triggerModRefreshAsync();
+    }
+
+    private void triggerModRefreshAsync() {
         if (!modRefreshRunning.compareAndSet(false, true)) {
             return;
         }
@@ -262,21 +306,37 @@ final class AppDrawerOverlay extends FrameLayout {
     }
 
     private void syncHeaderState() {
+        boolean isPicker = !pickerQuery.isEmpty();
         boolean preferSvg = AppCatalogOverrides.isPreferSvgIcons(getContext());
         svgToggleBtn.setText(preferSvg ? "SVG Icons: ON" : "SVG Icons: OFF");
         applyBox(svgToggleBtn, preferSvg ? 0xFF0C3554 : 0xFF1E293B, preferSvg ? 0xFF38BDF8 : 0xFF475569, 10f);
-        svgToggleBtn.setVisibility(manageMode ? View.VISIBLE : View.GONE);
-        resetAllBtn.setVisibility(manageMode ? View.VISIBLE : View.GONE);
+        svgToggleBtn.setVisibility(!isPicker && manageMode ? View.VISIBLE : View.GONE);
+        resetAllBtn.setVisibility(!isPicker && manageMode ? View.VISIBLE : View.GONE);
+
+        carCtrlBtn.setVisibility(isPicker ? View.GONE : View.VISIBLE);
+        labBtn.setVisibility(isPicker ? View.GONE : View.VISIBLE);
+        manageBtn.setVisibility(isPicker ? View.GONE : View.VISIBLE);
+
+        boolean hasSaved = isPicker && CustomAppBindings.get(getContext(), pickerQuery) != null;
+        clearBindingBtn.setVisibility(hasSaved ? View.VISIBLE : View.GONE);
 
         manageBtn.setText(manageMode ? "Done Managing" : "Manage / Hide Apps");
         applyBox(manageBtn, manageMode ? 0xFF0369A1 : 0xFF1E293B, manageMode ? 0xFF38BDF8 : 0xFF475569, 10f);
-        titleLabel.setText(manageMode ? "Manage Applications" : "All Applications");
+        if (isPicker) {
+            titleLabel.setText(pickerIsSlot
+                    ? "Pick App for Slot: " + AppSearchMatcher.slotDisplayName(pickerQuery)
+                    : "Pick App for: " + pickerQuery);
+        } else {
+            titleLabel.setText(manageMode ? "Manage Applications" : "All Applications");
+        }
     }
 
     private void renderSections(AppLauncher.DrawerSections sections) {
         container.removeAllViews();
         String hiddenNote = sections.hiddenCount > 0 ? (sections.hiddenCount + " hidden") : "0 hidden";
-        if (manageMode) {
+        if (!pickerQuery.isEmpty()) {
+            subtitleLabel.setText("Tap any app below to bind it to this button  \u2022  Long-press the button anytime to rebind");
+        } else if (manageMode) {
             subtitleLabel.setText(hiddenNote + "  \u2022  Tap an app to rename or change SVG icon, or tap HIDE / SHOW");
         } else {
             subtitleLabel.setText(hiddenNote + "  \u2022  Long-press any app to rename, change SVG icon, or hide");
@@ -437,6 +497,17 @@ final class AppDrawerOverlay extends FrameLayout {
             @Override
             public void onClick(View v) {
                 sound.playClick(v);
+                if (!pickerQuery.isEmpty()) {
+                    CustomAppBindings.save(getContext(), pickerQuery, app);
+                    String targetName = pickerIsSlot ? AppSearchMatcher.slotDisplayName(pickerQuery) : pickerQuery;
+                    Toast.makeText(getContext(), "Bound \"" + targetName + "\" \u2192 " + app.label, Toast.LENGTH_SHORT).show();
+                    pickerQuery = "";
+                    pickerIsSlot = false;
+                    if (listener != null) {
+                        listener.onCloseRequested();
+                    }
+                    return;
+                }
                 if (manageMode) {
                     openCustomizeModal(app);
                     return;
@@ -451,6 +522,9 @@ final class AppDrawerOverlay extends FrameLayout {
         tile.setOnLongClickListener(new OnLongClickListener() {
             @Override
             public boolean onLongClick(View v) {
+                if (!pickerQuery.isEmpty()) {
+                    return false;
+                }
                 sound.playClick(v);
                 openCustomizeModal(app);
                 return true;

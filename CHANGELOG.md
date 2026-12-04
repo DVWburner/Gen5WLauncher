@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.6.1 — 2026-12-03
+
+### Dynamic Shortcuts (`launch_search`) — Launch Unknown, NEMESIS & Future Apps
+- **Smart / Fuzzy App Search (`AppSearchMatcher`, `AppLauncher`):**
+  - Added the new `launch_search` tap action so theme creators can target NEMESIS apps, sideloaded APKs, or future apps that Studio has never seen before — using any human-friendly string in the **Cmd / App Search** field:
+    - App display name: `Battery Watchdog`
+    - Partial keyword: `precondition`
+    - NEMESIS package ID: `plex.nemesis`
+    - Android package name: `com.paytondev.precondition`
+    - Comma-separated fallbacks: `Precondition, Battery Warmup, com.paytondev.precondition`
+    - Driver-bindable custom slot: `slot:1` (or `slot:my_app`)
+  - **Headunit Matching & Ranking Logic:** When tapped on the car, the launcher scans all installed NEMESIS packages (`/data/nemesis/apps`), HMG-API mods, Android launcher activities, and OEM shortcuts on that specific vehicle and ranks candidates in strict priority order:
+    1. Exact Android package name, `package/class`, NEMESIS package ID, or stock ID
+    2. Exact app display name (case-insensitive)
+    3. Exact compact match (ignoring spaces, dashes, underscores, and dots — e.g. `batterywatchdog` matches `Battery Watchdog`)
+    4. Starts-with match on app name, NEMESIS ID, or package
+    5. Substring / contains match
+- **On-Car App Picker, Custom Slots & Long-Press Rebinding (`CustomAppBindings`, `AppDrawerOverlay`, `MainActivity`):**
+  - **Custom Slots (`slot:1`, `slot:2`, etc.):** The first time a driver taps a slot button in the car, an on-car App Picker opens showing all installed NEMESIS, Android, and OEM apps and saves their selection locally on the headunit.
+  - **Unmatched Fallback:** If a `launch_search` query doesn't match anything installed on the car, the headunit automatically offers the App Picker so the driver can bind the right app.
+  - **Long-Press Anytime:** Long-pressing any `launch_search` button on the headunit opens the picker to rebind or clear its saved app.
+- **Gen5W Studio (Windows & macOS) Presets & `?` Help Popup:**
+  - Added **Launch App (Search by Name / ID / Package)** and **Custom App Slot (Pick on Car)** action presets, synced **AI Context** docs, and added a **`?`** help button next to the **Cmd / App Search** field that opens an in-app guide explaining the matching logic and slot workflow.
+
+---
+
 ## v0.6.0 — 2026-12-03
 
 ### Universal "Now Playing" Metadata, Live Album Art & Media Transport

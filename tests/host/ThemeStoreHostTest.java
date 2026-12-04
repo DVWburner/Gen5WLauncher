@@ -1,3 +1,4 @@
+import com.gen5w.launcher.ipc.AppSearchMatcher;
 import com.gen5w.launcher.ipc.NowPlayingNormalizer;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
 import com.gen5w.launcher.render.SafeThemeZipExtractor;
@@ -73,6 +74,7 @@ public final class ThemeStoreHostTest {
             testSafeZipExtractorPassAndSecurity(tmpRoot);
             testLegacyThemeBackwardsCompatibility(tmpRoot);
             testNowPlayingNormalizationAndBitmasks(tmpRoot);
+            testAppSearchMatcher();
             if (runLive) {
                 testLiveStoreEndpoint(tmpRoot);
             }
@@ -649,6 +651,51 @@ public final class ThemeStoreHostTest {
         SafeThemeZipExtractor.ExtractResult npExtracted = SafeThemeZipExtractor.extractSafely(npZip, new File(tmpRoot, "np_out"));
         check(npExtracted.pack != null && "np-test-theme".equals(npExtracted.pack.id), "Now Playing ZIP failed SafeThemeZipExtractor");
         System.out.println("ok  NowPlayingNormalizer bitmasks, Radio/SXM/CarPlay/Spotify metadata & ZIP compatibility verified");
+    }
+
+    private static void testAppSearchMatcher() {
+        check(AppSearchMatcher.isSlotQuery("slot:1"), "slot:1 should be recognized as slot");
+        check(AppSearchMatcher.isSlotQuery("  SLOT:nemesis_top  "), "case-insensitive slot should be recognized");
+        check(!AppSearchMatcher.isSlotQuery("Battery Watchdog"), "plain app name is not a slot");
+        check("nemesis_top".equals(AppSearchMatcher.slotDisplayName("slot:nemesis_top")), "slotDisplayName mismatch");
+
+        int exactPkg = AppSearchMatcher.scoreCandidate(
+                "com.nemesis.batterywatchdog", "Battery Watchdog", "Battery Watchdog",
+                "nemesis.batterywatchdog", "com.nemesis.batterywatchdog", "com.nemesis.batterywatchdog.MainActivity", "");
+        int exactMod = AppSearchMatcher.scoreCandidate(
+                "nemesis.batterywatchdog", "Battery Watchdog", "Battery Watchdog",
+                "nemesis.batterywatchdog", "com.nemesis.batterywatchdog", "com.nemesis.batterywatchdog.MainActivity", "");
+        int exactLbl = AppSearchMatcher.scoreCandidate(
+                "battery watchdog", "Battery Watchdog", "Battery Watchdog",
+                "nemesis.batterywatchdog", "com.nemesis.batterywatchdog", "com.nemesis.batterywatchdog.MainActivity", "");
+        int compact = AppSearchMatcher.scoreCandidate(
+                "batterywatchdog", "Battery Watchdog", "Battery Watchdog",
+                "", "com.example.bw", ".Main", "");
+        int starts = AppSearchMatcher.scoreCandidate(
+                "precond", "Precondition", "Precondition",
+                "", "com.paytondev.precondition", ".MainActivity", "");
+        int contains = AppSearchMatcher.scoreCandidate(
+                "watchdog", "Battery Watchdog", "Battery Watchdog",
+                "", "com.example.other", ".Main", "");
+        int miss = AppSearchMatcher.scoreCandidate(
+                "spotify", "Battery Watchdog", "Battery Watchdog",
+                "nemesis.batterywatchdog", "com.nemesis.batterywatchdog", ".MainActivity", "");
+
+        check(exactPkg == AppSearchMatcher.SCORE_EXACT_ID, "Exact package score expected 1000, got " + exactPkg);
+        check(exactMod == AppSearchMatcher.SCORE_EXACT_ID, "Exact NEMESIS modId score expected 1000, got " + exactMod);
+        check(exactLbl == AppSearchMatcher.SCORE_EXACT_LABEL, "Exact label score expected 920, got " + exactLbl);
+        check(compact == AppSearchMatcher.SCORE_EXACT_COMPACT, "Compact label score expected 840, got " + compact);
+        check(starts == AppSearchMatcher.SCORE_STARTS_WITH, "Starts-with score expected 680, got " + starts);
+        check(contains == AppSearchMatcher.SCORE_CONTAINS, "Contains score expected 420, got " + contains);
+        check(miss == 0, "Unrelated app must score 0, got " + miss);
+        check(exactPkg > exactLbl && exactLbl > compact && compact > starts && starts > contains,
+                "Priority ordering violated");
+
+        int multiExact = AppSearchMatcher.scoreCandidateMulti(
+                "Warmup, com.paytondev.precondition", "Precondition", "Precondition",
+                "", "com.paytondev.precondition", ".MainActivity", "");
+        check(multiExact >= AppSearchMatcher.SCORE_EXACT_ID, "Comma-separated fallback package should match with exact score");
+        System.out.println("ok  AppSearchMatcher ranking (exact ID/pkg > label > compact > starts-with > contains, slots & fallbacks) verified");
     }
 
     private static void check(boolean cond, String msg) {

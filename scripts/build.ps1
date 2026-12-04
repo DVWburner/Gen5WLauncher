@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Version = "0.6.0"
+$Version = "0.6.1"
 $ArtifactPrefix = "gen5w-launcher"
 $NemesisPkgId = "gen5w.launcher"
 
@@ -433,6 +433,7 @@ New-Item -ItemType Directory -Force -Path $HostTestDir | Out-Null
 $HostTestSrcs = @(
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\TemperatureNormalizer.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\NowPlayingNormalizer.java"),
+    (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\AppSearchMatcher.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\StoreTlsHelper.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\StoreThemeListing.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\ThemeStoreClient.java"),
