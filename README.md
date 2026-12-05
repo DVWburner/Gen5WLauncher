@@ -7,6 +7,8 @@
 
 **Gen5WLauncher** is a standalone native **NEMESIS** `CATEGORY_HOME` Android launcher (`com.gen5w.launcher`, package `gen5w.launcher`) paired with a root Binder telemetry/control service (`HomeSwitcher`) and **Gen5W Studio** (a Windows visual theme editor, animator, Theme Store uploader, and USB packager) for `1920×720` Hyundai/Kia Gen5W infotainment head units. Existing `v0.4.x` (`hmgapi.gen5w-launcher`) installs migrate automatically on upgrade without losing themes or preferences.
 
+![Gen5WLauncher Pokémon theme running on a Gen5W head unit](docs/images/headunit-pokemon-theme.jpg)
+
 ---
 
 ## Downloads (GitHub Releases)
@@ -26,6 +28,8 @@ Two separate ZIP packages are provided on each release:
 - **Prerequisite:** Requires the Microsoft **.NET 10 Windows Desktop Runtime (x64)** (`Microsoft.WindowsDesktop.App` `10.0.0`).
 - **Usage:** Unzip all 4 files (`Gen5WStudio.exe`, `Gen5WStudio.dll`, `Gen5WStudio.runtimeconfig.json`, `Gen5WStudio.deps.json`) together into the same folder and launch `Gen5WStudio.exe`.
 - Includes embedded starter templates/SVG icons, live interactive preview, frame/GIF/video backdrop converter, built-in **AI Context** theme-builder prompt generator, referenced-asset-only `.zip` & USB export, Theme Store publisher (`https://market.ioniqthemes.com`), and **Export to USB...** (with the `v0.5.0` standalone NEMESIS USB installer already bundled inside).
+
+![Gen5W Studio visual theme designer](docs/images/gen5w-studio.png)
 
 ---
 
