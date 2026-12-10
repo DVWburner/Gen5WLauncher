@@ -157,6 +157,9 @@ final class DirectCarServiceBridge {
     private volatile long conditioningStartedAtMs = 0L;
     private volatile long conditioningKeptAtMs = 0L;
     private volatile String conditioningState = "off";
+    // Wakes HomeSwitcher's conditioning ticker, which owns keepalive and stop/timeout
+    // independently of UI telemetry demand.
+    private volatile Runnable conditioningChangedListener;
 
     // Cached BCM & DATC listener state (updated asynchronously on change & on initial registration)
     private IBinder registeredBcmService;
@@ -400,8 +403,7 @@ final class DirectCarServiceBridge {
         // BCM & USM: Doors, Locks, Trunk/Hatch, Hood, Seats, Windows, Sunroof, Conditioning indicator, EPB
         pollBodyAndSeats(out);
 
-        // Conditioning keepalive & state watcher
-        tickConditioning(out);
+        out.put("conditioning.state", conditioningState);
     }
 
     private void pollEvPower(Map<String, String> out) {
@@ -1466,11 +1468,15 @@ final class DirectCarServiceBridge {
     }
 
     private CommandReply executeDirectConditioning(boolean start, boolean allowWarm, Map<String, String> snap) {
-        synchronized (condLock) {
-            if (!start) {
-                boolean sent = stopDirectConditioningLocked();
-                return new CommandReply(sent, sent ? "Battery Preconditioning STOP sent" : "HEV service unavailable");
+        if (!start) {
+            boolean sent;
+            synchronized (condLock) {
+                sent = stopDirectConditioningLocked();
             }
+            notifyConditioningChanged();
+            return new CommandReply(sent, sent ? "Battery Preconditioning STOP sent" : "HEV service unavailable");
+        }
+        synchronized (condLock) {
             if (conditioningHeld) {
                 return new CommandReply(true, "Battery Preconditioning already active (" + conditioningState + ")");
             }
@@ -1511,7 +1517,27 @@ final class DirectCarServiceBridge {
             conditioningStartedAtMs = nowMs;
             conditioningKeptAtMs = nowMs;
             conditioningState = (ind == null || ind < 0) ? "requested" : "waiting";
-            return new CommandReply(true, "Battery Preconditioning requested");
+        }
+        notifyConditioningChanged();
+        return new CommandReply(true, "Battery Preconditioning requested");
+    }
+
+    void setConditioningChangedListener(Runnable listener) {
+        conditioningChangedListener = listener;
+    }
+
+    /** Must be called without holding condLock: the listener takes HomeSwitcher's tick lock. */
+    private void notifyConditioningChanged() {
+        Runnable listener = conditioningChangedListener;
+        if (listener != null) {
+            listener.run();
+        }
+    }
+
+    /** True while a held request needs keepalive, or a stop is still being confirmed. */
+    boolean conditioningNeedsTick() {
+        synchronized (condLock) {
+            return conditioningHeld || "stopping".equals(conditioningState);
         }
     }
 
@@ -1534,7 +1560,8 @@ final class DirectCarServiceBridge {
         }
     }
 
-    private void tickConditioning(Map<String, String> out) {
+    /** Driven by HomeSwitcher's conditioning ticker, never by UI telemetry polling. */
+    void tickConditioning(Map<String, String> out) {
         synchronized (condLock) {
             long nowMs = android.os.SystemClock.elapsedRealtime();
             Integer ind = callIntNoArg(SVC_BCM, IFACE_BCM, "getBattCondIndSta", false);
