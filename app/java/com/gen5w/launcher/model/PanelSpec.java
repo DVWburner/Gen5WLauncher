@@ -19,6 +19,14 @@ public final class PanelSpec extends LayoutNode {
     public int[] paddingPx = new int[] { 0, 0, 0, 0 };
     public final List<LayoutNode> children = new ArrayList<LayoutNode>();
 
+    // GridPanelView allocates a rows x columns occupancy table on the UI thread in onLayout,
+    // so an oversized value from a theme would OOM the home screen on every layout pass.
+    static final int MAX_GRID_TRACKS = 24;
+
+    static int clampTracks(int value) {
+        return Math.max(1, Math.min(MAX_GRID_TRACKS, value));
+    }
+
     public static PanelSpec fromJson(JSONObject obj) {
         PanelSpec p = new PanelSpec();
         if (obj == null) {
@@ -28,8 +36,8 @@ public final class PanelSpec extends LayoutNode {
         p.layout = obj.optString("layout", p.layout);
         p.pageTitle = obj.optString("pageTitle", obj.optString("title", ""));
         p.showDots = obj.optBoolean("showDots", true);
-        p.columns = Math.max(1, obj.optInt("columns", p.columns));
-        p.rows = Math.max(1, obj.optInt("rows", p.rows));
+        p.columns = clampTracks(obj.optInt("columns", p.columns));
+        p.rows = clampTracks(obj.optInt("rows", p.rows));
         p.gapPx = Math.max(0, obj.optInt("gapPx", p.gapPx));
         LayoutNode.parseInsets(obj.opt("paddingPx"), p.paddingPx);
         if (!obj.has("paddingPx") && p.style != null && p.style.paddingPx != null) {

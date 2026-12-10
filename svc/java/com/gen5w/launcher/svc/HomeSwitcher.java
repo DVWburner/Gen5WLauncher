@@ -72,8 +72,10 @@ public final class HomeSwitcher {
     private static final long IDLE_VEHICLE_POLL_MS = 2000L;
     private static final long VEHICLE_DEMAND_WINDOW_MS = 5000L;
     private static final long CAR_CMD_TIMEOUT_MS = 1800L;
+    private static final long CONDITIONING_TICK_MS = 500L;
 
     private final Object vehiclePollLock = new Object();
+    private final Object conditioningTickLock = new Object();
     private final Object liveVehicleLock = new Object();
     private final Set<String> extraVehicleKeys = new LinkedHashSet<String>();
     private final Set<String> inFlightCarCmds = Collections.synchronizedSet(new HashSet<String>());
@@ -253,6 +255,7 @@ public final class HomeSwitcher {
         restoreUpgradeBackupIfNeeded();
         syncModApkIfNeededAsync();
         startVehiclePoller();
+        startConditioningTicker();
 
         try {
             while (running) {
@@ -277,6 +280,9 @@ public final class HomeSwitcher {
             public void run() {
                 running = false;
                 closeSocketQuietly();
+                synchronized (conditioningTickLock) {
+                    conditioningTickLock.notifyAll();
+                }
                 directCar.stopHeldConditioningOnShutdown();
                 boolean disabled = isModDisabled();
                 synchronized (HomeSwitcher.this) {
@@ -1241,6 +1247,57 @@ public final class HomeSwitcher {
                 }
             }
         }, "home-switcher-telemetry");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /**
+     * Battery conditioning keepalive, end detection and timeout. The car drops a route-to-charger
+     * request that stops being refreshed, so this must keep running when the launcher is not on
+     * screen (CarPlay, Android Auto, any other app) and the telemetry poller has gone idle.
+     */
+    private void startConditioningTicker() {
+        directCar.setConditioningChangedListener(new Runnable() {
+            @Override
+            public void run() {
+                synchronized (conditioningTickLock) {
+                    conditioningTickLock.notifyAll();
+                }
+            }
+        });
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                while (running) {
+                    try {
+                        if (!directCar.conditioningNeedsTick()) {
+                            synchronized (conditioningTickLock) {
+                                if (running && !directCar.conditioningNeedsTick()) {
+                                    conditioningTickLock.wait();
+                                }
+                            }
+                            continue;
+                        }
+                        Map<String, String> out = new LinkedHashMap<String, String>();
+                        directCar.tickConditioning(out);
+                        synchronized (liveVehicleLock) {
+                            directExtValues.putAll(out);
+                            publishMergedVehicleLocked();
+                        }
+                        Thread.sleep(CONDITIONING_TICK_MS);
+                    } catch (InterruptedException ignored) {
+                        break;
+                    } catch (Throwable ex) {
+                        System.err.println("[HomeSwitcher] conditioning tick error: " + ex);
+                        try {
+                            Thread.sleep(CONDITIONING_TICK_MS);
+                        } catch (InterruptedException ignored) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }, "home-switcher-conditioning");
         t.setDaemon(true);
         t.start();
     }
