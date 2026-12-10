@@ -2188,7 +2188,7 @@
                           {
                             "id": "vq_ext_s",
                             "kind": "text",
-                            "telemetryKey": "outside_temp_f",
+                            "telemetryKey": "outside_temp",
                             "title": "{value}",
                             "style": {
                               "transparent": true,

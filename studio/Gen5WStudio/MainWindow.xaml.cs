@@ -3497,10 +3497,12 @@ public partial class MainWindow : Window
 
         int origSpeed = sim.SpeedKmh;
         double origPackTemp = sim.HvPackTempC;
+        double origOutsideTemp = sim.OutsideTempF;
         try
         {
             sim.SpeedKmh = 45;
             sim.HvPackTempC = 22.0;
+            sim.OutsideTempF = 68.0;
 
             var usPack = PresetCatalog.CreateNewPack("unit-us", "US Units", "T", "blank_grid", true, null, "mph", "F");
             usPack.Root.Children![0].Children!.Add(new LayoutNodeModel { Id = "spd_auto", Kind = "text", TelemetryKey = "speed" });
@@ -3517,13 +3519,14 @@ public partial class MainWindow : Window
             var metricPack = PresetCatalog.CreateNewPack("unit-metric", "Metric Units", "T", "blank_grid", true, null, "kmh", "C");
             metricPack.Root.Children![0].Children!.Add(new LayoutNodeModel { Id = "spd_auto", Kind = "text", TelemetryKey = "speed" });
             metricPack.Root.Children![0].Children!.Add(new LayoutNodeModel { Id = "tmp_auto", Kind = "progress_bar", TelemetryKey = "hv.battery_temp_min", ShowText = true });
+            metricPack.Root.Children![0].Children!.Add(new LayoutNodeModel { Id = "ext_legacy_f", Kind = "text", TelemetryKey = "outside_temp_f", Unit = "\u00B0F" });
             var metricRt = ThemePackModel.FromJson(metricPack.ToJsonString());
             if (metricRt.Tokens.SpeedUnit != "kmh" || metricRt.Tokens.TempUnit != "C")
                 throw new InvalidOperationException("SpeedUnit/TempUnit kmh/C JSON round-trip failed.");
             StudioCanvas.Bind(metricRt, workspace, sim, metricRt.Root);
             var metricTexts = new List<string>();
             CollectTexts(StudioCanvas, metricTexts);
-            if (!metricTexts.Contains("45 km/h") || !metricTexts.Contains("22\u00B0C"))
+            if (!metricTexts.Contains("45 km/h") || !metricTexts.Contains("22\u00B0C") || !metricTexts.Contains("20\u00B0C"))
                 throw new InvalidOperationException("Metric unit render check failed: " + string.Join(" | ", metricTexts));
 
             // 5b. Verify Pager Indicator customization, virtual tree exposure, non-page placement, and center geometry
@@ -3734,6 +3737,7 @@ public partial class MainWindow : Window
         {
             sim.SpeedKmh = origSpeed;
             sim.HvPackTempC = origPackTemp;
+            sim.OutsideTempF = origOutsideTemp;
         }
 
         // 6. Thumbnail capture, safe single-theme packaging, security guards, & Theme Store client filtering

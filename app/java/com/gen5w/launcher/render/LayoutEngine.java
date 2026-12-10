@@ -245,6 +245,12 @@ public final class LayoutEngine {
                 float val = parseTelemetryNumeric(k, u, s, Float.NaN);
                 double minV = pb.spec.minValue != null ? pb.spec.minValue.doubleValue() : defaultSensorMin(k, u, s);
                 double maxV = pb.spec.maxValue != null ? pb.spec.maxValue.doubleValue() : defaultSensorMax(k, u, s);
+                String canonK = TelemetryModel.canonicalKey(k);
+                if (TemperatureNormalizer.isTemperatureKey(canonK)) {
+                    double[] aligned = TemperatureNormalizer.alignTempBounds(canonK, minV, maxV, useCarCelsius(s));
+                    minV = aligned[0];
+                    maxV = aligned[1];
+                }
                 float pct = Float.isNaN(val) || maxV <= minV ? 0f : (float) ((val - minV) * 100.0 / (maxV - minV));
                 String textOverlay = "";
                 if (pb.spec.showText) {
@@ -262,9 +268,15 @@ public final class LayoutEngine {
                 float val = parseTelemetryNumeric(k, u, s, Float.NaN);
                 double minV = rg.spec.minValue != null ? rg.spec.minValue.doubleValue() : defaultSensorMin(k, u, s);
                 double maxV = rg.spec.maxValue != null ? rg.spec.maxValue.doubleValue() : defaultSensorMax(k, u, s);
+                String canonK = TelemetryModel.canonicalKey(k);
+                if (TemperatureNormalizer.isTemperatureKey(canonK)) {
+                    double[] aligned = TemperatureNormalizer.alignTempBounds(canonK, minV, maxV, useCarCelsius(s));
+                    minV = aligned[0];
+                    maxV = aligned[1];
+                }
                 float pct = Float.isNaN(val) || maxV <= minV ? -1f : (float) ((val - minV) * 100.0 / (maxV - minV));
                 String label = resolveTelemetryValue(k, u, s);
-                boolean isHv = "hv.soc".equals(TelemetryModel.canonicalKey(k));
+                boolean isHv = "hv.soc".equals(canonK);
                 rg.gauge.setTelemetry(pct, label, isHv && s.isChargingActive());
             }
             for (InteractiveCardFrame cf : evReactiveCards) {
@@ -378,6 +390,8 @@ public final class LayoutEngine {
 
         private String formatDynamicText(String template, String primaryKey, String unitOverride, TelemetryModel.Snapshot s, boolean blankUsesPrimary) {
             String tpl = template == null ? "" : template;
+            boolean hasTempToken = primaryKey != null && !primaryKey.isEmpty()
+                    && TemperatureNormalizer.isTemperatureKey(TelemetryModel.canonicalKey(primaryKey));
             if (tpl.isEmpty()) {
                 return blankUsesPrimary && primaryKey != null && !primaryKey.isEmpty()
                         ? resolveTelemetryValue(primaryKey, unitOverride, s)
@@ -387,32 +401,42 @@ public final class LayoutEngine {
             if (working.contains("{value}") && primaryKey != null && !primaryKey.isEmpty()) {
                 working = working.replace("{value}", resolveTelemetryValue(primaryKey, unitOverride, s));
             }
+            String result;
             if (working.indexOf('{') < 0) {
-                return working;
+                result = working;
+            } else {
+                StringBuilder out = new StringBuilder(working.length() + 16);
+                int pos = 0;
+                while (pos < working.length()) {
+                    int open = working.indexOf('{', pos);
+                    if (open < 0) {
+                        out.append(working, pos, working.length());
+                        break;
+                    }
+                    int close = working.indexOf('}', open + 1);
+                    if (close < 0) {
+                        out.append(working, pos, working.length());
+                        break;
+                    }
+                    out.append(working, pos, open);
+                    String token = working.substring(open + 1, close).trim();
+                    if (!token.isEmpty()) {
+                        String canonTok = TelemetryModel.canonicalKey(token);
+                        if (TemperatureNormalizer.isTemperatureKey(canonTok)) {
+                            hasTempToken = true;
+                        }
+                        boolean sameAsPrimary = primaryKey != null && !primaryKey.isEmpty()
+                                && canonTok.equals(TelemetryModel.canonicalKey(primaryKey));
+                        out.append(resolveTelemetryValue(token, sameAsPrimary ? unitOverride : "", s));
+                    }
+                    pos = close + 1;
+                }
+                result = out.toString();
             }
-            StringBuilder out = new StringBuilder(working.length() + 16);
-            int pos = 0;
-            while (pos < working.length()) {
-                int open = working.indexOf('{', pos);
-                if (open < 0) {
-                    out.append(working, pos, working.length());
-                    break;
-                }
-                int close = working.indexOf('}', open + 1);
-                if (close < 0) {
-                    out.append(working, pos, working.length());
-                    break;
-                }
-                out.append(working, pos, open);
-                String token = working.substring(open + 1, close).trim();
-                if (!token.isEmpty()) {
-                    boolean sameAsPrimary = primaryKey != null && !primaryKey.isEmpty()
-                            && TelemetryModel.canonicalKey(token).equals(TelemetryModel.canonicalKey(primaryKey));
-                    out.append(resolveTelemetryValue(token, sameAsPrimary ? unitOverride : "", s));
-                }
-                pos = close + 1;
+            if (hasTempToken && !result.isEmpty()) {
+                return TemperatureNormalizer.normalizeTempTemplateOutput(result, useCarCelsius(s));
             }
-            return out.toString();
+            return result;
         }
 
         private boolean shouldUseMph(String rawKey, String unit) {
@@ -426,38 +450,25 @@ public final class LayoutEngine {
             return preferMph;
         }
 
-        private boolean shouldPackTempUseFahrenheit(String rawKey, String unit) {
-            if ("hv.battery_temp_min_f".equals(rawKey)) return true;
-            if ("hv.battery_temp_min_c".equals(rawKey)) return false;
-            if (unit != null && !unit.trim().isEmpty()) {
-                String u = unit.trim().toUpperCase(Locale.US);
-                if (u.contains("F")) return true;
-                if (u.contains("C")) return false;
-            }
-            return !preferCelsius;
+        private boolean useCarCelsius(TelemetryModel.Snapshot s) {
+            String tUnit = s != null ? s.getRaw("climate.temp_unit") : "--";
+            return TemperatureNormalizer.resolveCarCelsius(tUnit, preferCelsius);
         }
 
-        private boolean isClimateCelsius(String unit, TelemetryModel.Snapshot s) {
-            if (unit != null && !unit.trim().isEmpty()) {
-                String u = unit.trim().toUpperCase(Locale.US);
-                if (u.contains("C")) return true;
-                if (u.contains("F")) return false;
-            }
-            String tUnit = s != null ? s.getRaw("climate.temp_unit") : "--";
-            if ("C".equalsIgnoreCase(tUnit)) return true;
-            if ("F".equalsIgnoreCase(tUnit)) return false;
-            return preferCelsius;
+        private boolean shouldPackTempUseFahrenheit(TelemetryModel.Snapshot s) {
+            return !useCarCelsius(s);
         }
 
         private double defaultSensorMin(String key, String unit, TelemetryModel.Snapshot s) {
             String k = TelemetryModel.canonicalKey(key);
             if ("hv.battery_temp_min".equals(k)) {
-                return shouldPackTempUseFahrenheit(key, unit) ? 0.0 : -20.0;
+                return useCarCelsius(s) ? -20.0 : 0.0;
             }
-            if ("outside_temp".equals(k)) return (unit != null && unit.toUpperCase(Locale.US).contains("F")) ? -20.0 : -30.0;
-            if ("outside_temp_f".equals(k)) return (unit != null && unit.toUpperCase(Locale.US).contains("C")) ? -30.0 : -20.0;
+            if ("outside_temp".equals(k) || "outside_temp_f".equals(k)) {
+                return useCarCelsius(s) ? -30.0 : -20.0;
+            }
             if ("climate.driver_temp".equals(k) || "climate.passenger_temp".equals(k)) {
-                return isClimateCelsius(unit, s) ? 17.0 : 62.0;
+                return useCarCelsius(s) ? 17.0 : 62.0;
             }
             if ("steering.angle".equals(k)) return -540.0;
             return 0.0;
@@ -466,10 +477,11 @@ public final class LayoutEngine {
         private double defaultSensorMax(String key, String unit, TelemetryModel.Snapshot s) {
             String k = TelemetryModel.canonicalKey(key);
             if ("hv.battery_temp_min".equals(k)) {
-                return shouldPackTempUseFahrenheit(key, unit) ? 140.0 : 60.0;
+                return useCarCelsius(s) ? 60.0 : 140.0;
             }
-            if ("outside_temp".equals(k)) return (unit != null && unit.toUpperCase(Locale.US).contains("F")) ? 120.0 : 50.0;
-            if ("outside_temp_f".equals(k)) return (unit != null && unit.toUpperCase(Locale.US).contains("C")) ? 50.0 : 120.0;
+            if ("outside_temp".equals(k) || "outside_temp_f".equals(k)) {
+                return useCarCelsius(s) ? 50.0 : 120.0;
+            }
             if ("speed".equals(k)) return shouldUseMph(key, unit) ? 120.0 : 180.0;
             if ("hv.range".equals(k)) return shouldUseMph(key, unit) ? 350.0 : 550.0;
             if ("odometer".equals(k)) return shouldUseMph(key, unit) ? 100000.0 : 160000.0;
@@ -478,7 +490,7 @@ public final class LayoutEngine {
             if ("climate.auto_level".equals(k)) return 3.0;
             if ("climate.vent_mode".equals(k)) return 5.0;
             if ("climate.driver_temp".equals(k) || "climate.passenger_temp".equals(k)) {
-                return isClimateCelsius(unit, s) ? 27.0 : 82.0;
+                return useCarCelsius(s) ? 27.0 : 82.0;
             }
             if ("audio.volume".equals(k)) return 45.0;
             if ("steering.angle".equals(k)) return 540.0;
@@ -518,6 +530,25 @@ public final class LayoutEngine {
             if (key == null || key.isEmpty()) return fallback;
             String k = TelemetryModel.canonicalKey(key);
             String u = unitOverride == null ? "" : unitOverride.trim();
+            if ("outside_temp".equals(k) || "outside_temp_f".equals(k)) {
+                boolean carIsC = useCarCelsius(s);
+                if (carIsC) {
+                    if (!"--".equals(s.outsideTempC)) {
+                        try { return Float.parseFloat(s.outsideTempC); } catch (NumberFormatException ignored) {}
+                    }
+                    if (!"--".equals(s.outsideTempF)) {
+                        try { return (Float.parseFloat(s.outsideTempF) - 32f) * 5f / 9f; } catch (NumberFormatException ignored) {}
+                    }
+                    return fallback;
+                }
+                if (!"--".equals(s.outsideTempF)) {
+                    try { return Float.parseFloat(s.outsideTempF); } catch (NumberFormatException ignored) {}
+                }
+                if (!"--".equals(s.outsideTempC)) {
+                    try { return Float.parseFloat(s.outsideTempC) * 9f / 5f + 32f; } catch (NumberFormatException ignored) {}
+                }
+                return fallback;
+            }
             String raw = s.getRaw(k);
             if ("--".equals(raw)) {
                 if (k.startsWith("tyre.") && k.endsWith("_psi")) {
@@ -543,14 +574,10 @@ public final class LayoutEngine {
             }
             try {
                 float val = Float.parseFloat(raw);
-                if ("hv.battery_temp_min".equals(k) && shouldPackTempUseFahrenheit(key, u)) {
+                if ("hv.battery_temp_min".equals(k) && shouldPackTempUseFahrenheit(s)) {
                     val = val * 9f / 5f + 32f;
                 } else if ("climate.driver_temp".equals(k) || "climate.passenger_temp".equals(k)) {
-                    val = TemperatureNormalizer.convertClimateTemp(val, s.getRaw("climate.temp_unit"), u);
-                } else if ("outside_temp".equals(k) && u.toUpperCase(Locale.US).contains("F")) {
-                    val = val * 9f / 5f + 32f;
-                } else if ("outside_temp_f".equals(k) && u.toUpperCase(Locale.US).contains("C")) {
-                    val = (val - 32f) * 5f / 9f;
+                    val = TemperatureNormalizer.convertClimateTemp(val, s.getRaw("climate.temp_unit"), useCarCelsius(s) ? "C" : "F");
                 } else if ("speed".equals(k) && shouldUseMph(key, u)) {
                     val = val * 0.621371f;
                 } else if ("odometer".equals(k) && shouldUseMph(key, u)) {
@@ -573,45 +600,35 @@ public final class LayoutEngine {
             if ("hv.soc".equals(k)) return fmtUnit(s.hvSoc, u.isEmpty() ? "%" : u);
             if ("battery12v.soc".equals(k)) return fmtUnit(s.aux12vSoc, u.isEmpty() ? "%" : u);
             if ("hv.battery_temp_min".equals(k)) {
-                boolean useF = shouldPackTempUseFahrenheit(rawKey, u);
-                String defSuff = useF ? "\u00B0F" : "\u00B0C";
+                boolean carIsC = useCarCelsius(s);
+                String suff = TemperatureNormalizer.normalizeTempUnitSuffix(unitOverride, carIsC);
                 String raw = s.getRaw(k);
-                if ("--".equals(raw)) return "--" + (u.isEmpty() ? defSuff : u);
+                if ("--".equals(raw)) return "--" + suff;
                 float v = parseTelemetryNumeric(rawKey, u, s, Float.NaN);
-                if (Float.isNaN(v)) return "--";
-                return Math.round(v) + (u.isEmpty() ? defSuff : u);
+                if (Float.isNaN(v)) return "--" + suff;
+                return Math.round(v) + suff;
             }
-            if ("outside_temp_f".equals(k)) {
-                boolean wantC = !u.isEmpty() && u.toUpperCase(Locale.US).contains("C") && !u.toUpperCase(Locale.US).contains("F");
-                String suff = u.isEmpty() ? "\u00B0F" : u;
-                if (wantC) {
+            if ("outside_temp_f".equals(k) || "outside_temp".equals(k)) {
+                boolean carIsC = useCarCelsius(s);
+                String suff = TemperatureNormalizer.normalizeTempUnitSuffix(unitOverride, carIsC);
+                if (carIsC) {
                     if (!"--".equals(s.outsideTempC)) return stripTrailingZero(s.outsideTempC) + suff;
-                    if (!"--".equals(s.outsideTempF)) return Math.round(parseTelemetryNumeric(k, u, s, 0f)) + suff;
+                    if (!"--".equals(s.outsideTempF)) {
+                        try {
+                            float c = (Float.parseFloat(s.outsideTempF) - 32f) * 5f / 9f;
+                            return TemperatureNormalizer.formatCompact(Math.round(c * 2f) / 2f) + suff;
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
                     return "--" + suff;
                 }
-                if (!"--".equals(s.outsideTempF)) {
-                    return stripTrailingZero(s.outsideTempF) + suff;
-                }
+                if (!"--".equals(s.outsideTempF)) return stripTrailingZero(s.outsideTempF) + suff;
                 if (!"--".equals(s.outsideTempC)) {
-                    float f = parseTelemetryNumeric("outside_temp", "F", s, Float.NaN);
-                    if (!Float.isNaN(f)) return Math.round(f) + suff;
-                }
-                return "--" + suff;
-            }
-            if ("outside_temp".equals(k)) {
-                boolean wantF = !u.isEmpty() && u.toUpperCase(Locale.US).contains("F") && !u.toUpperCase(Locale.US).contains("C");
-                String suff = u.isEmpty() ? "\u00B0C" : u;
-                if (wantF) {
-                    if (!"--".equals(s.outsideTempF)) return stripTrailingZero(s.outsideTempF) + suff;
-                    if (!"--".equals(s.outsideTempC)) return Math.round(parseTelemetryNumeric(k, u, s, 0f)) + suff;
-                    return "--" + suff;
-                }
-                if (!"--".equals(s.outsideTempC)) {
-                    return stripTrailingZero(s.outsideTempC) + suff;
-                }
-                if (!"--".equals(s.outsideTempF)) {
-                    float c = parseTelemetryNumeric("outside_temp_f", "C", s, Float.NaN);
-                    if (!Float.isNaN(c)) return TemperatureNormalizer.formatCompact(Math.round(c * 2f) / 2f) + suff;
+                    try {
+                        float f = Float.parseFloat(s.outsideTempC) * 9f / 5f + 32f;
+                        return Math.round(f) + suff;
+                    } catch (NumberFormatException ignored) {
+                    }
                 }
                 return "--" + suff;
             }
@@ -703,19 +720,14 @@ public final class LayoutEngine {
                     return r.toUpperCase(Locale.US);
                 }
                 String tUnit = s.getRaw("climate.temp_unit");
+                boolean carIsC = useCarCelsius(s);
+                String suff = TemperatureNormalizer.normalizeTempUnitSuffix(unitOverride, carIsC);
                 try {
                     float rawVal = Float.parseFloat(r);
-                    float conv = TemperatureNormalizer.convertClimateTemp(rawVal, tUnit, u);
-                    if (!u.isEmpty()) {
-                        return TemperatureNormalizer.formatCompact(conv) + u;
-                    }
-                    boolean carIsC = TemperatureNormalizer.isClimateValueCelsius(rawVal, tUnit);
-                    return TemperatureNormalizer.formatCompact(conv) + (carIsC ? "\u00B0C" : "\u00B0F");
+                    float conv = TemperatureNormalizer.convertClimateTemp(rawVal, tUnit, carIsC ? "C" : "F");
+                    return TemperatureNormalizer.formatCompact(conv) + suff;
                 } catch (NumberFormatException ignored) {
-                    if (!u.isEmpty()) return stripTrailingZero(r) + u;
-                    String deg = "C".equalsIgnoreCase(tUnit) ? "\u00B0C"
-                            : ("F".equalsIgnoreCase(tUnit) ? "\u00B0F" : (preferCelsius ? "\u00B0C" : "\u00B0F"));
-                    return stripTrailingZero(r) + deg;
+                    return stripTrailingZero(r) + suff;
                 }
             }
             if ("climate.fan_speed".equals(k)) {
@@ -905,20 +917,7 @@ public final class LayoutEngine {
         }
 
         private String fmtTemp(TelemetryModel.Snapshot s) {
-            if (preferCelsius) {
-                if (!"--".equals(s.outsideTempC)) return stripTrailingZero(s.outsideTempC) + "\u00B0C";
-                if (!"--".equals(s.outsideTempF)) {
-                    float c = parseTelemetryNumeric("outside_temp_f", "C", s, 0f);
-                    return Math.round(c) + "\u00B0C";
-                }
-                return "--\u00B0C";
-            }
-            if (!"--".equals(s.outsideTempF)) return stripTrailingZero(s.outsideTempF) + "\u00B0F";
-            if (!"--".equals(s.outsideTempC)) {
-                float f = parseTelemetryNumeric("outside_temp", "F", s, 0f);
-                return Math.round(f) + "\u00B0F";
-            }
-            return "--\u00B0F";
+            return resolveTelemetryValue("outside_temp", "", s);
         }
 
         private static String stripTrailingZero(String raw) {

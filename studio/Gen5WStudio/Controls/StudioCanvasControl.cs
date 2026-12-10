@@ -957,6 +957,7 @@ public sealed class StudioCanvasControl : Border
             double rawVal = ParseSimNumeric(k, u, out bool valid);
             double minV = w.MinValue ?? DefaultSensorMin(k, u);
             double maxV = w.MaxValue ?? DefaultSensorMax(k, u);
+            (minV, maxV) = AlignTempBounds(CanonicalSensorKey(k), minV, maxV, PreferCelsius);
             double frac = (!valid || maxV <= minV) ? 0.0 : Math.Clamp((rawVal - minV) / (maxV - minV), 0.0, 1.0);
 
             Color trackColor = w.Style?.Transparent == true ? Color.FromArgb(85, 41, 59, 82)
@@ -1112,6 +1113,7 @@ public sealed class StudioCanvasControl : Border
             double rawVal = ParseSimNumeric(k, u, out bool valid);
             double minV = w.MinValue ?? DefaultSensorMin(k, u);
             double maxV = w.MaxValue ?? DefaultSensorMax(k, u);
+            (minV, maxV) = AlignTempBounds(CanonicalSensorKey(k), minV, maxV, PreferCelsius);
             double pct = (!valid || maxV <= minV) ? 0.0 : Math.Clamp((rawVal - minV) * 100.0 / (maxV - minV), 0.0, 100.0);
             bool isHv = k is "hv.soc" or "hv_soc";
             Color ringCol = (isHv && sim.Charging) ? Color.FromRgb(16, 185, 129) : accent;
@@ -1415,6 +1417,7 @@ public sealed class StudioCanvasControl : Border
     private string FormatDynamicText(string? template, string? primaryKey, string? unitOverride, bool blankUsesPrimary)
     {
         string tpl = template ?? "";
+        bool hasTemp = !string.IsNullOrWhiteSpace(primaryKey) && IsTemperatureKey(CanonicalSensorKey(primaryKey));
         if (string.IsNullOrEmpty(tpl))
             return blankUsesPrimary && !string.IsNullOrWhiteSpace(primaryKey) ? ResolveSimValue(primaryKey, unitOverride) : "";
 
@@ -1422,24 +1425,83 @@ public sealed class StudioCanvasControl : Border
         if (working.Contains("{value}") && !string.IsNullOrWhiteSpace(primaryKey))
             working = working.Replace("{value}", ResolveSimValue(primaryKey, unitOverride));
 
-        if (!working.Contains('{')) return working;
-
-        var sb = new System.Text.StringBuilder();
-        int pos = 0;
-        while (pos < working.Length)
+        string result;
+        if (!working.Contains('{'))
         {
-            int open = working.IndexOf('{', pos);
-            if (open < 0) { sb.Append(working, pos, working.Length - pos); break; }
-            int close = working.IndexOf('}', open + 1);
-            if (close < 0) { sb.Append(working, pos, working.Length - pos); break; }
-            sb.Append(working, pos, open - pos);
-            string tok = working.Substring(open + 1, close - open - 1).Trim();
-            bool sameAsPrimary = !string.IsNullOrWhiteSpace(primaryKey)
-                                 && CanonicalSensorKey(tok).Equals(CanonicalSensorKey(primaryKey), StringComparison.OrdinalIgnoreCase);
-            sb.Append(string.IsNullOrEmpty(tok) ? "" : ResolveSimValue(tok, sameAsPrimary ? unitOverride : null));
-            pos = close + 1;
+            result = working;
         }
-        return sb.ToString();
+        else
+        {
+            var sb = new System.Text.StringBuilder();
+            int pos = 0;
+            while (pos < working.Length)
+            {
+                int open = working.IndexOf('{', pos);
+                if (open < 0) { sb.Append(working, pos, working.Length - pos); break; }
+                int close = working.IndexOf('}', open + 1);
+                if (close < 0) { sb.Append(working, pos, working.Length - pos); break; }
+                sb.Append(working, pos, open - pos);
+                string tok = working.Substring(open + 1, close - open - 1).Trim();
+                string canonTok = CanonicalSensorKey(tok);
+                if (IsTemperatureKey(canonTok)) hasTemp = true;
+                bool sameAsPrimary = !string.IsNullOrWhiteSpace(primaryKey)
+                                     && canonTok.Equals(CanonicalSensorKey(primaryKey), StringComparison.OrdinalIgnoreCase);
+                sb.Append(string.IsNullOrEmpty(tok) ? "" : ResolveSimValue(tok, sameAsPrimary ? unitOverride : null));
+                pos = close + 1;
+            }
+            result = sb.ToString();
+        }
+        return (hasTemp && !string.IsNullOrEmpty(result)) ? NormalizeTempTemplateOutput(result, PreferCelsius) : result;
+    }
+
+    private static bool IsTemperatureKey(string canonicalKey) => canonicalKey is
+        "outside_temp" or "outside_temp_f" or "hv.battery_temp_min" or "climate.driver_temp" or "climate.passenger_temp";
+
+    private static string NormalizeTempUnitSuffix(string? unitOverride, bool useC)
+    {
+        string targetDeg = useC ? "\u00B0C" : "\u00B0F";
+        string targetLetter = useC ? "C" : "F";
+        if (string.IsNullOrWhiteSpace(unitOverride)) return targetDeg;
+        string lead = unitOverride.StartsWith(" ", StringComparison.Ordinal) ? " " : "";
+        string t = unitOverride.Trim();
+        if (t == "\u00B0") return lead + "\u00B0";
+        if (t.Equals("\u00B0F", StringComparison.OrdinalIgnoreCase) || t.Equals("\u00B0C", StringComparison.OrdinalIgnoreCase))
+            return lead + targetDeg;
+        if (t.Equals("F", StringComparison.OrdinalIgnoreCase) || t.Equals("C", StringComparison.OrdinalIgnoreCase))
+            return lead + targetLetter;
+        if (t.Contains("\u00B0F", StringComparison.OrdinalIgnoreCase) || t.Contains("\u00B0C", StringComparison.OrdinalIgnoreCase))
+        {
+            string replaced = t.Replace("\u00B0F", targetDeg).Replace("\u00B0f", targetDeg)
+                               .Replace("\u00B0C", targetDeg).Replace("\u00B0c", targetDeg);
+            return lead + replaced;
+        }
+        if (!t.Contains('C', StringComparison.OrdinalIgnoreCase) && !t.Contains('F', StringComparison.OrdinalIgnoreCase))
+            return lead + t;
+        return lead + targetDeg;
+    }
+
+    private static string NormalizeTempTemplateOutput(string rendered, bool useC)
+    {
+        string targetDeg = useC ? "\u00B0C" : "\u00B0F";
+        string output = useC
+            ? rendered.Replace("\u00B0F", "\u00B0C").Replace("\u00B0f", "\u00B0C").Replace("\u00B0c", "\u00B0C")
+            : rendered.Replace("\u00B0C", "\u00B0F").Replace("\u00B0c", "\u00B0F").Replace("\u00B0f", "\u00B0F");
+        string dup = targetDeg + targetDeg;
+        while (output.Contains(dup, StringComparison.Ordinal))
+            output = output.Replace(dup, targetDeg, StringComparison.Ordinal);
+        return output;
+    }
+
+    private static (double Min, double Max) AlignTempBounds(string canonicalKey, double minV, double maxV, bool useC)
+    {
+        if (!IsTemperatureKey(canonicalKey) || maxV <= minV) return (minV, maxV);
+        double fThreshold = canonicalKey is "climate.driver_temp" or "climate.passenger_temp" ? 42.0 : 75.0;
+        bool boundsAreF = maxV > fThreshold;
+        if (useC && boundsAreF)
+            return ((minV - 32.0) * 5.0 / 9.0, (maxV - 32.0) * 5.0 / 9.0);
+        if (!useC && !boundsAreF)
+            return (minV * 9.0 / 5.0 + 32.0, maxV * 9.0 / 5.0 + 32.0);
+        return (minV, maxV);
     }
 
     private bool PreferMph => string.Equals(pack?.Tokens?.SpeedUnit, "mph", StringComparison.OrdinalIgnoreCase);
@@ -1463,25 +1525,15 @@ public sealed class StudioCanvasControl : Border
         return PreferMph;
     }
 
-    private bool ShouldPackTempUseFahrenheit(string rawKey, string unitOverride)
-    {
-        if (rawKey.Equals("hv.battery_temp_min_f", StringComparison.OrdinalIgnoreCase)) return true;
-        if (rawKey.Equals("hv.battery_temp_min_c", StringComparison.OrdinalIgnoreCase)) return false;
-        if (unitOverride.Contains('F', StringComparison.OrdinalIgnoreCase)) return true;
-        if (unitOverride.Contains('C', StringComparison.OrdinalIgnoreCase)) return false;
-        return !PreferCelsius;
-    }
+    private bool ShouldPackTempUseFahrenheit(string rawKey, string unitOverride) => !PreferCelsius;
 
     private double DefaultSensorMin(string? key, string? unit)
     {
         string raw = (key ?? "").Trim();
         string k = CanonicalSensorKey(raw);
-        string u = (unit ?? "").Trim();
-        if (k == "hv.battery_temp_min") return ShouldPackTempUseFahrenheit(raw, u) ? 0 : -20;
-        if (k == "outside_temp") return u.Contains('F', StringComparison.OrdinalIgnoreCase) ? -20 : -30;
-        if (k == "outside_temp_f") return u.Contains('C', StringComparison.OrdinalIgnoreCase) ? -30 : -20;
-        if (k is "climate.driver_temp" or "climate.passenger_temp")
-            return (u.Contains('C', StringComparison.OrdinalIgnoreCase) || (string.IsNullOrEmpty(u) && PreferCelsius)) ? 17 : 60;
+        if (k == "hv.battery_temp_min") return PreferCelsius ? -20 : 0;
+        if (k is "outside_temp" or "outside_temp_f") return PreferCelsius ? -30 : -20;
+        if (k is "climate.driver_temp" or "climate.passenger_temp") return PreferCelsius ? 17 : 62;
         if (k == "steering.angle") return -540;
         return 0;
     }
@@ -1491,15 +1543,13 @@ public sealed class StudioCanvasControl : Border
         string raw = (key ?? "").Trim();
         string k = CanonicalSensorKey(raw);
         string u = (unit ?? "").Trim();
-        if (k == "hv.battery_temp_min") return ShouldPackTempUseFahrenheit(raw, u) ? 140 : 60;
-        if (k == "outside_temp") return u.Contains('F', StringComparison.OrdinalIgnoreCase) ? 120 : 50;
-        if (k == "outside_temp_f") return u.Contains('C', StringComparison.OrdinalIgnoreCase) ? 50 : 120;
+        if (k == "hv.battery_temp_min") return PreferCelsius ? 60 : 140;
+        if (k is "outside_temp" or "outside_temp_f") return PreferCelsius ? 50 : 120;
         if (k is "speed" or "gear_speed") return ShouldUseMph(raw, u) ? 120 : 180;
         if (k == "odometer") return ShouldUseMph(raw, u) ? 200000 : 300000;
         if (k == "hv.range") return ShouldUseMph(raw, u) ? 350 : 550;
         if (k == "charging.remain_min") return 600;
-        if (k is "climate.driver_temp" or "climate.passenger_temp")
-            return (u.Contains('C', StringComparison.OrdinalIgnoreCase) || (string.IsNullOrEmpty(u) && PreferCelsius)) ? 32 : 90;
+        if (k is "climate.driver_temp" or "climate.passenger_temp") return PreferCelsius ? 27 : 82;
         if (k == "climate.fan_speed") return 8;
         if (k == "climate.auto_level") return 3;
         if (k == "climate.vent_mode") return 10;
@@ -1572,13 +1622,10 @@ public sealed class StudioCanvasControl : Border
             case "battery12v.soc": return sim.Aux12vSoc;
             case "hv.health": return sim.HvHealth;
             case "hv.battery_temp_min":
-                return ShouldPackTempUseFahrenheit(raw, u)
-                    ? sim.HvPackTempC * 9.0 / 5.0 + 32.0
-                    : sim.HvPackTempC;
+                return PreferCelsius ? sim.HvPackTempC : (sim.HvPackTempC * 9.0 / 5.0 + 32.0);
             case "outside_temp_f":
-                return u.Contains('C', StringComparison.OrdinalIgnoreCase) ? (sim.OutsideTempF - 32.0) * 5.0 / 9.0 : sim.OutsideTempF;
             case "outside_temp":
-                return u.Contains('F', StringComparison.OrdinalIgnoreCase) ? sim.OutsideTempF : (sim.OutsideTempF - 32.0) * 5.0 / 9.0;
+                return PreferCelsius ? (sim.OutsideTempF - 32.0) * 5.0 / 9.0 : sim.OutsideTempF;
             case "gear_speed":
             case "speed":
                 return ShouldUseMph(raw, u) ? sim.SpeedKmh * 0.621371 : sim.SpeedKmh;
@@ -1588,13 +1635,9 @@ public sealed class StudioCanvasControl : Border
             case "pedal.accel": return sim.AccelPedal;
             case "brake.pressure": return sim.BrakePressure;
             case "climate.driver_temp":
-                return (u.Contains('C', StringComparison.OrdinalIgnoreCase) || (string.IsNullOrEmpty(u) && PreferCelsius))
-                    ? (sim.ClimateDriverTempF - 32.0) * 5.0 / 9.0
-                    : sim.ClimateDriverTempF;
+                return PreferCelsius ? (sim.ClimateDriverTempF - 32.0) * 5.0 / 9.0 : sim.ClimateDriverTempF;
             case "climate.passenger_temp":
-                return (u.Contains('C', StringComparison.OrdinalIgnoreCase) || (string.IsNullOrEmpty(u) && PreferCelsius))
-                    ? (sim.ClimatePassTempF - 32.0) * 5.0 / 9.0
-                    : sim.ClimatePassTempF;
+                return PreferCelsius ? (sim.ClimatePassTempF - 32.0) * 5.0 / 9.0 : sim.ClimatePassTempF;
             case "climate.fan_speed": return sim.ClimateFanSpeed;
             case "climate.auto_level": return sim.ClimateAuto ? 1 : 0;
             case "climate.vent_mode": return sim.ClimateVentMode;
@@ -1681,10 +1724,10 @@ public sealed class StudioCanvasControl : Border
 
     private static string FormatLevel(int level) => level <= 0 ? "OFF" : level == 1 ? "LOW" : level == 2 ? "MED" : "HIGH";
 
-    private string FormatSimClimateTemp(double tempF, string u)
+    private string FormatSimClimateTemp(double tempF, string? unitOverride)
     {
-        bool useC = u.Contains('C', StringComparison.OrdinalIgnoreCase) || (string.IsNullOrEmpty(u) && PreferCelsius);
-        string suffix = string.IsNullOrEmpty(u) ? (useC ? "\u00B0C" : "\u00B0F") : u;
+        bool useC = PreferCelsius;
+        string suffix = NormalizeTempUnitSuffix(unitOverride, useC);
         return useC
             ? $"{Math.Round((tempF - 32.0) * 5.0 / 9.0):0}{suffix}"
             : $"{Math.Round(tempF):0}{suffix}";
@@ -1704,13 +1747,12 @@ public sealed class StudioCanvasControl : Border
             "charging.remain_min" => sim.ChargingRemainMin > 0 ? $"{sim.ChargingRemainMin}{(string.IsNullOrEmpty(u) ? "m" : u)}" : "--",
             "battery12v.soc" => $"{sim.Aux12vSoc:0}{(string.IsNullOrEmpty(u) ? "%" : u)}",
             "hv.health" => $"{sim.HvHealth}{u}",
-            "hv.battery_temp_min" => ShouldPackTempUseFahrenheit(rawKey, u)
-                ? $"{sim.HvPackTempC * 9.0 / 5.0 + 32.0:0}{(string.IsNullOrEmpty(u) ? "\u00B0F" : u)}"
-                : $"{sim.HvPackTempC:0}{(string.IsNullOrEmpty(u) ? "\u00B0C" : u)}",
-            "outside_temp_f" => u.Contains('C', StringComparison.OrdinalIgnoreCase)
-                ? $"{(sim.OutsideTempF - 32.0) * 5.0 / 9.0:0}{u}" : $"{sim.OutsideTempF:0}{(string.IsNullOrEmpty(u) ? "\u00B0F" : u)}",
-            "outside_temp" => u.Contains('F', StringComparison.OrdinalIgnoreCase)
-                ? $"{sim.OutsideTempF:0}{u}" : $"{(sim.OutsideTempF - 32.0) * 5.0 / 9.0:0}{(string.IsNullOrEmpty(u) ? "\u00B0C" : u)}",
+            "hv.battery_temp_min" => PreferCelsius
+                ? $"{sim.HvPackTempC:0}{NormalizeTempUnitSuffix(unitOverride, true)}"
+                : $"{sim.HvPackTempC * 9.0 / 5.0 + 32.0:0}{NormalizeTempUnitSuffix(unitOverride, false)}",
+            "outside_temp_f" or "outside_temp" => PreferCelsius
+                ? $"{(sim.OutsideTempF - 32.0) * 5.0 / 9.0:0}{NormalizeTempUnitSuffix(unitOverride, true)}"
+                : $"{sim.OutsideTempF:0}{NormalizeTempUnitSuffix(unitOverride, false)}",
             "speed" => ShouldUseMph(rawKey, u)
                 ? $"{sim.SpeedKmh * 0.621371:0} {(string.IsNullOrEmpty(u) ? "mph" : u)}"
                 : $"{sim.SpeedKmh} {(string.IsNullOrEmpty(u) ? "km/h" : u)}",
@@ -1758,8 +1800,8 @@ public sealed class StudioCanvasControl : Border
             "climate.smart_vent" => sim.ClimateSmartVent ? "ON" : "OFF",
             "climate.auto_defog" => sim.ClimateAutoDefog ? "ON" : "OFF",
             "climate.after_blow" => sim.ClimateAfterBlow ? "ON" : "OFF",
-            "climate.driver_temp" => FormatSimClimateTemp(sim.ClimateDriverTempF, u),
-            "climate.passenger_temp" => FormatSimClimateTemp(sim.ClimatePassTempF, u),
+            "climate.driver_temp" => FormatSimClimateTemp(sim.ClimateDriverTempF, unitOverride),
+            "climate.passenger_temp" => FormatSimClimateTemp(sim.ClimatePassTempF, unitOverride),
             "climate.fan_speed" => string.IsNullOrEmpty(u)
                 ? (sim.ClimateFanSpeed <= 0 ? "OFF" : $"LVL {sim.ClimateFanSpeed}")
                 : $"{sim.ClimateFanSpeed}{u}",

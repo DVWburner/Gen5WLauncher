@@ -113,6 +113,93 @@ public final class TemperatureNormalizer {
         return rawVal;
     }
 
+    public static boolean isTemperatureKey(String canonicalOrRawKey) {
+        if (canonicalOrRawKey == null) return false;
+        String k = canonicalOrRawKey.trim();
+        return "outside_temp".equals(k)
+                || "outside_temp_c".equals(k)
+                || "outside_temp_f".equals(k)
+                || "hv.battery_temp_min".equals(k)
+                || "hv.battery_temp_min_c".equals(k)
+                || "hv.battery_temp_min_f".equals(k)
+                || "climate.driver_temp".equals(k)
+                || "climate_temp_driver".equals(k)
+                || "climate.passenger_temp".equals(k)
+                || "climate_temp_passenger".equals(k);
+    }
+
+    public static boolean resolveCarCelsius(String carTempUnit, boolean fallbackCelsius) {
+        if ("C".equalsIgnoreCase(carTempUnit)) return true;
+        if ("F".equalsIgnoreCase(carTempUnit)) return false;
+        return fallbackCelsius;
+    }
+
+    public static String normalizeTempUnitSuffix(String unitOverride, boolean carIsC) {
+        String targetDeg = carIsC ? "\u00B0C" : "\u00B0F";
+        String targetLetter = carIsC ? "C" : "F";
+        if (unitOverride == null || unitOverride.trim().isEmpty()) {
+            return targetDeg;
+        }
+        String lead = unitOverride.startsWith(" ") ? " " : "";
+        String t = unitOverride.trim();
+        if ("\u00B0".equals(t)) {
+            return lead + "\u00B0";
+        }
+        if ("\u00B0F".equalsIgnoreCase(t) || "\u00B0C".equalsIgnoreCase(t)) {
+            return lead + targetDeg;
+        }
+        if ("F".equalsIgnoreCase(t) || "C".equalsIgnoreCase(t)) {
+            return lead + targetLetter;
+        }
+        if (t.contains("\u00B0F") || t.contains("\u00B0f")
+                || t.contains("\u00B0C") || t.contains("\u00B0c")) {
+            String replaced = t.replace("\u00B0F", targetDeg)
+                    .replace("\u00B0f", targetDeg)
+                    .replace("\u00B0C", targetDeg)
+                    .replace("\u00B0c", targetDeg);
+            return lead + replaced;
+        }
+        String upper = t.toUpperCase(Locale.US);
+        if (!upper.contains("C") && !upper.contains("F")) {
+            return lead + t;
+        }
+        return lead + targetDeg;
+    }
+
+    public static String normalizeTempTemplateOutput(String rendered, boolean carIsC) {
+        if (rendered == null || rendered.isEmpty()) {
+            return rendered;
+        }
+        String targetDeg = carIsC ? "\u00B0C" : "\u00B0F";
+        String out = carIsC
+                ? rendered.replace("\u00B0F", "\u00B0C").replace("\u00B0f", "\u00B0C").replace("\u00B0c", "\u00B0C")
+                : rendered.replace("\u00B0C", "\u00B0F").replace("\u00B0c", "\u00B0F").replace("\u00B0f", "\u00B0F");
+        String dup = targetDeg + targetDeg;
+        while (out.contains(dup)) {
+            out = out.replace(dup, targetDeg);
+        }
+        return out;
+    }
+
+    public static double[] alignTempBounds(String canonicalKey, double minV, double maxV, boolean carIsC) {
+        if (!isTemperatureKey(canonicalKey) || maxV <= minV) {
+            return new double[] { minV, maxV };
+        }
+        boolean isHvacTarget = "climate.driver_temp".equals(canonicalKey)
+                || "climate.passenger_temp".equals(canonicalKey)
+                || "climate_temp_driver".equals(canonicalKey)
+                || "climate_temp_passenger".equals(canonicalKey);
+        double fThreshold = isHvacTarget ? 42.0 : 75.0;
+        boolean boundsAreFahrenheit = maxV > fThreshold;
+        if (carIsC && boundsAreFahrenheit) {
+            return new double[] { (minV - 32.0) * 5.0 / 9.0, (maxV - 32.0) * 5.0 / 9.0 };
+        }
+        if (!carIsC && !boundsAreFahrenheit) {
+            return new double[] { minV * 9.0 / 5.0 + 32.0, maxV * 9.0 / 5.0 + 32.0 };
+        }
+        return new double[] { minV, maxV };
+    }
+
     public static String formatCompact(float v) {
         if (Math.abs(v - Math.round(v)) < 0.05f) {
             return String.valueOf(Math.round(v));

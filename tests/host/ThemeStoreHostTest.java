@@ -71,6 +71,7 @@ public final class ThemeStoreHostTest {
             testCompatibilityAndFormatting();
             testBundledDefaultPackContainsThemeStore();
             testTemperatureNormalizerCrossUnit();
+            testCarTemperaturePreferenceEnforcement();
             testStoreHttpMockClient(tmpRoot);
             testSafeZipExtractorPassAndSecurity(tmpRoot);
             testLegacyThemeBackwardsCompatibility(tmpRoot);
@@ -726,6 +727,42 @@ public final class ThemeStoreHostTest {
         check(!DriverProfileNormalizer.isValidProfileKey("--") && !DriverProfileNormalizer.isValidProfileKey("unknown"),
                 "Placeholder keys must be rejected");
         System.out.println("ok  DriverProfileNormalizer (Driver1/2/Guest, HKMC sentinel, noUserState & null safety) verified");
+    }
+
+    private static void testCarTemperaturePreferenceEnforcement() {
+        check(TemperatureNormalizer.resolveCarCelsius("C", false), "Car unit C must force Celsius");
+        check(!TemperatureNormalizer.resolveCarCelsius("F", true), "Car unit F must force Fahrenheit");
+        check(TemperatureNormalizer.resolveCarCelsius("--", true), "Missing car unit must fall back to theme C");
+        check(!TemperatureNormalizer.resolveCarCelsius(null, false), "Null car unit must fall back to theme F");
+
+        check("\u00B0C".equals(TemperatureNormalizer.normalizeTempUnitSuffix("", true)), "Blank unit on C car -> °C");
+        check("\u00B0F".equals(TemperatureNormalizer.normalizeTempUnitSuffix("", false)), "Blank unit on F car -> °F");
+        check("\u00B0C".equals(TemperatureNormalizer.normalizeTempUnitSuffix("\u00B0F", true)), "Hardcoded °F on C car -> °C");
+        check("\u00B0F".equals(TemperatureNormalizer.normalizeTempUnitSuffix("\u00B0C", false)), "Hardcoded °C on F car -> °F");
+        check(" \u00B0C".equals(TemperatureNormalizer.normalizeTempUnitSuffix(" \u00B0F", true)), "Spaced °F on C car -> spaced °C");
+        check("C".equals(TemperatureNormalizer.normalizeTempUnitSuffix("F", true)), "Bare F on C car -> C");
+        check("F".equals(TemperatureNormalizer.normalizeTempUnitSuffix("C", false)), "Bare C on F car -> F");
+        check("\u00B0".equals(TemperatureNormalizer.normalizeTempUnitSuffix("\u00B0", true)), "Degree-only ° must be preserved on C car");
+        check("\u00B0".equals(TemperatureNormalizer.normalizeTempUnitSuffix("\u00B0", false)), "Degree-only ° must be preserved on F car");
+
+        check("EXT 14\u00B0C".equals(TemperatureNormalizer.normalizeTempTemplateOutput("EXT 14\u00B0F", true)), "Template °F on C car -> °C");
+        check("EXT 57\u00B0F".equals(TemperatureNormalizer.normalizeTempTemplateOutput("EXT 57\u00B0C", false)), "Template °C on F car -> °F");
+        check("14\u00B0C".equals(TemperatureNormalizer.normalizeTempTemplateOutput("14\u00B0C\u00B0F", true)), "Duplicate °C°F collapsed -> °C");
+        check("14\u00B0".equals(TemperatureNormalizer.normalizeTempTemplateOutput("14\u00B0", true)), "Template degree-only ° preserved");
+
+        double[] ambC = TemperatureNormalizer.alignTempBounds("outside_temp_f", -20.0, 120.0, true);
+        check(Math.abs(ambC[0] - (-28.89)) < 0.1 && Math.abs(ambC[1] - 48.89) < 0.1,
+                "outside_temp_f [-20,120] on C car mismatch: " + Arrays.toString(ambC));
+        double[] packF = TemperatureNormalizer.alignTempBounds("hv.battery_temp_min", -20.0, 60.0, false);
+        check(Math.abs(packF[0] - (-4.0)) < 0.1 && Math.abs(packF[1] - 140.0) < 0.1,
+                "hv.battery_temp_min [-20,60] on F car mismatch: " + Arrays.toString(packF));
+        double[] hvacC = TemperatureNormalizer.alignTempBounds("climate.driver_temp", 60.0, 90.0, true);
+        check(Math.abs(hvacC[0] - 15.56) < 0.1 && Math.abs(hvacC[1] - 32.22) < 0.1,
+                "climate.driver_temp [60,90] on C car mismatch: " + Arrays.toString(hvacC));
+        double[] sameC = TemperatureNormalizer.alignTempBounds("outside_temp", -30.0, 50.0, true);
+        check(Math.abs(sameC[0] - (-30.0)) < 0.01 && Math.abs(sameC[1] - 50.0) < 0.01,
+                "outside_temp [-30,50] on C car should stay unchanged: " + Arrays.toString(sameC));
+        System.out.println("ok  Car temperature preference enforcement (unit suffix, templates & gauge bounds) verified");
     }
 
     private static void check(boolean cond, String msg) {

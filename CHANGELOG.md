@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.6.3 — 2026-12-10
+
+### Automatic Car °C / °F Temperature Unit Preference
+- **Vehicle-Controlled Temperature Display (`LayoutEngine`, `TemperatureNormalizer`, `app/assets/packs/default/layout.json`):**
+  - All temperature sensors (`outside_temp`, `outside_temp_f`, `outside_temp_c`, `hv.battery_temp_min`, `hv.battery_temp_min_c`, `hv.battery_temp_min_f`, `climate.driver_temp`, `climate.passenger_temp`, and `ev_hero`) now automatically follow the car's live °C / °F unit setting (`climate.temp_unit`), overriding hardcoded `_c`/`_f` sensor aliases or `"°C"`/`"°F"` widget unit strings while preserving degree-only (`"°"`) styling and 100% backwards compatibility with existing themes.
+  - Temperature `progress_bar` and `soc_ring` widgets automatically scale authored °C / °F `minValue` / `maxValue` bounds to match the car's active unit so bars and gauges fill accurately on every vehicle.
+- **Gen5W Studio (Windows & macOS) Parity (`PresetCatalog`, `StudioCanvasControl`, `AiThemeContextBuilder`):**
+  - Updated Studio's temperature sensor labels and default units to clearly reflect automatic car °C / °F behavior (keeping all legacy sensor aliases selectable), aligned Windows & macOS canvas simulation previews to follow the Studio °C / °F toggle across all temperature widgets, and updated **AI Context** guidance.
+
+### Safety & Layout Fixes (PR #6 & PR #7 — thanks `@ianpf`)
+- **Fail-Closed PARK Safety Check for Trunk & Charge Door (`DirectCarServiceBridge`, PR #6):**
+  - Refuses `trunk_*` and `charge_door_*` commands whenever `gear.park` cannot be confirmed as `"1"` (PARK), instead of allowing commands when the initial park reading is missing or null.
+- **Clock `textAlign` Support (`LayoutEngine`, PR #7):**
+  - Honors `style.textAlign` (`left`, `center`, `right`) on `clock` widget time and date labels inside stretched `flex_col` panels.
+
+---
+
 ## v0.6.2 — 2026-12-10
 
 ### Per-Driver Profile Theme Switching

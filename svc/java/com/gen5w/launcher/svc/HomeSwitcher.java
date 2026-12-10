@@ -61,7 +61,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class HomeSwitcher {
     static final String SOCKET_NAME = "gen5w_launcher_ctl";
     private static final String CUSTOM_PKG = "com.gen5w.launcher";
-    private static final int EXPECTED_APP_VERSION_CODE = 30;
+    private static final int EXPECTED_APP_VERSION_CODE = 31;
     private static final int MAX_IPC_LINE_BYTES = 16384;
     private static final long LOOP_TICK_MS = 2_000L;
     private static final long BOOT_GRACE_MS = 10_000L;

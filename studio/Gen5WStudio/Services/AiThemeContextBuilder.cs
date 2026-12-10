@@ -36,7 +36,7 @@ public static class AiThemeContextBuilder
         sb.AppendLine("  - `false`: Fullscreen `1920x720` (`1.0x` scale). Include a `clock` widget if hiding the OEM status bar.");
         sb.AppendLine("- **Units & Theme Tokens (`tokens` object):**");
         sb.AppendLine("  - `speedUnit`: `\"mph\"` (miles / mph) or `\"kmh\"` (km / km/h).");
-        sb.AppendLine("  - `tempUnit`: `\"F\"` (°F) or `\"C\"` (°C).");
+        sb.AppendLine("  - `tempUnit`: `\"F\"` (°F) or `\"C\"` (°C) — Studio preview simulation default & offline fallback. On the vehicle, **all temperature sensors** (`outside_temp`, `hv.battery_temp_min`, `climate.driver_temp`, `climate.passenger_temp`, and legacy `_c`/`_f` aliases) automatically follow the car's live °C / °F unit preference (`climate.temp_unit`). Prefer `outside_temp` and `hv.battery_temp_min` with `unit` omitted (`\"\"`).");
         sb.AppendLine("  - `soundMode`: `\"system\"`, `\"soft\"`, or `\"off\"`.");
         sb.AppendLine("  - `cornerRadiusPx`: Default card corner radius in px (e.g. `18`–`24`) used whenever a node omits `style.cornerRadiusPx`.");
         sb.AppendLine("  - `accentColor`, `okColor`, `warnColor`, `dangerColor`: `#AARRGGBB` or `#RRGGBB` hex colors.");

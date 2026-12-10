@@ -39,7 +39,7 @@ public sealed class ActionPresetOption
 
 public static class PresetCatalog
 {
-    public const string StudioVersion = "0.6.2";
+    public const string StudioVersion = "0.6.3";
     public const string DefaultMinAppVersion = "0.4.0";
 
     public const string AppSearchHelpTitle = "How Custom / Unknown App Search Works (launch_search)";
@@ -399,9 +399,9 @@ public static class PresetCatalog
         new("hv.conditioning", "Battery Conditioning Setting", "", 0, 2),
         new("hv.conditioning_active", "Battery Conditioning Active", "", 0, 1),
         new("conditioning.state", "Conditioning Request State", "", 0, 1),
-        new("hv.battery_temp_min", "HV Pack Min Cell Temp (Uses Theme Unit)", "", -20, 60),
-        new("hv.battery_temp_min_c", "HV Pack Min Cell Temp (Always °C)", "°C", -20, 60),
-        new("hv.battery_temp_min_f", "HV Pack Min Cell Temp (Always °F)", "°F", 0, 140),
+        new("hv.battery_temp_min", "HV Pack Min Cell Temp (Auto °C / °F from Car)", "", -20, 60),
+        new("hv.battery_temp_min_c", "HV Pack Min Cell Temp (Legacy Alias — Auto Car °C / °F)", "", -20, 60),
+        new("hv.battery_temp_min_f", "HV Pack Min Cell Temp (Legacy Alias — Auto Car °C / °F)", "", 0, 140),
         new("hv.health", "HV Battery Health Index", "", 0, 100),
 
         TelemetrySensorOption.Category("SPEED, DRIVE, GEAR & PEDALS"),
@@ -422,16 +422,16 @@ public static class PresetCatalog
         new("guide_lines", "Rear Camera Dynamic Guidelines (ON / OFF)", "", 0, 1),
 
         TelemetrySensorOption.Category("CLIMATE & HVAC (TEMPS, FAN & MODES)"),
-        new("outside_temp_f", "Outside Ambient Temp (Always °F)", "°F", -20, 120),
-        new("outside_temp", "Outside Ambient Temp (Always °C)", "°C", -30, 50),
+        new("outside_temp", "Outside Ambient Temp (Auto °C / °F from Car)", "", -30, 50),
+        new("outside_temp_f", "Outside Ambient Temp (Legacy Alias — Auto Car °C / °F)", "", -20, 120),
         new("climate.on", "Climate Power (ON / OFF)", "", 0, 1),
         new("climate.auto", "Climate AUTO Mode (ON / OFF)", "", 0, 1),
         new("climate.auto_level", "Climate AUTO Intensity Step (0-3)", "", 0, 3),
         new("climate.ac", "Climate A/C State (ON / OFF)", "", 0, 1),
         new("climate.heat", "Cabin Heater HEAT State (ON / OFF)", "", 0, 1),
         new("climate.temp_unit", "HVAC Display Temp Unit (C / F)", "", 0, 1),
-        new("climate.driver_temp", "Driver Climate Target Temp", "", 60, 90),
-        new("climate.passenger_temp", "Passenger Climate Target Temp", "", 60, 90),
+        new("climate.driver_temp", "Driver Climate Target Temp (Auto °C / °F from Car)", "", 60, 90),
+        new("climate.passenger_temp", "Passenger Climate Target Temp (Auto °C / °F from Car)", "", 60, 90),
         new("climate.fan_speed", "Climate Blower Fan Speed (0-8)", "", 0, 8),
         new("climate.vent_mode", "Climate Air Vent Mode", "", 0, 10),
         new("climate.recirc", "Air Recirculation (ON / OFF)", "", 0, 1),
