@@ -1583,6 +1583,9 @@ public final class LayoutEngine {
         applyTextTypography(date, w.style, 14f, true, false);
         date.setText("---");
 
+        int textGravity = resolveHorizontalGravity(w.style.textAlign, Gravity.LEFT);
+        time.setGravity(textGravity);
+        date.setGravity(textGravity);
         ll.addView(time);
         ll.addView(date);
         bindings.clockTimes.add(time);
