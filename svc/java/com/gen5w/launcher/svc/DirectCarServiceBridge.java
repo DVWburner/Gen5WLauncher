@@ -881,11 +881,10 @@ final class DirectCarServiceBridge {
         if ("trunk_open".equals(cmd) || "trunk_close".equals(cmd) || "trunk_toggle".equals(cmd)) {
             boolean currentlyOpen = "1".equals(snap.get("trunk.open")) || bcmTrunkOpen == 1;
             boolean wantOpen = "trunk_open".equals(cmd) || ("trunk_toggle".equals(cmd) && !currentlyOpen);
-            if (!wantOpen && "0".equals(snap.get("gear.park"))) {
-                return new CommandReply(false, "Refused: Put car in PARK for Trunk/Hatch");
-            }
-            if (wantOpen && "0".equals(snap.get("gear.park"))) {
-                return new CommandReply(false, "Refused: Car must be in PARK to open Trunk");
+            if (!"1".equals(snap.get("gear.park"))) {
+                return new CommandReply(false, wantOpen
+                        ? "Refused: Car must be in PARK to open Trunk"
+                        : "Refused: Put car in PARK for Trunk/Hatch");
             }
             ensureVrSignalsEnabled();
             // Ioniq 5 Power Tailgate (PTG): set_PTGCNTL_Cmd_AVN uses 1=OPEN, 0=CLOSE; TrunkTlgt uses 1=OPEN, 2=CLOSE.
@@ -1261,7 +1260,7 @@ final class DirectCarServiceBridge {
             boolean currentlyOpen = "1".equals(snap.get("charge_door.open")) || bcmCdmState == 1;
             boolean open = "charge_door_open".equals(cmd)
                     || ("charge_door_toggle".equals(cmd) && !currentlyOpen);
-            if ("0".equals(snap.get("gear.park"))) {
+            if (!"1".equals(snap.get("gear.park"))) {
                 return new CommandReply(false, "Refused: Car must be in PARK");
             }
             long nowMs = android.os.SystemClock.elapsedRealtime();
