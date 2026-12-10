@@ -799,6 +799,10 @@ public final class LayoutEngine {
                 String r = s.getRaw(k);
                 return "--".equals(r) ? "--:--" : r;
             }
+            if ("profile.name".equals(k)) {
+                String r = s.getRaw(k);
+                return "--".equals(r) ? "Driver" : r;
+            }
             if ("media.progress".equals(k)) {
                 String r = s.getRaw(k);
                 String v = "--".equals(r) ? "0" : stripTrailingZero(r);

@@ -5,6 +5,7 @@ import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
 
+import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
 
 import java.io.File;
@@ -59,6 +60,10 @@ final class DirectCarServiceBridge {
 
     private static final String SVC_AUDIO = "com.hkmc.micom.audiosetup";
     private static final String IFACE_AUDIO = "com.hkmc.media.IMicomAudioService";
+
+    private static final String SVC_USER_PROFILE = "com.hkmc.userprofile";
+    private static final String IFACE_USER_PROFILE = "com.hkmc.userprofile.IUserProfileService";
+    private static final long PROFILE_POLL_MS = 1500L;
 
     // HEVManager$HEVFlag constants (verified against Gen5W framework & HKMC_TAppEV3)
     private static final int HEV_EV_RDY = 0x2C;
@@ -148,6 +153,12 @@ final class DirectCarServiceBridge {
     private volatile int clusterPackTempMinC = Integer.MIN_VALUE;
     private volatile long clusterPackTempAtMs = 0L;
     private volatile long lastClusterReqMs = 0L;
+
+    // Cached OEM Driver Profile state (com.hkmc.userprofile / IUserProfileService)
+    private volatile long lastProfilePollMs = 0L;
+    private volatile String cachedProfileKey = "";
+    private volatile String cachedProfileId = "";
+    private volatile String cachedProfileName = "";
 
     // Direct EV battery conditioning state machine (replicates Launchpad / HMG-API protocol)
     private final Object condLock = new Object();
@@ -403,7 +414,47 @@ final class DirectCarServiceBridge {
         // BCM & USM: Doors, Locks, Trunk/Hatch, Hood, Seats, Windows, Sunroof, Conditioning indicator, EPB
         pollBodyAndSeats(out);
 
+        // Built-in Driver Profile (Driver 1 / Driver 2 / Guest)
+        pollUserProfile(out, nowMs);
+
         out.put("conditioning.state", conditioningState);
+    }
+
+    private void pollUserProfile(Map<String, String> out, long nowMs) {
+        if (lastProfilePollMs == 0L || (nowMs - lastProfilePollMs) >= PROFILE_POLL_MS) {
+            lastProfilePollMs = nowMs;
+            try {
+                Integer uid = callIntNoArg(SVC_USER_PROFILE, IFACE_USER_PROFILE, "getUserId", false);
+                Boolean isD1 = callBoolNoArg(SVC_USER_PROFILE, IFACE_USER_PROFILE, "isDriver1", false);
+                Boolean isD2 = callBoolNoArg(SVC_USER_PROFILE, IFACE_USER_PROFILE, "isDriver2", false);
+                Boolean isGuest = callBoolNoArg(SVC_USER_PROFILE, IFACE_USER_PROFILE, "isGuest", false);
+                Boolean noUser = callBoolNoArg(SVC_USER_PROFILE, IFACE_USER_PROFILE, "isNoUserState", false);
+                String rawName = (uid != null && uid.intValue() >= 0)
+                        ? callStringArgInt(SVC_USER_PROFILE, IFACE_USER_PROFILE, "getUserName", uid.intValue(), false)
+                        : null;
+                String defName = (uid != null && uid.intValue() >= 0)
+                        ? callStringArgInt(SVC_USER_PROFILE, IFACE_USER_PROFILE, "getDefName", uid.intValue(), false)
+                        : null;
+
+                DriverProfileNormalizer.ProfileInfo info = DriverProfileNormalizer.normalize(
+                        uid, isD1, isD2, isGuest, noUser, rawName, defName);
+                if (info.isValid()) {
+                    cachedProfileKey = info.key;
+                    cachedProfileId = info.id;
+                    cachedProfileName = info.name;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (!cachedProfileKey.isEmpty()) {
+            out.put("profile.key", cachedProfileKey);
+            if (!cachedProfileId.isEmpty()) {
+                out.put("profile.id", cachedProfileId);
+            }
+            if (!cachedProfileName.isEmpty()) {
+                out.put("profile.name", cachedProfileName);
+            }
+        }
     }
 
     private void pollEvPower(Map<String, String> out) {
@@ -2132,6 +2183,47 @@ final class DirectCarServiceBridge {
             b.transact(tx.code, data, reply, 0);
             reply.readException();
             return Integer.valueOf(reply.readInt());
+        } catch (Throwable t) {
+            invalidateBinderIfDead(svc, b);
+            return null;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    private Boolean callBoolNoArg(String svc, String iface, String method, boolean useHcan) {
+        IBinder b = getBinder(svc);
+        TxEntry tx = resolveTx(iface, method, useHcan);
+        if (b == null || tx == null) return null;
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(iface);
+            b.transact(tx.code, data, reply, 0);
+            reply.readException();
+            return Boolean.valueOf(reply.readInt() != 0);
+        } catch (Throwable t) {
+            invalidateBinderIfDead(svc, b);
+            return null;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    private String callStringArgInt(String svc, String iface, String method, int arg, boolean useHcan) {
+        IBinder b = getBinder(svc);
+        TxEntry tx = resolveTx(iface, method, useHcan, int.class);
+        if (b == null || tx == null) return null;
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(iface);
+            data.writeInt(arg);
+            b.transact(tx.code, data, reply, 0);
+            reply.readException();
+            return reply.readString();
         } catch (Throwable t) {
             invalidateBinderIfDead(svc, b);
             return null;

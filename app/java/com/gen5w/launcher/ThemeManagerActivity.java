@@ -34,6 +34,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.gen5w.launcher.audio.SafeClickSoundPlayer;
+import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.ipc.SwitcherClient;
 import com.gen5w.launcher.ipc.TelemetryModel;
 import com.gen5w.launcher.model.ThemePack;
@@ -80,6 +81,7 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
     // Installed & USB view state
     private LinearLayout installedRoot;
     private TextView usbHintView;
+    private TextView perProfileToggleBtn;
     private TextView freeSpaceView;
     private LinearLayout installedGridHost;
 
@@ -409,6 +411,34 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
         usbHintView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
         toolbar.addView(usbHintView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        perProfileToggleBtn = makeBtn("Per-Profile Themes: OFF", 0xFF1E293B, 0xFF64748B, 14f);
+        perProfileToggleBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                soundPlayer.playClick(v);
+                boolean next = !ThemePackManager.isPerProfileThemesEnabled(ThemeManagerActivity.this);
+                ThemePackManager.setPerProfileThemesEnabled(ThemeManagerActivity.this, next);
+                updatePerProfileButtonUi();
+                String pName = ThemePackManager.getLastActiveProfileName(ThemeManagerActivity.this);
+                if (next) {
+                    Toast.makeText(ThemeManagerActivity.this,
+                            pName.isEmpty()
+                                    ? "Per-Profile Themes ON — each car driver profile keeps its own theme"
+                                    : "Per-Profile Themes ON — applying a theme now saves it to " + pName,
+                            Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(ThemeManagerActivity.this,
+                            "Per-Profile Themes OFF — all driver profiles share one theme",
+                            Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        LinearLayout.LayoutParams ppp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ppp.rightMargin = 12;
+        toolbar.addView(perProfileToggleBtn, ppp);
+        updatePerProfileButtonUi();
+
         freeSpaceView = new TextView(this);
         freeSpaceView.setTextColor(0xFFCBD5E1);
         freeSpaceView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
@@ -440,12 +470,38 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
     }
 
+    private void updatePerProfileButtonUi() {
+        if (perProfileToggleBtn == null) return;
+        boolean enabled = ThemePackManager.isPerProfileThemesEnabled(this);
+        String pName = ThemePackManager.getLastActiveProfileName(this);
+        String pKey = ThemePackManager.getLastActiveProfileKey(this);
+        String label = !pName.isEmpty() ? pName : (!pKey.isEmpty() ? pKey : "");
+        if (enabled) {
+            perProfileToggleBtn.setText(label.isEmpty() ? "Per-Profile: ON" : ("Per-Profile: ON (" + label + ")"));
+            perProfileToggleBtn.setBackground(makeBox(0xFF065F46, 0xFF10B981, 12f, 2));
+        } else {
+            perProfileToggleBtn.setText(label.isEmpty() ? "Per-Profile: OFF" : ("Per-Profile: OFF (" + label + ")"));
+            perProfileToggleBtn.setBackground(makeBox(0xFF1E293B, 0xFF64748B, 12f, 2));
+        }
+    }
+
     private void reloadInstalledPacks() {
         final int seq = ++installedReloadSeq;
         final Context appCtx = getApplicationContext();
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
+                try {
+                    SwitcherClient.VehicleReply vr = SwitcherClient.fetchVehicleBlocking();
+                    if (vr != null && vr.values != null) {
+                        String pKey = vr.values.get("profile.key");
+                        String pName = vr.values.get("profile.name");
+                        if (DriverProfileNormalizer.isValidProfileKey(pKey)) {
+                            ThemePackManager.applyProfileThemeIfNeeded(appCtx, pKey, pName);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
                 final ThemePack activePack = ThemePackLoader.load(
                         appCtx,
                         appCtx.getSharedPreferences(ThemePackManager.PREF_NAME, MODE_PRIVATE)
@@ -460,6 +516,7 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
                         }
                         activeSummaryView.setText("Active: " + activePack.name + "  (" + activePack.sourceLabel + ")");
                         freeSpaceView.setText("Unit Free: " + freeMb + " MB");
+                        updatePerProfileButtonUi();
                         if (themedSettingsLab != null) {
                             themedSettingsLab.updateActiveThemePack(activePack);
                         }

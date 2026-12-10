@@ -39,7 +39,7 @@ public sealed class ActionPresetOption
 
 public static class PresetCatalog
 {
-    public const string StudioVersion = "0.6.1";
+    public const string StudioVersion = "0.6.2";
     public const string DefaultMinAppVersion = "0.4.0";
 
     public const string AppSearchHelpTitle = "How Custom / Unknown App Search Works (launch_search)";
@@ -504,7 +504,9 @@ public static class PresetCatalog
         new("energy.drivetrain_kw", "Drivetrain Power Draw (kW)", "kW", 0, 250),
         new("energy.climate_kw", "Climate Power Draw (kW)", "kW", 0, 10),
         new("energy.electronics_w", "Electronics Load (W)", "W", 0, 1500),
-        new("energy.care_kw", "Battery Care Power Draw (kW)", "kW", 0, 10)
+        new("energy.care_kw", "Battery Care Power Draw (kW)", "kW", 0, 10),
+        new("profile.name", "Active Car Driver Profile Name (e.g. Alex / Driver 1 / Guest)", "", 0, 1),
+        new("profile.id", "Active Car Driver Profile ID (1 / 2 / 0)", "", 0, 3)
     };
 
     public static TelemetrySensorOption? FindSensorInfo(string? key)

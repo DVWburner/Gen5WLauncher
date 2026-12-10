@@ -22,6 +22,7 @@ import android.widget.Toast;
 import com.gen5w.launcher.action.AppLauncher;
 import com.gen5w.launcher.audio.SafeClickSoundPlayer;
 import com.gen5w.launcher.ipc.AppSearchMatcher;
+import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.ipc.NowPlayingNormalizer;
 import com.gen5w.launcher.ipc.SwitcherClient;
 import com.gen5w.launcher.ipc.TelemetryModel;
@@ -81,6 +82,7 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
     private int lastLayoutW = 0;
     private int lastLayoutH = 0;
     private int loadedPackChangeSeq = -1;
+    private String lastObservedProfileKey = "";
     private boolean resumed = false;
 
     private final Runnable periodicTicker = new Runnable() {
@@ -269,6 +271,21 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
 
     @Override
     public void onTelemetryUpdated(TelemetryModel.Snapshot snapshot) {
+        if (snapshot != null) {
+            String pKey = snapshot.getRaw("profile.key");
+            String pName = snapshot.getRaw("profile.name");
+            if (DriverProfileNormalizer.isValidProfileKey(pKey) && !pKey.equals(lastObservedProfileKey)) {
+                lastObservedProfileKey = pKey;
+                if (ThemePackManager.applyProfileThemeIfNeeded(this, pKey, pName)) {
+                    String displayProfile = DriverProfileNormalizer.cleanName(pName);
+                    if (displayProfile.isEmpty()) {
+                        displayProfile = pKey;
+                    }
+                    reloadThemePackForProfile(displayProfile);
+                    return;
+                }
+            }
+        }
         TelemetryModel.Snapshot eff = effectiveTelemetrySnapshot(snapshot);
         if (bindings != null) {
             bindings.updateTelemetry(eff);
@@ -485,6 +502,25 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
             themedSettingsLab.updateActiveThemePack(currentPack);
         }
         Toast.makeText(this, "Loaded pack (" + currentPack.sourceLabel + ")", Toast.LENGTH_SHORT).show();
+    }
+
+    private void reloadThemePackForProfile(String profileLabel) {
+        loadPackFromPrefs();
+        boolean nextBar = resolveEffectiveSystemBar();
+        if (nextBar != appliedSystemBar) {
+            showSystemBar = nextBar;
+            applySystemBarMode();
+            requestWindowModeRecreate();
+            return;
+        }
+        applyBackgroundSpec();
+        if (lastLayoutW > 0 && lastLayoutH > 0) {
+            rebuildPackView(lastLayoutW, lastLayoutH);
+        }
+        if (themedSettingsLab != null) {
+            themedSettingsLab.updateActiveThemePack(currentPack);
+        }
+        Toast.makeText(this, "Profile: " + profileLabel + " \u2014 " + currentPack.name, Toast.LENGTH_SHORT).show();
     }
 
     private static String packIdentity(ThemePack pack) {

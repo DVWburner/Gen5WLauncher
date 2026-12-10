@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.6.2 — 2026-12-10
+
+### Per-Driver Profile Theme Switching
+- **Built-in Car Profile Detection (`DirectCarServiceBridge`, `DriverProfileNormalizer`):**
+  - Polls the OEM `com.hkmc.userprofile` (`IUserProfileService`) Binder service every 1.5s to detect **Driver 1**, **Driver 2**, and **Guest** (including custom driver names), safely ignoring transient boot / `isNoUserState` states and HKMC unknown sentinels.
+  - Added `profile.name` and `profile.id` telemetry sensors to both the in-car launcher and Gen5W Studio (Windows & macOS) (**109 sensors total**).
+- **Opt-In Per-Profile Themes (`ThemePackManager`, `MainActivity`, `ThemeManagerActivity`):**
+  - Added a **`Per-Profile: OFF / ON (<Profile Name>)`** toggle in the **Gen5W Themes** toolbar (`OFF` by default so single-driver setups remain unchanged).
+  - When enabled, applying a theme saves it to whichever driver profile is currently active; switching profiles at startup or mid-drive automatically hot-reloads that driver's assigned theme within ~1.5s (with graceful fallback to `bundled:default` if a previously assigned pack was uninstalled).
+
+### Off-Screen Battery Preconditioning Keepalive & Grid OOM Hardening (PR #5 — thanks `@ianpf`)
+- **Dedicated Conditioning Keepalive Thread (`HomeSwitcher`, `DirectCarServiceBridge`):**
+  - Moved the 5-second battery preconditioning route keepalive, end-detection, and 2/5-minute activation timeout onto a dedicated `home-switcher-conditioning` background thread so preconditioning remains active when switching away from the launcher to CarPlay, Android Auto, or other apps.
+- **Grid Track OOM Cap (`PanelSpec`):**
+  - Capped grid `rows` and `columns` at `24` (`MAX_GRID_TRACKS`) to prevent UI-thread `OutOfMemoryError` crashes from malformed or oversized theme grid values.
+
+---
+
 ## v0.6.1 — 2026-12-03
 
 ### Dynamic Shortcuts (`launch_search`) — Launch Unknown, NEMESIS & Future Apps

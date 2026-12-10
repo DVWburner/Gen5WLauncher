@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.StatFs;
 
+import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.model.ThemePack;
 import com.gen5w.launcher.store.StoreThemeListing;
 
@@ -34,6 +35,11 @@ public final class ThemePackManager {
     public static final String PREF_PACK_CHANGE_SEQ = "pack_change_seq";
     public static final String PREF_BG_OVERRIDE = "bg_override";
     public static final String PREF_USB_PREVIEW_PATH = "usb_preview_path";
+    public static final String PREF_PER_PROFILE_THEMES = "per_profile_themes_enabled";
+    public static final String PREF_LAST_PROFILE_KEY = "last_active_profile_key";
+    public static final String PREF_LAST_PROFILE_NAME = "last_active_profile_name";
+    private static final String PREF_PROFILE_PACK_ID_PREFIX = "profile_pack_id_";
+    private static final String PREF_PROFILE_PACK_SRC_PREFIX = "profile_pack_src_";
     public static final String BUNDLED_ID = "bundled:default";
     public static final String STORE_META_FILE = ".store_meta.json";
 
@@ -134,15 +140,117 @@ public final class ThemePackManager {
     public static void setActivePack(Context context, String packId, String sourceMode) {
         SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
         int seq = prefs.getInt(PREF_PACK_CHANGE_SEQ, 0) + 1;
+        String cleanId = packId == null || packId.isEmpty() ? BUNDLED_ID : packId;
+        String cleanSrc = sourceMode == null ? "auto" : sourceMode;
         SharedPreferences.Editor ed = prefs.edit()
-                .putString(PREF_ACTIVE_PACK_ID, packId == null || packId.isEmpty() ? BUNDLED_ID : packId)
-                .putString(ThemePackLoader.PACK_PREF_SOURCE, sourceMode == null ? "auto" : sourceMode)
+                .putString(PREF_ACTIVE_PACK_ID, cleanId)
+                .putString(ThemePackLoader.PACK_PREF_SOURCE, cleanSrc)
                 .remove(PREF_BG_OVERRIDE)
                 .putInt(PREF_PACK_CHANGE_SEQ, seq);
-        if (!"usb".equals(sourceMode)) {
+        if (!"usb".equals(cleanSrc)) {
+            ed.remove(PREF_USB_PREVIEW_PATH);
+        }
+        if (prefs.getBoolean(PREF_PER_PROFILE_THEMES, false)) {
+            String curProfile = prefs.getString(PREF_LAST_PROFILE_KEY, "");
+            if (DriverProfileNormalizer.isValidProfileKey(curProfile)) {
+                String k = curProfile.trim().toLowerCase(Locale.US);
+                ed.putString(PREF_PROFILE_PACK_ID_PREFIX + k, cleanId);
+                ed.putString(PREF_PROFILE_PACK_SRC_PREFIX + k, cleanSrc);
+            }
+        }
+        ed.apply();
+    }
+
+    public static boolean isPerProfileThemesEnabled(Context context) {
+        if (context == null) return false;
+        return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .getBoolean(PREF_PER_PROFILE_THEMES, false);
+    }
+
+    public static void setPerProfileThemesEnabled(Context context, boolean enabled) {
+        if (context == null) return;
+        SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+        SharedPreferences.Editor ed = prefs.edit().putBoolean(PREF_PER_PROFILE_THEMES, enabled);
+        if (enabled) {
+            String curProfile = prefs.getString(PREF_LAST_PROFILE_KEY, "");
+            if (DriverProfileNormalizer.isValidProfileKey(curProfile)) {
+                String k = curProfile.trim().toLowerCase(Locale.US);
+                if (prefs.getString(PREF_PROFILE_PACK_ID_PREFIX + k, "").isEmpty()) {
+                    ed.putString(PREF_PROFILE_PACK_ID_PREFIX + k, prefs.getString(PREF_ACTIVE_PACK_ID, BUNDLED_ID));
+                    ed.putString(PREF_PROFILE_PACK_SRC_PREFIX + k, prefs.getString(ThemePackLoader.PACK_PREF_SOURCE, "auto"));
+                }
+            }
+        }
+        ed.apply();
+    }
+
+    public static String getLastActiveProfileKey(Context context) {
+        if (context == null) return "";
+        return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .getString(PREF_LAST_PROFILE_KEY, "");
+    }
+
+    public static String getLastActiveProfileName(Context context) {
+        if (context == null) return "";
+        return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .getString(PREF_LAST_PROFILE_NAME, "");
+    }
+
+    /**
+     * Records the live OEM driver profile and, if Per-Profile Themes is enabled and this profile
+     * has a saved theme different from the currently active one, switches active theme preferences
+     * and returns true so MainActivity can hot-reload immediately.
+     */
+    public static boolean applyProfileThemeIfNeeded(Context context, String profileKey, String profileName) {
+        if (context == null || !DriverProfileNormalizer.isValidProfileKey(profileKey)) {
+            return false;
+        }
+        String k = profileKey.trim().toLowerCase(Locale.US);
+        String cleanName = DriverProfileNormalizer.cleanName(profileName);
+        SharedPreferences prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE);
+
+        SharedPreferences.Editor trackEd = prefs.edit().putString(PREF_LAST_PROFILE_KEY, k);
+        if (!cleanName.isEmpty()) {
+            trackEd.putString(PREF_LAST_PROFILE_NAME, cleanName);
+        }
+        trackEd.apply();
+
+        if (!prefs.getBoolean(PREF_PER_PROFILE_THEMES, false)) {
+            return false;
+        }
+
+        String savedId = prefs.getString(PREF_PROFILE_PACK_ID_PREFIX + k, "");
+        String savedSrc = prefs.getString(PREF_PROFILE_PACK_SRC_PREFIX + k, "auto");
+        if (savedId.isEmpty()) {
+            return false;
+        }
+
+        // Verify saved internal pack still exists; fall back gracefully to bundled default if uninstalled
+        if (!BUNDLED_ID.equals(savedId) && !"usb".equals(savedSrc)) {
+            File candidate = new File(getInternalPacksRoot(context), sanitizeId(savedId));
+            if (!new File(candidate, "layout.json").isFile()) {
+                savedId = BUNDLED_ID;
+                savedSrc = "default";
+            }
+        }
+
+        String curId = prefs.getString(PREF_ACTIVE_PACK_ID, BUNDLED_ID);
+        String curSrc = prefs.getString(ThemePackLoader.PACK_PREF_SOURCE, "auto");
+        if (savedId.equals(curId) && savedSrc.equals(curSrc)) {
+            return false;
+        }
+
+        int seq = prefs.getInt(PREF_PACK_CHANGE_SEQ, 0) + 1;
+        SharedPreferences.Editor ed = prefs.edit()
+                .putString(PREF_ACTIVE_PACK_ID, savedId)
+                .putString(ThemePackLoader.PACK_PREF_SOURCE, savedSrc)
+                .remove(PREF_BG_OVERRIDE)
+                .putInt(PREF_PACK_CHANGE_SEQ, seq);
+        if (!"usb".equals(savedSrc)) {
             ed.remove(PREF_USB_PREVIEW_PATH);
         }
         ed.apply();
+        return true;
     }
 
     public static File resolveActiveInternalDir(Context context) {

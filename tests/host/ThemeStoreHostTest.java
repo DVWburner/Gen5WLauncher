@@ -1,4 +1,5 @@
 import com.gen5w.launcher.ipc.AppSearchMatcher;
+import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.ipc.NowPlayingNormalizer;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
 import com.gen5w.launcher.render.SafeThemeZipExtractor;
@@ -75,6 +76,7 @@ public final class ThemeStoreHostTest {
             testLegacyThemeBackwardsCompatibility(tmpRoot);
             testNowPlayingNormalizationAndBitmasks(tmpRoot);
             testAppSearchMatcher();
+            testDriverProfileNormalizer();
             if (runLive) {
                 testLiveStoreEndpoint(tmpRoot);
             }
@@ -696,6 +698,34 @@ public final class ThemeStoreHostTest {
                 "", "com.paytondev.precondition", ".MainActivity", "");
         check(multiExact >= AppSearchMatcher.SCORE_EXACT_ID, "Comma-separated fallback package should match with exact score");
         System.out.println("ok  AppSearchMatcher ranking (exact ID/pkg > label > compact > starts-with > contains, slots & fallbacks) verified");
+    }
+
+    private static void testDriverProfileNormalizer() {
+        DriverProfileNormalizer.ProfileInfo d1 = DriverProfileNormalizer.normalize(
+                1, Boolean.TRUE, Boolean.FALSE, Boolean.FALSE, Boolean.FALSE, "Alex", "Driver 1");
+        check(d1.isValid() && "driver1".equals(d1.key) && "1".equals(d1.id) && "Alex".equals(d1.name),
+                "Driver 1 custom name failed: " + d1.key + "/" + d1.name);
+
+        DriverProfileNormalizer.ProfileInfo d2Sentinel = DriverProfileNormalizer.normalize(
+                2, Boolean.FALSE, Boolean.TRUE, Boolean.FALSE, Boolean.FALSE, "U1N2K3N4O5W6N", "Driver 2");
+        check(d2Sentinel.isValid() && "driver2".equals(d2Sentinel.key) && "Driver 2".equals(d2Sentinel.name),
+                "HKMC sentinel fallback failed: " + d2Sentinel.name);
+
+        DriverProfileNormalizer.ProfileInfo guest = DriverProfileNormalizer.normalize(
+                0, Boolean.FALSE, Boolean.FALSE, Boolean.TRUE, Boolean.FALSE, null, "");
+        check(guest.isValid() && "guest".equals(guest.key) && "Guest".equals(guest.name),
+                "Guest fallback failed: " + guest.key + "/" + guest.name);
+
+        DriverProfileNormalizer.ProfileInfo noUser = DriverProfileNormalizer.normalize(
+                1, Boolean.TRUE, Boolean.FALSE, Boolean.FALSE, Boolean.TRUE, "Alex", "Driver 1");
+        check(!noUser.isValid(), "isNoUserState=true must not produce a valid profile key");
+
+        DriverProfileNormalizer.ProfileInfo offline = DriverProfileNormalizer.normalize(
+                null, null, null, null, null, null, null);
+        check(!offline.isValid(), "Offline/null Binder response must not produce a valid profile key");
+        check(!DriverProfileNormalizer.isValidProfileKey("--") && !DriverProfileNormalizer.isValidProfileKey("unknown"),
+                "Placeholder keys must be rejected");
+        System.out.println("ok  DriverProfileNormalizer (Driver1/2/Guest, HKMC sentinel, noUserState & null safety) verified");
     }
 
     private static void check(boolean cond, String msg) {
