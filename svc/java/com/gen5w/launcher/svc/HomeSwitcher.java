@@ -7,6 +7,7 @@ import android.net.LocalSocket;
 import android.os.SystemClock;
 import android.util.Base64;
 
+import com.gen5w.launcher.ipc.HybridEconomy;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
 import com.gen5w.launcher.ipc.VehicleQueryClient;
 
@@ -1219,7 +1220,9 @@ public final class HomeSwitcher {
                             if (!fastFresh.isEmpty()) {
                                 directFastValues.putAll(fastFresh);
                             }
-                            if (extFresh != null && !extFresh.isEmpty()) {
+                            if (extFresh != null) {
+                                // A different theme can request only a subset of the previous sample.
+                                HybridEconomy.clear(directExtValues);
                                 directExtValues.putAll(extFresh);
                             }
                             publishMergedVehicleLocked();

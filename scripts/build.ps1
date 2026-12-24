@@ -432,6 +432,7 @@ $HostTestDir = Join-Path $BuildDir "host-test-classes"
 New-Item -ItemType Directory -Force -Path $HostTestDir | Out-Null
 $HostTestSrcs = @(
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\TemperatureNormalizer.java"),
+    (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\HybridEconomy.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\NowPlayingNormalizer.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\AppSearchMatcher.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\DriverProfileNormalizer.java"),
@@ -448,6 +449,8 @@ Invoke-Checked $Javac (@(
 ) + $HostTestSrcs) "Compile host Store & ZIP security tests"
 
 Invoke-Checked $Java @("-cp", $HostTestDir, "ThemeStoreHostTest") "Run host Store & ZIP security tests"
+
+Invoke-Checked $Java @("-cp", $HostTestDir, "com.gen5w.launcher.ipc.HybridEconomyTest") "Run hybrid fuel economy tests"
 
 Write-Host "`nBUILD SUCCEEDED" -ForegroundColor Green
 Write-Host "  NEMESIS Package ZIP : $NemesisPkgZip"

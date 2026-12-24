@@ -53,6 +53,10 @@ Two separate ZIP packages are provided on each release:
 
 ---
 
+### Optional hybrid fuel economy
+
+On compatible Gen5W hybrids, bind a text widget with `"title": "{value}"` and set `telemetryKey` to `hev.average` for average fuel economy or `hev.secondary` for the current drive average. Use `hev.secondary_label` for the caption “Drive Avg”. Values include the native MPG suffix. Leave the widget unit empty. Unsupported units, missing readings and stale samples display `--`. Themes without these keys make no additional fuel economy queries.
+
 ## Safe First-Time Car Checklist
 
 1. **Create an emergency recovery USB stick first:** Place an empty file named `REVERT_LAUNCHER.txt` in the root of a spare FAT32/exFAT USB stick and keep it handy.

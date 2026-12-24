@@ -6,6 +6,7 @@ import android.os.Parcel;
 import android.os.RemoteException;
 
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
+import com.gen5w.launcher.ipc.HybridEconomy;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
 
 import java.io.File;
@@ -312,6 +313,8 @@ final class DirectCarServiceBridge {
         out.put("conditioning.state", conditioningState);
     }
 
+    private HybridEconomy economy;
+
     void pollExtended(Map<String, String> out) {
         pollExtended(out, Collections.<String>emptySet());
     }
@@ -395,6 +398,11 @@ final class DirectCarServiceBridge {
         }
         if (clusterPackTempMinC >= -40 && clusterPackTempMinC <= 60) {
             out.put("hv.battery_temp_min", String.valueOf(clusterPackTempMinC));
+        }
+
+        if (HybridEconomy.requested(demandKeys)) {
+            if (economy == null) economy = HybridEconomy.discover(getInterfaceLoader(false));
+            economy.sample(demandKeys, this::getHevStatusRaw, out, nowMs);
         }
 
         // Live Tire Pressure (PSI from CAN-FD 0x03A1 + status flags from HSCAN)
