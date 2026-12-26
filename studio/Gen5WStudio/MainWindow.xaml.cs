@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private LayoutNodeModel? selectedNode;
     private bool hasActiveTheme = false;
     private readonly string? recentStoragePath;
+    private readonly bool allowFirstRunDialogs;
     private bool suppressEvents = false;
     private bool suppressThemeSelect = false;
 
@@ -56,19 +57,24 @@ public partial class MainWindow : Window
     private static readonly System.Windows.Media.Brush ExplicitValueBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(241, 245, 249));
     private static readonly System.Windows.Media.Brush AutoValueBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
 
-    public MainWindow() : this(new PackWorkspaceService(), null)
+    public MainWindow() : this(new PackWorkspaceService(), null, enableFirstRunDialogs: true)
     {
     }
 
-    internal MainWindow(PackWorkspaceService workspaceService, string? recentFilePath = null)
+    internal MainWindow(PackWorkspaceService workspaceService, string? recentFilePath = null, bool enableFirstRunDialogs = false)
     {
         workspace = workspaceService;
         recentStoragePath = recentFilePath;
+        allowFirstRunDialogs = enableFirstRunDialogs;
         InitializeComponent();
         InitDropdowns();
         StudioCanvas.NodeSelected += OnCanvasNodeSelected;
         StudioCanvas.PackMutated += OnCanvasPackMutated;
         PreviewKeyDown += OnMainWindowPreviewKeyDown;
+        if (allowFirstRunDialogs && !IsSelfTestProcess())
+        {
+            ContentRendered += (_, _) => MaybeShowWhatsNewOnFirstRun();
+        }
         Closing += (_, _) =>
         {
             if (HasActiveTheme)
@@ -98,12 +104,48 @@ public partial class MainWindow : Window
     {
         TelemetryKeyCombo.ItemsSource = PresetCatalog.TelemetrySensors;
         PresetCombo.ItemsSource = PresetCatalog.ActionPresets;
+        VisibilityPresetCombo.ItemsSource = PresetCatalog.VisibilityPresets;
         IdleEffectCombo.ItemsSource = PresetCatalog.IdleEffects;
         BgModeCombo.ItemsSource = PresetCatalog.BackgroundTypes;
         PackCategoryCombo.ItemsSource = PresetCatalog.ThemeCategories;
         RefreshIconsDropdown();
         RefreshFontsDropdown();
         InitColorPickers();
+    }
+
+    private static bool IsSelfTestProcess()
+    {
+        try
+        {
+            return Environment.GetCommandLineArgs().Any(a => string.Equals(a, "--self-test", StringComparison.OrdinalIgnoreCase));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void MaybeShowWhatsNewOnFirstRun()
+    {
+        if (!allowFirstRunDialogs || IsSelfTestProcess()) return;
+        if (!WhatsNewTracker.ShouldShowForVersion(PresetCatalog.StudioVersion)) return;
+        WhatsNewTracker.MarkSeen(PresetCatalog.StudioVersion);
+        try
+        {
+            var dlg = new WhatsNewDialog { Owner = this };
+            dlg.ShowDialog();
+        }
+        catch
+        {
+            // Ignore modal error on non-interactive startup
+        }
+    }
+
+    private void OnOpenWhatsNewClick(object sender, RoutedEventArgs e)
+    {
+        WhatsNewTracker.MarkSeen(PresetCatalog.StudioVersion);
+        var dlg = new WhatsNewDialog { Owner = this };
+        dlg.ShowDialog();
     }
 
     private void InitColorPickers()
@@ -788,6 +830,7 @@ public partial class MainWindow : Window
                 WidgetFieldsGroup.Visibility = Visibility.Collapsed;
                 PanelFieldsGroup.Visibility = Visibility.Collapsed;
                 ActionFieldsGroup.Visibility = Visibility.Collapsed;
+                VisibilityFieldsGroup.Visibility = Visibility.Collapsed;
                 PagerIndicatorFieldsGroup.Visibility = Visibility.Visible;
                 DisableIndBarBtn.Visibility = Visibility.Visible;
                 DisableIndBarBtn.Content = "Disable Built-in Page Bar";
@@ -815,6 +858,7 @@ public partial class MainWindow : Window
                 WidgetFieldsGroup.Visibility = Visibility.Collapsed;
                 PanelFieldsGroup.Visibility = Visibility.Visible;
                 PageTitleBox.Text = node.PageTitle ?? "";
+                SwipeEnabledCheck.IsChecked = node.SwipeEnabled != false;
                 PaddingBox.Text = FormatInsets(node.PaddingPx ?? node.Style?.PaddingPx);
                 ColsBox.Text = (node.Columns ?? 3).ToString();
                 RowsBox.Text = (node.Rows ?? 2).ToString();
@@ -905,6 +949,15 @@ public partial class MainWindow : Window
                 }
             }
 
+            VisibilityFieldsGroup.Visibility = isRoot ? Visibility.Collapsed : Visibility.Visible;
+            if (!isRoot)
+            {
+                VisibleWhenBox.Text = node.VisibleWhen ?? "";
+                SelectComboByTag(HideModeCombo, string.Equals(node.HideMode, "collapse", StringComparison.OrdinalIgnoreCase) ? "collapse" : "hidden");
+                SelectMatchingVisibilityPreset(node.VisibleWhen);
+                UpdateVisibilityRuleStatusText(node);
+            }
+
             PopulateGeometryInspector(node, forceRefreshFocusedFields);
 
             string tokenAccent = !string.IsNullOrWhiteSpace(currentPack.Tokens?.AccentColor)
@@ -978,6 +1031,7 @@ public partial class MainWindow : Window
 
             SetGridColumnVisible(PageTitleCol, PageTitleCell, inPager, 1.0);
             SetGridColumnVisible(PaddingCol, PaddingCell, true, 1.0);
+            SwipeEnabledCheck.Visibility = inPager ? Visibility.Visible : Visibility.Collapsed;
 
             PanelGridMetricsRow.Visibility = hasMetrics ? Visibility.Visible : Visibility.Collapsed;
             SetGridColumnVisible(ColsCol, ColsCell, hasMetrics, 1.0);
@@ -1190,6 +1244,17 @@ public partial class MainWindow : Window
             selectedNode.Layout = nextLayout;
             if (PageTitleCell.Visibility == Visibility.Visible)
                 selectedNode.PageTitle = NullIfEmpty(PageTitleBox.Text);
+            if (SwipeEnabledCheck.Visibility == Visibility.Visible)
+            {
+                bool prevSwipe = selectedNode.SwipeEnabled != false;
+                bool nextSwipe = SwipeEnabledCheck.IsChecked != false;
+                selectedNode.SwipeEnabled = nextSwipe ? null : false;
+                if (prevSwipe != nextSwipe)
+                {
+                    var parentPager = FindParent(currentPack.Root, selectedNode);
+                    parentPager?.NotifyChanged(nameof(LayoutNodeModel.TreeChildren));
+                }
+            }
             selectedNode.PaddingPx = ParseInsets(PaddingBox.Text);
             if (ColsCell.Visibility == Visibility.Visible)
                 selectedNode.Columns = ParseOptInt(ColsBox.Text) ?? 3;
@@ -1316,6 +1381,25 @@ public partial class MainWindow : Window
             }
         }
 
+        if (VisibilityFieldsGroup.Visibility == Visibility.Visible)
+        {
+            selectedNode.VisibleWhen = NullIfEmpty(VisibleWhenBox.Text);
+            string hideModeTag = (HideModeCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "hidden";
+            selectedNode.HideMode = (!string.IsNullOrWhiteSpace(selectedNode.VisibleWhen)
+                                     && string.Equals(hideModeTag, "collapse", StringComparison.OrdinalIgnoreCase))
+                ? "collapse"
+                : null;
+            suppressEvents = true;
+            try
+            {
+                SelectMatchingVisibilityPreset(selectedNode.VisibleWhen);
+            }
+            finally
+            {
+                suppressEvents = false;
+            }
+        }
+
         if (GeometrySectionGroup.Visibility == Visibility.Visible)
             CommitGeometryInspector(selectedNode);
 
@@ -1393,7 +1477,11 @@ public partial class MainWindow : Window
 
         StudioCanvas.RebuildScene();
         suppressEvents = true;
-        try { PopulateGeometryInspector(selectedNode); }
+        try
+        {
+            PopulateGeometryInspector(selectedNode);
+            UpdateVisibilityRuleStatusText(selectedNode);
+        }
         finally { suppressEvents = false; }
         SaveAndRecordHistory();
         selectedNode.NotifyLabelChanged();
@@ -1767,6 +1855,150 @@ public partial class MainWindow : Window
         CommitInspectorToSelectedNode();
     }
 
+    private void SelectMatchingVisibilityPreset(string? expr)
+    {
+        string norm = (expr ?? "").Trim();
+        foreach (var opt in PresetCatalog.VisibilityPresets)
+        {
+            if (string.Equals(opt.Expression, norm, StringComparison.OrdinalIgnoreCase))
+            {
+                VisibilityPresetCombo.SelectedItem = opt;
+                return;
+            }
+        }
+        VisibilityPresetCombo.SelectedIndex = -1;
+    }
+
+    private void UpdateVisibilityRuleStatusText(LayoutNodeModel? node)
+    {
+        if (VisibilityRuleStatusText == null) return;
+        if (node == null || string.IsNullOrWhiteSpace(node.VisibleWhen))
+        {
+            VisibilityRuleStatusText.Text = "Always visible (no condition set)";
+            VisibilityRuleStatusText.Foreground = AutoValueBrush;
+            return;
+        }
+
+        if (!VisibilityRuleEvaluator.TryValidate(node.VisibleWhen, out string? syntaxErr))
+        {
+            VisibilityRuleStatusText.Text = $"Syntax note: {syntaxErr} (defaults to VISIBLE on car)";
+            VisibilityRuleStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36));
+            return;
+        }
+
+        bool currentlyVisible = StudioCanvas.EvaluateNodeVisibility(node);
+        bool isCollapse = string.Equals(node.HideMode, "collapse", StringComparison.OrdinalIgnoreCase);
+        if (currentlyVisible)
+        {
+            VisibilityRuleStatusText.Text = "Simulator preview: CURRENTLY VISIBLE";
+            VisibilityRuleStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(52, 211, 153));
+        }
+        else
+        {
+            VisibilityRuleStatusText.Text = isCollapse
+                ? "Simulator preview: CURRENTLY COLLAPSED (ghost shown while selected)"
+                : "Simulator preview: CURRENTLY HIDDEN (ghost shown while selected)";
+            VisibilityRuleStatusText.Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36));
+        }
+    }
+
+    private void OnVisibilityPresetSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (suppressEvents || selectedNode == null || VisibilityPresetCombo.SelectedItem is not PresetCatalog.VisibilityPresetOption opt) return;
+        suppressEvents = true;
+        try
+        {
+            VisibleWhenBox.Text = opt.Expression;
+        }
+        finally
+        {
+            suppressEvents = false;
+        }
+        CommitInspectorToSelectedNode();
+    }
+
+    private void OnClearVisibilityRuleClick(object sender, RoutedEventArgs e)
+    {
+        if (selectedNode == null) return;
+        suppressEvents = true;
+        try
+        {
+            VisibleWhenBox.Text = "";
+            SelectComboByTag(HideModeCombo, "hidden");
+            VisibilityPresetCombo.SelectedIndex = 0;
+        }
+        finally
+        {
+            suppressEvents = false;
+        }
+        CommitInspectorToSelectedNode();
+    }
+
+    private void OnVisibilityHelpClick(object sender, RoutedEventArgs e)
+    {
+        var win = new Window
+        {
+            Title = PresetCatalog.VisibilityHelpTitle,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Width = 650,
+            Height = 540,
+            MinWidth = 480,
+            MinHeight = 360,
+            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(11, 18, 32)),
+            Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240)),
+            ResizeMode = ResizeMode.CanResize
+        };
+
+        var root = new DockPanel { Margin = new Thickness(18) };
+
+        var header = new TextBlock
+        {
+            Text = PresetCatalog.VisibilityHelpTitle,
+            FontSize = 16,
+            FontWeight = FontWeights.Bold,
+            Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252)),
+            Margin = new Thickness(0, 0, 0, 10),
+            TextWrapping = TextWrapping.Wrap
+        };
+        DockPanel.SetDock(header, Dock.Top);
+        root.Children.Add(header);
+
+        var closeBtn = new Button
+        {
+            Content = "Got It",
+            Width = 100,
+            Height = 32,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 12, 0, 0),
+            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(14, 74, 111)),
+            BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(56, 189, 248)),
+            Foreground = System.Windows.Media.Brushes.White,
+            FontWeight = FontWeights.SemiBold
+        };
+        closeBtn.Click += (_, _) => win.Close();
+        DockPanel.SetDock(closeBtn, Dock.Bottom);
+        root.Children.Add(closeBtn);
+
+        var bodyBox = new TextBox
+        {
+            Text = PresetCatalog.VisibilityHelpText,
+            IsReadOnly = true,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(15, 23, 42)),
+            Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240)),
+            BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(51, 65, 85)),
+            Padding = new Thickness(12),
+            FontFamily = new System.Windows.Media.FontFamily("Consolas, Segoe UI"),
+            FontSize = 12.5
+        };
+        root.Children.Add(bodyBox);
+
+        win.Content = root;
+        win.ShowDialog();
+    }
+
     private void FlushInspectorFocusBeforeSelectionChange(LayoutNodeModel? nextNode)
     {
         if (suppressEvents || selectedNode == null || ReferenceEquals(selectedNode, nextNode)) return;
@@ -1889,6 +2121,7 @@ public partial class MainWindow : Window
         currentPack.Tokens.ShowSystemBar = TopBarCheck.IsChecked == true;
         UpdatePackHeaderLabel();
         StudioCanvas.RebuildScene();
+        UpdateVisibilityRuleStatusText(selectedNode);
         workspace.SaveCurrentTheme(currentPack);
         RefreshThemeSelectorCombo(workspace.WorkspaceDir);
     }
@@ -4716,6 +4949,176 @@ public partial class MainWindow : Window
             if (sysGridToFf.Children![0].Bounds is not { Length: >= 4 } bA || sysGridToFf.Children[1].Bounds is not { Length: >= 4 } bB
                 || bA[0] > 5 || bB[0] < 280 || bB[0] > 320)
                 throw new InvalidOperationException($"Converting nested grid->freeform materialized wrong child X bounds: A={sysGridToFf.Children[0].Bounds?[0]}, B={sysGridToFf.Children[1].Bounds?[0]}");
+
+            // 6) Issue #9: swipeEnabled (button-only pages) schema, inspector checkbox, [Button-Only] badge, and indicator filtering
+            var swipePager = new LayoutNodeModel
+            {
+                Id = "swipe_test_pager",
+                Type = "panel",
+                Layout = "pager",
+                FlexWeight = 1,
+                ShowDots = true,
+                Children = new List<LayoutNodeModel>
+                {
+                    new() { Id = "sw_p1", PageTitle = "Main", Type = "panel", Layout = "grid", Columns = 2, Rows = 1, Children = new List<LayoutNodeModel>() },
+                    new() { Id = "sw_p2", PageTitle = "Drive", Type = "panel", Layout = "grid", Columns = 2, Rows = 1, Children = new List<LayoutNodeModel>() },
+                    new() { Id = "sw_p3_btn", PageTitle = "Secret Menu", Type = "panel", Layout = "grid", Columns = 2, Rows = 1, SwipeEnabled = false, Children = new List<LayoutNodeModel>() }
+                }
+            };
+            currentPack.Root.Children.Add(swipePager);
+            if (!swipePager.HasVisibleBuiltinIndicator)
+                throw new InvalidOperationException("Pager with 2 swipeable + 1 button-only page should show built-in indicator.");
+            if (!swipePager.Children[2].DisplayLabel.Contains("[Button-Only]", StringComparison.Ordinal)
+                || swipePager.Children[0].DisplayLabel.Contains("[Button-Only]", StringComparison.Ordinal))
+                throw new InvalidOperationException("Button-only page DisplayLabel badge mismatch.");
+            BindWholePack(swipePager.Children[2]);
+            if (SwipeEnabledCheck.Visibility != Visibility.Visible || SwipeEnabledCheck.IsChecked != false)
+                throw new InvalidOperationException("SwipeEnabledCheck should be visible and unchecked for button-only pager child.");
+            string swipeJson = currentPack.ToJsonString();
+            if (!swipeJson.Contains("\"swipeEnabled\": false", StringComparison.Ordinal))
+                throw new InvalidOperationException("Serialized JSON missing \"swipeEnabled\": false.");
+            var swipeRt = ThemePackModel.FromJson(swipeJson);
+            var rtSwipePager = FindNodeById(swipeRt.Root, "swipe_test_pager")!;
+            if (rtSwipePager.Children![0].SwipeEnabled != null || rtSwipePager.Children[2].SwipeEnabled != false)
+                throw new InvalidOperationException("SwipeEnabled round-trip mismatch.");
+            // Unchecking second page leaves only 1 swipeable page -> built-in indicator hides
+            swipePager.Children[1].SwipeEnabled = false;
+            if (swipePager.HasVisibleBuiltinIndicator)
+                throw new InvalidOperationException("Pager with only 1 swipeable page should hide built-in indicator.");
+            // Non-pager panel must hide SwipeEnabledCheck
+            BindWholePack(nestedFreeformHost);
+            if (SwipeEnabledCheck.Visibility == Visibility.Visible)
+                throw new InvalidOperationException("SwipeEnabledCheck should be hidden for non-pager child panels.");
+
+            // 7) Issue #10: VisibilityRuleEvaluator grammar, fail-open safety, hideMode serialization, and live canvas evaluation
+            static TelemetryEvalValue MockEval(string k) => k switch
+            {
+                "gear.park" => new TelemetryEvalValue("1", "PARK", 1),
+                "speed_mph" => new TelemetryEvalValue("42", "42 mph", 42),
+                "hv.soc" => new TelemetryEvalValue("15", "15%", 15),
+                "charging" => new TelemetryEvalValue("0", "IDLE", 0),
+                "door.any_open" => new TelemetryEvalValue("1", "DOOR OPEN", 1),
+                "trunk.open" => new TelemetryEvalValue("0", "CLOSED", 0),
+                "media.source" => new TelemetryEvalValue("CarPlay", "CarPlay", null),
+                "climate.raw_off" => new TelemetryEvalValue("OFF", "CLIMATE OFF", null),
+                _ => TelemetryEvalValue.Missing
+            };
+            static TelemetryEvalValue MissingEval(string _) => TelemetryEvalValue.Missing;
+            if (!VisibilityRuleEvaluator.Evaluate("", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("   ", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("((broken ===", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("gear.park", MockEval)
+                || VisibilityRuleEvaluator.Evaluate("!gear.park", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("gear.park == 1", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("gear.park == 'PARK'", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("gear.park == PARK", MockEval)
+                || VisibilityRuleEvaluator.Evaluate("gear.park == DRIVE", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("speed_mph >= 30", MockEval)
+                || VisibilityRuleEvaluator.Evaluate("speed_mph < 30", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("hv.soc < 20 && !charging", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("door.any_open || trunk.open", MockEval)
+                || VisibilityRuleEvaluator.Evaluate("charging == CHARGING", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("charging == IDLE", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("media.source == 'CarPlay'", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("media.source == CarPlay", MockEval)
+                || VisibilityRuleEvaluator.Evaluate("media.source == Bluetooth", MockEval)
+                || VisibilityRuleEvaluator.Evaluate("climate.raw_off", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("!climate.raw_off", MockEval)
+                || VisibilityRuleEvaluator.Evaluate("charging", MissingEval)
+                || VisibilityRuleEvaluator.Evaluate("moving", MissingEval)
+                || VisibilityRuleEvaluator.Evaluate("charging == CHARGING", MissingEval)
+                || VisibilityRuleEvaluator.Evaluate("moving == MOVING", MissingEval)
+                || !VisibilityRuleEvaluator.Evaluate("NOT (charging OR trunk.open)", MockEval)
+                || VisibilityRuleEvaluator.Evaluate("unknown.sensor", MockEval)
+                || VisibilityRuleEvaluator.Evaluate("unknown.sensor > 0", MockEval))
+            {
+                throw new InvalidOperationException("VisibilityRuleEvaluator assertion failed.");
+            }
+            if (VisibilityRuleEvaluator.TryValidate("((broken ===", out _))
+                throw new InvalidOperationException("TryValidate should report error on malformed expression.");
+
+            var visRulePanel = new LayoutNodeModel
+            {
+                Id = "vis_rule_host",
+                Type = "panel",
+                Layout = "flex_row",
+                Height = 90,
+                Children = new List<LayoutNodeModel>
+                {
+                    new() { Id = "vis_park_only", Kind = "tile", Title = "Parked Only", VisibleWhen = "gear.park" },
+                    new() { Id = "vis_drive_collapse", Kind = "tile", Title = "Driving Banner", VisibleWhen = "!gear.park", HideMode = "collapse" }
+                }
+            };
+            currentPack.Root.Children.Add(visRulePanel);
+            sim.InPark = true;
+            BindWholePack(visRulePanel.Children[0]);
+            if (!StudioCanvas.EvaluateNodeVisibility(visRulePanel.Children[0]) || StudioCanvas.EvaluateNodeVisibility(visRulePanel.Children[1]))
+                throw new InvalidOperationException("Live StudioCanvas visibility evaluation mismatch when parked.");
+            if (!StudioCanvas.IsNodeHiddenByRule(visRulePanel.Children[1]))
+                throw new InvalidOperationException("Expected driving-only banner to be marked hidden by rule when parked.");
+            // Selecting the hidden node still exposes its ghost rect on canvas
+            BindWholePack(visRulePanel.Children[1]);
+            if (!StudioCanvas.TryGetNodeRefRect(visRulePanel.Children[1], out _))
+                throw new InvalidOperationException("Selected hidden-by-rule node should still render ghost rect on canvas.");
+            if (VisibleWhenBox.Text != "!gear.park" || (HideModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString() != "collapse")
+                throw new InvalidOperationException("Inspector failed to populate VisibleWhen / HideMode.");
+            string visJson = currentPack.ToJsonString();
+            if (!visJson.Contains("\"visibleWhen\": \"!gear.park\"", StringComparison.Ordinal)
+                || !visJson.Contains("\"hideMode\": \"collapse\"", StringComparison.Ordinal))
+                throw new InvalidOperationException("Serialized JSON missing visibleWhen or hideMode.");
+            var visRt = ThemePackModel.FromJson(visJson);
+            var rtPark = FindNodeById(visRt.Root, "vis_park_only")!;
+            var rtDrive = FindNodeById(visRt.Root, "vis_drive_collapse")!;
+            if (rtPark.VisibleWhen != "gear.park" || rtPark.HideMode != null || rtDrive.HideMode != "collapse")
+                throw new InvalidOperationException("VisibleWhen/HideMode round-trip mismatch.");
+
+            // 8) PR #11 + #14: hev.* telemetry sensors, live simulation, and AI Context docs
+            var hevKeys = new[] { "hev.average", "hev.secondary", "hev.secondary_label" };
+            foreach (string hk in hevKeys)
+            {
+                var opt = PresetCatalog.TelemetrySensors.FirstOrDefault(s => !s.IsHeader && s.Key == hk)
+                    ?? throw new InvalidOperationException($"PresetCatalog.TelemetrySensors missing '{hk}'.");
+                if (!string.IsNullOrEmpty(opt.DefaultUnit))
+                    throw new InvalidOperationException($"HEV sensor '{hk}' should have empty DefaultUnit so native car unit shows automatically.");
+            }
+            if (!aiPrompt.Contains("swipeEnabled", StringComparison.Ordinal)
+                || !aiPrompt.Contains("visibleWhen", StringComparison.Ordinal)
+                || !aiPrompt.Contains("hideMode", StringComparison.Ordinal)
+                || !aiPrompt.Contains("hev.average", StringComparison.Ordinal)
+                || !aiPrompt.Contains("hev.secondary", StringComparison.Ordinal)
+                || !aiPrompt.Contains("hev.secondary_label", StringComparison.Ordinal))
+                throw new InvalidOperationException("AiThemeContextBuilder missing swipeEnabled/visibleWhen/hideMode/hev.* docs.");
+            var hevPanel = new LayoutNodeModel
+            {
+                Id = "hev_sim_panel",
+                Type = "panel",
+                Layout = "flex_row",
+                Height = 80,
+                Children = new List<LayoutNodeModel>
+                {
+                    new() { Id = "hev_w_avg", Kind = "text", TelemetryKey = "hev.average" },
+                    new() { Id = "hev_w_kml", Kind = "text", TelemetryKey = "hev.average", Unit = "km/L" },
+                    new() { Id = "hev_w_l100", Kind = "text", TelemetryKey = "hev.secondary", Unit = "L/100km" },
+                    new() { Id = "hev_w_lbl", Kind = "text", TelemetryKey = "hev.secondary_label" }
+                }
+            };
+            currentPack.Root.Children.Add(hevPanel);
+            BindWholePack(hevPanel);
+
+            // 9) First-run What's New tracker persistence (first run = true, second same version = false, new version = true)
+            string settingsTestFile = Path.Combine(storeTestRoot, "settings.json");
+            if (!WhatsNewTracker.ShouldShowForVersion("0.6.4", settingsTestFile))
+                throw new InvalidOperationException("WhatsNewTracker must return true on first run.");
+            WhatsNewTracker.MarkSeen("0.6.4", settingsTestFile);
+            if (WhatsNewTracker.ShouldShowForVersion("0.6.4", settingsTestFile))
+                throw new InvalidOperationException("WhatsNewTracker must return false on second run for same version.");
+            if (!WhatsNewTracker.ShouldShowForVersion("0.6.5", settingsTestFile))
+                throw new InvalidOperationException("WhatsNewTracker must return true when Studio version advances.");
+            File.WriteAllText(settingsTestFile, "{ corrupt json");
+            if (!WhatsNewTracker.ShouldShowForVersion("0.6.4", settingsTestFile))
+                throw new InvalidOperationException("WhatsNewTracker should fail safely to true on corrupt settings.json.");
+            var testWhatsNewDlg = new WhatsNewDialog();
+            testWhatsNewDlg.Close();
         }
         finally
         {

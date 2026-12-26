@@ -78,6 +78,9 @@ public sealed class TelemetrySimState
     public double MediaProgress { get; set; } = 62;
     public string MediaElapsed { get; set; } = "2:31";
     public string MediaDuration { get; set; } = "4:03";
+    public double HevAverageMpg { get; set; } = 42.6;
+    public double HevSecondaryMpg { get; set; } = 48.2;
+    public string HevSecondaryLabel { get; set; } = "Drive Avg";
 }
 
 /// <summary>
@@ -102,6 +105,7 @@ public sealed class StudioCanvasControl : Border
     private readonly Dictionary<LayoutNodeModel, Rect> nodeRects = new();
     private readonly Dictionary<LayoutNodeModel, Rect> panelInnerRects = new();
     private readonly Dictionary<LayoutNodeModel, LayoutNodeModel?> parentMap = new();
+    private readonly HashSet<LayoutNodeModel> hiddenByRuleNodes = new();
 
     private double scaleX = 1.0;
     private double scaleY = 1.0;
@@ -218,9 +222,71 @@ public sealed class StudioCanvasControl : Border
 
     public void SetSelected(LayoutNodeModel? node)
     {
+        bool hadHidden = hiddenByRuleNodes.Count > 0 || !string.IsNullOrWhiteSpace(selectedNode?.VisibleWhen) || !string.IsNullOrWhiteSpace(node?.VisibleWhen);
         selectedNode = node;
-        if (UpdateActivePagerIndicesForNode(node)) RebuildScene();
+        if (UpdateActivePagerIndicesForNode(node) || hadHidden) RebuildScene();
         else DrawSelectionAdorner();
+    }
+
+    public bool EvaluateNodeVisibility(LayoutNodeModel? node)
+    {
+        if (node == null || string.IsNullOrWhiteSpace(node.VisibleWhen)) return true;
+        return VisibilityRuleEvaluator.Evaluate(node.VisibleWhen, ResolveEvalTelemetry);
+    }
+
+    public bool IsNodeHiddenByRule(LayoutNodeModel? node)
+        => node != null && hiddenByRuleNodes.Contains(node);
+
+    private static bool IsCollapseHideMode(LayoutNodeModel node)
+        => string.Equals(node.HideMode?.Trim(), "collapse", StringComparison.OrdinalIgnoreCase);
+
+    private bool IsSelectedOrContainsSelected(LayoutNodeModel node)
+    {
+        if (selectedNode == null) return false;
+        if (ReferenceEquals(node, selectedNode)) return true;
+        return IsDescendantNode(node, selectedNode);
+    }
+
+    private static bool IsDescendantNode(LayoutNodeModel root, LayoutNodeModel target)
+    {
+        if (root.Children == null) return false;
+        for (int i = 0; i < root.Children.Count; i++)
+        {
+            var ch = root.Children[i];
+            if (ReferenceEquals(ch, target) || IsDescendantNode(ch, target)) return true;
+        }
+        return false;
+    }
+
+    private TelemetryEvalValue ResolveEvalTelemetry(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return TelemetryEvalValue.Missing;
+        string raw = key.Trim();
+        double num = ParseSimNumeric(raw, null, out bool validNum);
+        if (validNum)
+        {
+            string disp = ResolveSimValue(raw, null);
+            return new TelemetryEvalValue(num.ToString(CultureInfo.InvariantCulture), disp, num, true);
+        }
+
+        string canon = CanonicalSensorKey(raw);
+        switch (canon)
+        {
+            case "media.title":
+            case "media.artist":
+            case "media.album":
+            case "media.source":
+            case "media.state":
+            case "media.elapsed":
+            case "media.duration":
+            case "conditioning.state":
+            case "profile.name":
+            case "hev.secondary_label":
+                string s = ResolveSimValue(raw, null);
+                return new TelemetryEvalValue(s, s, null, true);
+            default:
+                return TelemetryEvalValue.Missing;
+        }
     }
 
     private bool UpdateActivePagerIndicesForNode(LayoutNodeModel? target)
@@ -355,6 +421,7 @@ public sealed class StudioCanvasControl : Border
         nodeRects.Clear();
         panelInnerRects.Clear();
         parentMap.Clear();
+        hiddenByRuleNodes.Clear();
         selectionOverlay.Children.Clear();
         if (pack == null) return;
 
@@ -507,21 +574,30 @@ public sealed class StudioCanvasControl : Border
         proceduralCanvas.Children.Add(ell);
     }
 
-    private void RenderNode(LayoutNodeModel node, LayoutNodeModel? parent, Rect rect)
+    private void RenderNode(LayoutNodeModel node, LayoutNodeModel? parent, Rect rect, bool ancestorHidden = false)
     {
         nodeRects[node] = rect;
         parentMap[node] = parent;
-        if (node.IsPanel) RenderPanel(node, rect);
-        else RenderWidget(node, rect);
+
+        bool selfVisible = ReferenceEquals(node, pack?.Root) || EvaluateNodeVisibility(node);
+        if (!selfVisible) hiddenByRuleNodes.Add(node);
+        bool effectiveHidden = ancestorHidden || !selfVisible;
+
+        if (effectiveHidden && !IsSelectedOrContainsSelected(node))
+            return;
+
+        double ghostScale = effectiveHidden ? 0.32 : 1.0;
+        if (node.IsPanel) RenderPanel(node, rect, effectiveHidden, ghostScale);
+        else RenderWidget(node, rect, ghostScale);
     }
 
-    private void RenderPanel(LayoutNodeModel panel, Rect rect)
+    private void RenderPanel(LayoutNodeModel panel, Rect rect, bool effectiveHidden = false, double ghostScale = 1.0)
     {
         if (panel.Style?.Transparent != true)
         {
             var card = BuildStyledBorder(panel, rect);
             card.Cursor = new Cursor(StandardCursorType.Hand);
-            ApplyOpacity(card, panel.Style);
+            ApplyOpacity(card, panel.Style, ghostScale);
             Canvas.SetLeft(card, rect.X);
             Canvas.SetTop(card, rect.Y);
             layoutLayer.Children.Add(card);
@@ -559,11 +635,16 @@ public sealed class StudioCanvasControl : Border
         if (layout == "pager")
         {
             var ind = ResolveEffectiveIndicator(panel);
-            bool showBar = (panel.ShowDots ?? true) && !IsIndicatorDisabled(ind.Mode) && children.Count > 1;
+            int swipeableCount = 0;
+            for (int i = 0; i < children.Count; i++)
+            {
+                if (children[i].SwipeEnabled != false) swipeableCount++;
+            }
+            bool showBar = (panel.ShowDots ?? true) && !IsIndicatorDisabled(ind.Mode) && swipeableCount > 1;
             double dotsH = showBar ? EstimateIndicatorStripHeight(ind) : 0;
             var pageArea = new Rect(inner.X, inner.Y, inner.Width, Math.Max(1, inner.Height - dotsH));
             int activeIdx = Math.Clamp(GetPagerPageIndex(panel.Id), 0, children.Count - 1);
-            RenderNode(children[activeIdx], panel, pageArea);
+            RenderNode(children[activeIdx], panel, pageArea, effectiveHidden);
 
             if (showBar)
             {
@@ -608,10 +689,23 @@ public sealed class StudioCanvasControl : Border
                     ch = child.Height is > 0 ? Sy(child.Height.Value) : 140;
                     curY += 160;
                 }
-                RenderNode(child, panel, new Rect(cx, cy, cw, ch));
+                RenderNode(child, panel, new Rect(cx, cy, cw, ch), effectiveHidden);
             }
             return;
         }
+
+        var layoutChildren = new List<LayoutNodeModel>(children.Count);
+        foreach (var child in children)
+        {
+            if (!EvaluateNodeVisibility(child) && IsCollapseHideMode(child) && !IsSelectedOrContainsSelected(child))
+            {
+                hiddenByRuleNodes.Add(child);
+                parentMap[child] = panel;
+                continue;
+            }
+            layoutChildren.Add(child);
+        }
+        if (layoutChildren.Count == 0) return;
 
         if (layout == "grid")
         {
@@ -622,7 +716,7 @@ public sealed class StudioCanvasControl : Border
             bool[,] occ = new bool[rows, cols];
             int cursor = 0;
 
-            foreach (var child in children)
+            foreach (var child in layoutChildren)
             {
                 int cs = Math.Clamp(child.ColSpan ?? 1, 1, cols);
                 int rs = Math.Clamp(child.RowSpan ?? 1, 1, rows);
@@ -643,15 +737,15 @@ public sealed class StudioCanvasControl : Border
                 double h = Math.Max(8, cellH * rs + gap * (rs - 1) - mT - mB);
                 if (child.Width is > 0) w = Math.Min(w, Sx(child.Width.Value));
                 if (child.Height is > 0) h = Math.Min(h, Sy(child.Height.Value));
-                RenderNode(child, panel, new Rect(x, y, w, h));
+                RenderNode(child, panel, new Rect(x, y, w, h), effectiveHidden);
             }
             return;
         }
 
         bool isRow = layout == "flex_row";
-        double mainAvail = (isRow ? inner.Width : inner.Height) - gap * Math.Max(0, children.Count - 1);
+        double mainAvail = (isRow ? inner.Width : inner.Height) - gap * Math.Max(0, layoutChildren.Count - 1);
         double fixedUsed = 0, weightSum = 0;
-        foreach (var child in children)
+        foreach (var child in layoutChildren)
         {
             int[] m = NormalizeInsets(child.MarginPx);
             fixedUsed += isRow ? (Sx(m[0]) + Sx(m[2])) : (Sy(m[1]) + Sy(m[3]));
@@ -664,7 +758,7 @@ public sealed class StudioCanvasControl : Border
         double rem = Math.Max(0, mainAvail - fixedUsed);
         double pos = isRow ? inner.X : inner.Y;
 
-        foreach (var child in children)
+        foreach (var child in layoutChildren)
         {
             int[] m = NormalizeInsets(child.MarginPx);
             double mL = Sx(m[0]), mT = Sy(m[1]), mR = Sx(m[2]), mB = Sy(m[3]);
@@ -698,7 +792,7 @@ public sealed class StudioCanvasControl : Border
                     x = inner.Right - w - mR;
                 pos += mT + mainLen + mB + gap;
             }
-            RenderNode(child, panel, new Rect(x, y, w, h));
+            RenderNode(child, panel, new Rect(x, y, w, h), effectiveHidden);
         }
     }
 
@@ -715,7 +809,7 @@ public sealed class StudioCanvasControl : Border
         return n.Kind is "text" or "label" or "sensor" ? Sy(54) : Sy(80);
     }
 
-    private void RenderWidget(LayoutNodeModel w, Rect rect)
+    private void RenderWidget(LayoutNodeModel w, Rect rect, double ghostScale = 1.0)
     {
         string kind = (w.Kind ?? "tile").ToLowerInvariant();
         if (kind == "spacer")
@@ -735,7 +829,7 @@ public sealed class StudioCanvasControl : Border
                 Background = new SolidColorBrush(ParseColor(w.Style?.BorderColor, Color.FromArgb(60, 100, 116, 139))),
                 Tag = w
             };
-            ApplyOpacity(div, w.Style);
+            ApplyOpacity(div, w.Style, ghostScale);
             Canvas.SetLeft(div, rect.X);
             Canvas.SetTop(div, rect.Y);
             layoutLayer.Children.Add(div);
@@ -757,7 +851,7 @@ public sealed class StudioCanvasControl : Border
             container.Cursor = new Cursor(StandardCursorType.Hand);
         }
 
-        ApplyOpacity(container, w.Style);
+        ApplyOpacity(container, w.Style, ghostScale);
         container.Child = BuildWidgetContent(w, kind, rect);
         Canvas.SetLeft(container, rect.X);
         Canvas.SetTop(container, rect.Y);
@@ -1418,6 +1512,13 @@ public sealed class StudioCanvasControl : Border
         if (k == "energy.drivetrain_kw") return 250;
         if (k is "energy.climate_kw" or "energy.care_kw") return 10;
         if (k == "energy.electronics_w") return 1500;
+        if (k is "hev.average" or "hev.secondary")
+        {
+            if (u.Contains("L/100", StringComparison.OrdinalIgnoreCase) || u.Contains("L100", StringComparison.OrdinalIgnoreCase)) return 20;
+            if (u.Contains("KM/L", StringComparison.OrdinalIgnoreCase) || u.Contains("KML", StringComparison.OrdinalIgnoreCase)) return 30;
+            if (u.Contains("MPG", StringComparison.OrdinalIgnoreCase)) return 60;
+            return PreferMph ? 60 : 30;
+        }
         if (k.StartsWith("tyre.") && k.EndsWith("_psi")) return 60;
         if (k.StartsWith("seat_heat.") || k.StartsWith("seat_vent.")) return 3;
         if (k is "hv.conditioning" or "hv.plug_state") return 2;
@@ -1476,6 +1577,7 @@ public sealed class StudioCanvasControl : Border
             case "hv.battery_temp_min": return PreferCelsius ? sim.HvPackTempC : (sim.HvPackTempC * 9.0 / 5.0 + 32.0);
             case "outside_temp_f":
             case "outside_temp": return PreferCelsius ? (sim.OutsideTempF - 32.0) * 5.0 / 9.0 : sim.OutsideTempF;
+            case "gear_speed":
             case "speed": return ShouldUseMph(raw, u) ? sim.SpeedKmh * 0.621371 : sim.SpeedKmh;
             case "odometer": return ShouldUseMph(raw, u) ? sim.OdometerKm * 0.621371 : sim.OdometerKm;
             case "steering.angle": return sim.SteeringAngleDeg;
@@ -1484,11 +1586,51 @@ public sealed class StudioCanvasControl : Border
             case "climate.driver_temp": return PreferCelsius ? (sim.ClimateDriverTempF - 32.0) * 5.0 / 9.0 : sim.ClimateDriverTempF;
             case "climate.passenger_temp": return PreferCelsius ? (sim.ClimatePassTempF - 32.0) * 5.0 / 9.0 : sim.ClimatePassTempF;
             case "climate.fan_speed": return sim.ClimateOn ? sim.ClimateFanSpeed : 0;
+            case "climate.auto_level": return sim.ClimateAuto ? 1 : 0;
+            case "climate.vent_mode": return sim.ClimateVentMode;
+            case "climate.on": return sim.ClimateOn ? 1 : 0;
+            case "climate.auto": return sim.ClimateAuto ? 1 : 0;
+            case "climate.ac": return sim.ClimateAc ? 1 : 0;
+            case "climate.heat": return sim.ClimateHeat ? 1 : 0;
+            case "climate.recirc": return sim.ClimateRecirc ? 1 : 0;
+            case "climate.sync": return sim.ClimateSync ? 1 : 0;
+            case "climate.driver_only": return sim.ClimateDriverOnly ? 1 : 0;
+            case "climate.front_defrost": return sim.ClimateFrontDefrost ? 1 : 0;
+            case "climate.rear_on": return sim.ClimateRearOn ? 1 : 0;
+            case "climate.rear_lock": return 0;
+            case "climate.air_clean": return 0;
+            case "climate.temp_unit": return PreferCelsius ? 0 : 1;
+            case "climate.smart_vent": return sim.ClimateSmartVent ? 1 : 0;
+            case "climate.auto_defog": return sim.ClimateAutoDefog ? 1 : 0;
+            case "climate.after_blow": return sim.ClimateAfterBlow ? 1 : 0;
             case "audio.volume": return sim.AudioVolume;
             case "audio.muted": return sim.AudioMuted ? 1 : 0;
             case "media.playing":
             case "media.has_art": return sim.MediaPlaying ? 1 : 0;
             case "media.progress": return sim.MediaPlaying ? sim.MediaProgress : 0;
+            case "door.lock_state":
+            case "door.lock.fl":
+            case "door.lock.fr":
+            case "door.lock.rl":
+            case "door.lock.rr": return sim.DoorsLocked ? 1 : 0;
+            case "door.any_open": return sim.AnyDoorOpen ? 1 : 0;
+            case "door.fl":
+            case "door.fr":
+            case "door.rl":
+            case "door.rr":
+            case "window.fl":
+            case "window.fr":
+            case "window.rl":
+            case "window.rr": return 0;
+            case "trunk.open":
+            case "trunk.ptg_state": return sim.TrunkOpen ? 1 : 0;
+            case "charge_door.open": return 0;
+            case "hood.open": return sim.HoodOpen ? 1 : 0;
+            case "sunroof.open": return sim.SunroofOpen ? 1 : 0;
+            case "tyre.fl_status":
+            case "tyre.fr_status":
+            case "tyre.rl_status":
+            case "tyre.rr_status": return 0;
             case "tyre.fl_psi":
             case "tyre.fr_psi":
             case "tyre.rl_psi":
@@ -1497,6 +1639,8 @@ public sealed class StudioCanvasControl : Border
             case "energy.climate_kw": return 1.1;
             case "energy.electronics_w": return 340;
             case "energy.care_kw": return 0.0;
+            case "hev.average": return ConvertHevSimValue(sim.HevAverageMpg, u);
+            case "hev.secondary": return ConvertHevSimValue(sim.HevSecondaryMpg, u);
             case "seat_heat.driver": return sim.DriverSeatHeat;
             case "seat_heat.passenger": return sim.PassengerSeatHeat;
             case "seat_heat.rear_left": return sim.RearLeftSeatHeat;
@@ -1507,11 +1651,48 @@ public sealed class StudioCanvasControl : Border
             case "seat_state.passenger": return sim.PassengerSeatHeat > 0 ? (sim.PassengerSeatHeat + 5) : (sim.PassengerSeatVent > 0 ? (sim.PassengerSeatVent + 2) : 2);
             case "seat_state.rear_left": return sim.RearLeftSeatHeat > 0 ? (sim.RearLeftSeatHeat + 5) : 2;
             case "seat_state.rear_right": return sim.RearRightSeatHeat > 0 ? (sim.RearRightSeatHeat + 5) : 2;
+            case "wheel_heat": return sim.WheelHeat ? 1 : 0;
+            case "defogger": return sim.Defogger ? 1 : 0;
             case "charging": return sim.Charging ? 1 : 0;
+            case "hv.plug_state": return sim.Charging ? 1 : 0;
+            case "hv.v2l_active": return 0;
             case "hv.ready": return sim.Ready ? 1 : 0;
+            case "hv.conditioning": return 2;
+            case "hv.conditioning_active": return sim.ConditioningActive ? 1 : 0;
             case "gear.park": return sim.InPark ? 1 : 0;
+            case "parking_brake": return sim.ParkingBrake ? 1 : 0;
+            case "guide_lines": return 1;
+            case "moving": return !sim.InPark && sim.SpeedKmh > 0 ? 1 : 0;
+            case "driving.restricted": return sim.DrivingRestricted ? 1 : 0;
+            case "battery12v.saver": return sim.Battery12vSaver;
             default: valid = false; return 0;
         }
+    }
+
+    private double ConvertHevSimValue(double baseMpg, string? unitOverride)
+    {
+        string u = (unitOverride ?? "").Trim();
+        if (u.Contains("l/100", StringComparison.OrdinalIgnoreCase) || u.Contains("l100", StringComparison.OrdinalIgnoreCase))
+            return baseMpg > 0.01 ? 235.21458 / baseMpg : 0;
+        if (u.Contains("km/l", StringComparison.OrdinalIgnoreCase) || u.Contains("kml", StringComparison.OrdinalIgnoreCase))
+            return baseMpg * 0.425144;
+        if (u.Contains("mpg", StringComparison.OrdinalIgnoreCase))
+            return baseMpg;
+        return PreferMph ? baseMpg : baseMpg * 0.425144;
+    }
+
+    private string FormatHevSimValue(double baseMpg, string? unitOverride)
+    {
+        string u = (unitOverride ?? "").Trim();
+        if (u.Contains("l/100", StringComparison.OrdinalIgnoreCase) || u.Contains("l100", StringComparison.OrdinalIgnoreCase))
+            return baseMpg > 0.01 ? $"{235.21458 / baseMpg:0.0} L/100km" : "--";
+        if (u.Contains("km/l", StringComparison.OrdinalIgnoreCase) || u.Contains("kml", StringComparison.OrdinalIgnoreCase))
+            return $"{baseMpg * 0.425144:0.0} km/L";
+        if (u.Contains("mpg", StringComparison.OrdinalIgnoreCase))
+            return $"{baseMpg:0.0} MPG";
+        if (!string.IsNullOrEmpty(u))
+            return $"{baseMpg:0.0} {u}";
+        return PreferMph ? $"{baseMpg:0.0} MPG" : $"{baseMpg * 0.425144:0.0} km/L";
     }
 
     private static string FormatLevel(int level) => level <= 0 ? "OFF" : level == 1 ? "LOW" : level == 2 ? "MED" : "HIGH";
@@ -1595,6 +1776,11 @@ public sealed class StudioCanvasControl : Border
             "energy.climate_kw" => $"1.1 {(string.IsNullOrEmpty(u) ? "kW" : u)}",
             "energy.electronics_w" => $"340 {(string.IsNullOrEmpty(u) ? "W" : u)}",
             "energy.care_kw" => $"0 {(string.IsNullOrEmpty(u) ? "kW" : u)}",
+            "hev.average" => FormatHevSimValue(sim.HevAverageMpg, unitOverride),
+            "hev.secondary" => FormatHevSimValue(sim.HevSecondaryMpg, unitOverride),
+            "hev.secondary_label" => sim.HevSecondaryLabel,
+            "hev.unit" => PreferMph ? "MPG_US" : "km/L",
+            "profile.name" => "Driver 1",
             "seat_heat.driver" => string.IsNullOrEmpty(u) ? FormatLevel(sim.DriverSeatHeat) : $"{sim.DriverSeatHeat}{u}",
             "seat_heat.passenger" => string.IsNullOrEmpty(u) ? FormatLevel(sim.PassengerSeatHeat) : $"{sim.PassengerSeatHeat}{u}",
             "seat_heat.rear_left" => string.IsNullOrEmpty(u) ? FormatLevel(sim.RearLeftSeatHeat) : $"{sim.RearLeftSeatHeat}{u}",
@@ -1609,9 +1795,11 @@ public sealed class StudioCanvasControl : Border
         };
     }
 
-    private static void ApplyOpacity(Control el, WidgetStyleModel? st)
+    private static void ApplyOpacity(Control el, WidgetStyleModel? st, double multiplier = 1.0)
     {
-        if (st?.Opacity is >= 0 and < 1) el.Opacity = Math.Clamp(st.Opacity.Value, 0.0, 1.0);
+        double baseOp = (st?.Opacity is >= 0 and < 1) ? Math.Clamp(st.Opacity.Value, 0.0, 1.0) : 1.0;
+        double finalOp = Math.Clamp(baseOp * multiplier, 0.0, 1.0);
+        if (finalOp < 0.999) el.Opacity = finalOp;
     }
 
     private static FontWeight ResolveFontWeight(string? fw, bool defaultBold)
@@ -1688,23 +1876,64 @@ public sealed class StudioCanvasControl : Border
         };
     }
 
+    private bool IsNodeOrAncestorHiddenByRule(LayoutNodeModel? node)
+    {
+        var cur = node;
+        while (cur != null)
+        {
+            if (hiddenByRuleNodes.Contains(cur)) return true;
+            parentMap.TryGetValue(cur, out cur);
+        }
+        return false;
+    }
+
     private void DrawSelectionAdorner()
     {
         selectionOverlay.Children.Clear();
         if (selectedNode == null || !nodeRects.TryGetValue(selectedNode, out Rect r)) return;
 
+        bool isGhostHidden = IsNodeOrAncestorHiddenByRule(selectedNode);
+        Color strokeColor = isGhostHidden ? Color.FromRgb(245, 158, 11) : Color.FromRgb(56, 189, 248);
+
         var box = new Rectangle
         {
             Width = r.Width,
             Height = r.Height,
-            Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
+            Stroke = new SolidColorBrush(strokeColor),
             StrokeThickness = 3,
-            StrokeDashArray = new Avalonia.Collections.AvaloniaList<double> { 6, 4 },
+            StrokeDashArray = isGhostHidden
+                ? new Avalonia.Collections.AvaloniaList<double> { 8, 5 }
+                : new Avalonia.Collections.AvaloniaList<double> { 6, 4 },
+            Fill = isGhostHidden ? new SolidColorBrush(Color.FromArgb(24, 245, 158, 11)) : null,
             IsHitTestVisible = false
         };
         Canvas.SetLeft(box, r.X);
         Canvas.SetTop(box, r.Y + windowTopOffset);
         selectionOverlay.Children.Add(box);
+
+        if (isGhostHidden)
+        {
+            string tagLabel = IsCollapseHideMode(selectedNode) ? "[Collapsed by rule]" : "[Hidden by rule]";
+            var badge = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(230, 120, 53, 15)),
+                BorderBrush = new SolidColorBrush(Color.FromRgb(245, 158, 11)),
+                BorderThickness = new Thickness(1.5),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(8, 2),
+                IsHitTestVisible = false,
+                Child = new TextBlock
+                {
+                    Text = tagLabel,
+                    Foreground = new SolidColorBrush(Color.FromRgb(254, 243, 199)),
+                    FontSize = 14,
+                    FontWeight = FontWeight.Bold
+                }
+            };
+            Canvas.SetLeft(badge, Math.Max(4, r.X + 6));
+            Canvas.SetTop(badge, Math.Max(windowTopOffset + 4, r.Y + windowTopOffset + 6));
+            selectionOverlay.Children.Add(badge);
+        }
 
         if (parentMap.TryGetValue(selectedNode, out var par) && par?.Layout == "freeform")
         {
@@ -1952,16 +2181,25 @@ public sealed class StudioCanvasControl : Border
         double dotH = Sy(ind.DotHeightPx ?? 10);
         double activeDotW = (ind.ActiveDotWidthPx is > 0) ? Sx(ind.ActiveDotWidthPx.Value) : dotW;
 
+        var visiblePages = new List<(int RealIndex, LayoutNodeModel Page)>(pages.Count);
+        for (int i = 0; i < pages.Count; i++)
+        {
+            if (pages[i].SwipeEnabled != false)
+                visiblePages.Add((i, pages[i]));
+        }
+        if (visiblePages.Count == 0) return null;
+
         int activeIdx = Math.Clamp(GetPagerPageIndex(pagerNode.Id), 0, pages.Count - 1);
         var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
-        for (int i = 0; i < pages.Count; i++)
+        for (int v = 0; v < visiblePages.Count; v++)
         {
-            int targetIdx = i;
-            bool isActive = (i == activeIdx);
+            int targetIdx = visiblePages[v].RealIndex;
+            var page = visiblePages[v].Page;
+            bool isActive = (targetIdx == activeIdx);
             var chip = new Border
             {
-                Margin = new Thickness(0, 0, i < pages.Count - 1 ? gap : 0, 0),
+                Margin = new Thickness(0, 0, v < visiblePages.Count - 1 ? gap : 0, 0),
                 CornerRadius = new CornerRadius(cornerR),
                 Cursor = new Cursor(StandardCursorType.Hand),
                 Background = new SolidColorBrush(isActive ? activeFill : inactiveFill),
@@ -1976,7 +2214,7 @@ public sealed class StudioCanvasControl : Border
             }
             else
             {
-                string label = numbersMode ? (i + 1).ToString() : (!string.IsNullOrWhiteSpace(pages[i].PageTitle) ? pages[i].PageTitle! : $"Page {i + 1}");
+                string label = numbersMode ? (v + 1).ToString() : (!string.IsNullOrWhiteSpace(page.PageTitle) ? page.PageTitle! : $"Page {v + 1}");
                 chip.Padding = new Thickness(padX, padY, padX, padY);
                 chip.Child = new TextBlock
                 {

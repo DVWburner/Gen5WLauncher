@@ -65,6 +65,55 @@ public static class PresetCatalog
         "  • Long-press anytime: Holding down any launch_search button on the headunit opens the picker to rebind or clear its saved app.\n\n" +
         "TIP: If you already know an app's exact package name, Action Type = launch with Package filled in also works directly.";
 
+    public const string VisibilityHelpTitle = "How Conditional Visibility Works (Show When / Hide Mode)";
+    public const string VisibilityHelpText =
+        "Use Conditional Visibility on any widget or panel to automatically show or hide it in real time based on live vehicle telemetry.\n\n" +
+        "EASY START — USE THE QUICK PRESET DROPDOWN:\n" +
+        "Pick a common rule like \"Only When Parked\", \"Only While Charging\", or \"Any Door Open\" from the Quick Preset dropdown to fill the rule automatically.\n\n" +
+        "EXAMPLES YOU CAN TYPE OR COMBINE:\n" +
+        "  • Only when parked:                 gear.park == 1   (or gear.park == 'PARK')\n" +
+        "  • Only while driving:               gear.park == 0   (or !gear.park)\n" +
+        "  • Moving above 30 mph:              speed_mph >= 30\n" +
+        "  • Low battery warning:              hv.soc < 20 && !charging\n" +
+        "  • Door or trunk open:               door.any_open == 1 || trunk.open == 1\n" +
+        "  • Media currently playing:          media.playing == 1\n" +
+        "  • Highway cruising:                 speed_mph >= 55 && !gear.park\n\n" +
+        "SUPPORTED OPERATORS:\n" +
+        "  • Comparisons:   ==   !=   >=   <=   >   <\n" +
+        "  • Combine rules: && (or AND),   || (or OR),   ! (or NOT),   ( ... )\n" +
+        "  • Bare sensors:  charging, moving, !gear.park, door.any_open\n" +
+        "  • Text values:   'PARK', 'DRIVE', 'ON', 'OFF', 'OPEN', 'CHARGING', 'CarPlay'\n\n" +
+        "WHEN HIDDEN MODE (KEEP SPACE vs COLLAPSE):\n" +
+        "  • Keep Space (Recommended): Hides the element cleanly while keeping its slot reserved so surrounding grids and buttons never jump around while driving.\n" +
+        "  • Collapse: Removes the element's space completely so neighboring flex items slide in to fill the gap (best for dynamic alert banners or status pills).\n\n" +
+        "SAFETY & LIVE PREVIEW:\n" +
+        "  • Leave \"Show When\" blank to keep the element always visible.\n" +
+        "  • Malformed expressions fail safely to VISIBLE so a typo never hides your controls in the car.\n" +
+        "  • Toggle Park, Chg, Media, HV %, or Speed in Studio's toolbar to preview rules live! Selecting a hidden item in the tree shows a faint ghost outline so you can still edit it.";
+
+    public sealed record VisibilityPresetOption(string Display, string Expression)
+    {
+        public override string ToString() => Display;
+    }
+
+    public static IReadOnlyList<VisibilityPresetOption> VisibilityPresets { get; } = new List<VisibilityPresetOption>
+    {
+        new("Always Visible (No Rule)", ""),
+        new("Only When Parked", "gear.park"),
+        new("Only While Driving (Not Parked)", "!gear.park"),
+        new("Only When Moving", "moving"),
+        new("Speed \u2265 30 mph", "speed_mph >= 30"),
+        new("Speed \u2265 50 km/h", "speed_kmh >= 50"),
+        new("Only While Charging", "charging"),
+        new("Not Charging", "!charging"),
+        new("Any Door Open", "door.any_open"),
+        new("Doors Unlocked", "!door.lock_state"),
+        new("Trunk / Liftgate Open", "trunk.open"),
+        new("Media Playing", "media.playing"),
+        new("Low Battery (< 20%)", "hv.soc < 20"),
+        new("Climate On", "climate.on")
+    };
+
     public static IReadOnlyList<string> ThemeCategories { get; } = new List<string>
     {
         "EV & Telemetry",
@@ -403,6 +452,11 @@ public static class PresetCatalog
         new("hv.battery_temp_min_c", "HV Pack Min Cell Temp (Legacy Alias — Auto Car °C / °F)", "", -20, 60),
         new("hv.battery_temp_min_f", "HV Pack Min Cell Temp (Legacy Alias — Auto Car °C / °F)", "", 0, 140),
         new("hv.health", "HV Battery Health Index", "", 0, 100),
+
+        TelemetrySensorOption.Category("HYBRID / HEV FUEL ECONOMY"),
+        new("hev.average", "Hybrid Average Fuel Economy (Auto Car MPG / km/L / L/100km; optional unit override)", "", 0, 60),
+        new("hev.secondary", "Hybrid Current Drive Fuel Economy (Auto Car Unit; optional unit override)", "", 0, 60),
+        new("hev.secondary_label", "Hybrid Secondary Economy Label (Drive Avg)", "", 0, 1),
 
         TelemetrySensorOption.Category("SPEED, DRIVE, GEAR & PEDALS"),
         new("speed", "Vehicle Speed (Uses Theme Unit)", "", 0, 180),

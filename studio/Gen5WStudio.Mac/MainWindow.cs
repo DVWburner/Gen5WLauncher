@@ -28,6 +28,7 @@ public sealed class MainWindow : Window
     private LayoutNodeModel? selectedNode;
     private bool hasActiveTheme;
     private readonly string? recentStoragePath;
+    private readonly bool allowFirstRunDialogs;
     private bool suppressEvents;
     private bool suppressThemeSelect;
 
@@ -70,6 +71,12 @@ public sealed class MainWindow : Window
     private readonly ComboBox iconCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox boundsXBox = new(), boundsYBox = new(), boundsWBox = new(), boundsHBox = new();
     private readonly TextBox widthBox = new(), heightBox = new(), flexBox = new(), gapBox = new(), colsBox = new(), rowsBox = new(), pageTitleBox = new();
+    private readonly CheckBox swipeEnabledCheck = new() { Content = "Swipeable (include in swipe & page bar)", IsChecked = true };
+    private readonly StackPanel visibilitySectionPanel = new() { Spacing = 4 };
+    private readonly ComboBox visibilityPresetCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBox visibleWhenBox = new();
+    private readonly ComboBox hideModeCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBlock visibilityStatusText = new() { Text = "Always visible (no condition set)", Foreground = UiHelpers.TextMuted, FontSize = 11, TextWrapping = TextWrapping.Wrap };
     private readonly CheckBox transparentCheck = new() { Content = "Transparent Background" };
     private readonly TextBox bgColBox = new(), bgEndColBox = new(), borderColBox = new(), accentColBox = new(), textColBox = new(), subTextColBox = new(), iconTintBox = new();
     private readonly TextBox cornerRadiusBox = new(), borderWBox = new(), titleSizeBox = new(), subSizeBox = new(), iconSizeBox = new(), opacityBox = new();
@@ -83,12 +90,13 @@ public sealed class MainWindow : Window
 
     public bool HasActiveTheme => hasActiveTheme && workspace.HasActiveTheme;
 
-    public MainWindow() : this(new PackWorkspaceService(), RecentWorkspacesService.DefaultStoragePath) { }
+    public MainWindow() : this(new PackWorkspaceService(), RecentWorkspacesService.DefaultStoragePath, enableFirstRunDialogs: true) { }
 
-    public MainWindow(PackWorkspaceService customWorkspace, string? customRecentPath)
+    public MainWindow(PackWorkspaceService customWorkspace, string? customRecentPath, bool enableFirstRunDialogs = false)
     {
         workspace = customWorkspace;
         recentStoragePath = customRecentPath;
+        allowFirstRunDialogs = enableFirstRunDialogs;
         Title = $"Gen5W Studio v{PresetCatalog.StudioVersion} (macOS) \u2014 ThemePack v2 Customizer";
         Width = 1520;
         Height = 900;
@@ -124,6 +132,13 @@ public sealed class MainWindow : Window
         var aiBtn = UiHelpers.StyledButton("AI Context", "#FF4C1D95", "#FF8B5CF6");
         aiBtn.Click += async (_, _) => await new AiContextDialog(HasActiveTheme ? currentPack : null).ShowDialog(this);
 
+        var whatsNewBtn = UiHelpers.StyledButton("What's New", "#FF0E3554", "#FF38BDF8");
+        whatsNewBtn.Click += async (_, _) =>
+        {
+            WhatsNewTracker.MarkSeen(PresetCatalog.StudioVersion);
+            await new WhatsNewDialog().ShowDialog(this);
+        };
+
         themeSelectorCombo.SelectionChanged += (_, _) => OnThemeSelectorChanged();
         topBarCheck.IsCheckedChanged += (_, _) => OnSimChanged();
         hvSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) OnSimChanged(); };
@@ -148,7 +163,7 @@ public sealed class MainWindow : Window
                     new TextBlock { Text = "Theme:", Foreground = UiHelpers.TextMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 4, 0) },
                     themeSelectorCombo,
                     openBtn, recentBtn, saveBtn, saveAsBtn,
-                    exportUsbBtn, storeBtn, uploadStoreBtn, aiBtn,
+                    exportUsbBtn, storeBtn, uploadStoreBtn, aiBtn, whatsNewBtn,
                     topBarCheck,
                     new TextBlock { Text = "HV %", Foreground = UiHelpers.TextMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 2, 0) },
                     hvSlider, hvReadout,
@@ -161,7 +176,16 @@ public sealed class MainWindow : Window
 
         // Left Hierarchy
         hierarchyTree.ItemTemplate = new FuncTreeDataTemplate<LayoutNodeModel>(
-            (n, _) => new TextBlock { Text = n.DisplayLabel, Foreground = UiHelpers.TextPrimary, FontSize = 12 },
+            (n, _) =>
+            {
+                var tb = new TextBlock { Text = n.DisplayLabel, Foreground = UiHelpers.TextPrimary, FontSize = 12 };
+                n.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(LayoutNodeModel.DisplayLabel))
+                        tb.Text = n.DisplayLabel;
+                };
+                return tb;
+            },
             n => n.TreeChildren ?? Array.Empty<LayoutNodeModel>());
         hierarchyTree.SelectionChanged += (_, _) =>
         {
@@ -295,6 +319,38 @@ public sealed class MainWindow : Window
 
         PopulateStaticDropdowns();
         ApplyWorkspaceActiveState();
+
+        if (allowFirstRunDialogs && !IsSelfTestProcess())
+        {
+            Opened += async (_, _) => await MaybeShowWhatsNewOnFirstRunAsync();
+        }
+    }
+
+    private static bool IsSelfTestProcess()
+    {
+        try
+        {
+            return Environment.GetCommandLineArgs().Any(a => string.Equals(a, "--self-test", StringComparison.OrdinalIgnoreCase));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task MaybeShowWhatsNewOnFirstRunAsync()
+    {
+        if (!allowFirstRunDialogs || IsSelfTestProcess()) return;
+        if (!WhatsNewTracker.ShouldShowForVersion(PresetCatalog.StudioVersion)) return;
+        WhatsNewTracker.MarkSeen(PresetCatalog.StudioVersion);
+        try
+        {
+            await new WhatsNewDialog().ShowDialog(this);
+        }
+        catch
+        {
+            // Ignore on headless/non-interactive launch
+        }
     }
 
     private ScrollViewer BuildInspectorPanel()
@@ -336,6 +392,50 @@ public sealed class MainWindow : Window
         sp.Children.Add(FourCol(Labeled("X", boundsXBox), Labeled("Y", boundsYBox), Labeled("W", boundsWBox), Labeled("H", boundsHBox)));
         sp.Children.Add(FourCol(Labeled("Width", widthBox), Labeled("Height", heightBox), Labeled("Flex", flexBox), Labeled("Gap", gapBox)));
         sp.Children.Add(ThreeCol(Labeled("Cols", colsBox), Labeled("Rows", rowsBox), Labeled("PageTitle", pageTitleBox)));
+        ToolTip.SetTip(swipeEnabledCheck, "When unchecked, this page is hidden from swipe gestures and page indicator bars — drivers can still open it via a goto_page button.");
+        swipeEnabledCheck.IsVisible = false;
+        sp.Children.Add(swipeEnabledCheck);
+
+        // Conditional Visibility (for both panels & widgets)
+        var visHeaderRow = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var clearVisBtn = UiHelpers.StyledButton("Clear");
+        clearVisBtn.Padding = new Thickness(6, 2);
+        clearVisBtn.FontSize = 11;
+        clearVisBtn.Click += (_, _) => OnClearVisibilityRule();
+        DockPanel.SetDock(clearVisBtn, Dock.Right);
+        visHeaderRow.Children.Add(clearVisBtn);
+        visHeaderRow.Children.Add(UiHelpers.SectionHeader("CONDITIONAL VISIBILITY (SHOW / HIDE)"));
+        visibilitySectionPanel.Children.Add(visHeaderRow);
+        visibilitySectionPanel.Children.Add(UiHelpers.FieldLabel("Quick Preset (one-click rule)"));
+        visibilitySectionPanel.Children.Add(visibilityPresetCombo);
+
+        var visHelpBtn = new Button
+        {
+            Content = "?",
+            Width = 22,
+            Height = 20,
+            Padding = new Thickness(0),
+            FontSize = 11,
+            FontWeight = FontWeight.Bold,
+            Background = Avalonia.Media.Brush.Parse("#FF0E3554"),
+            BorderBrush = Avalonia.Media.Brush.Parse("#FF38BDF8"),
+            Foreground = Avalonia.Media.Brush.Parse("#FF7DD3FC"),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+        ToolTip.SetTip(visHelpBtn, "How Show When expressions, operators, and Keep Space vs Collapse work");
+        visHelpBtn.Click += (_, _) => ShowVisibilityHelpDialog();
+        var showWhenHdr = new DockPanel();
+        DockPanel.SetDock(visHelpBtn, Dock.Right);
+        showWhenHdr.Children.Add(visHelpBtn);
+        showWhenHdr.Children.Add(UiHelpers.FieldLabel("Show When (optional rule)"));
+        var showWhenCol = new StackPanel { Spacing = 2 };
+        showWhenCol.Children.Add(showWhenHdr);
+        ToolTip.SetTip(visibleWhenBox, "Leave blank to always show. Example: gear.park, !gear.park, speed_mph >= 30, charging");
+        showWhenCol.Children.Add(visibleWhenBox);
+        visibilitySectionPanel.Children.Add(TwoCol(showWhenCol, Labeled("When Hidden", hideModeCombo)));
+        visibilitySectionPanel.Children.Add(visibilityStatusText);
+        sp.Children.Add(visibilitySectionPanel);
 
         sp.Children.Add(UiHelpers.SectionHeader("STYLE & TYPOGRAPHY"));
         sp.Children.Add(transparentCheck);
@@ -383,13 +483,15 @@ public sealed class MainWindow : Window
 
         WireAutoCommit(packNameBox, packIdBox, packAuthorBox, bgPrimaryBox, bgSecondaryBox, bgAccentBox, bgAssetBox,
             nodeIdBox, titleBox, subtitleBox, badgeBox, unitBox, minValBox, maxValBox,
-            boundsXBox, boundsYBox, boundsWBox, boundsHBox, widthBox, heightBox, flexBox, gapBox, colsBox, rowsBox, pageTitleBox,
+            boundsXBox, boundsYBox, boundsWBox, boundsHBox, widthBox, heightBox, flexBox, gapBox, colsBox, rowsBox, pageTitleBox, visibleWhenBox,
             bgColBox, bgEndColBox, borderColBox, accentColBox, textColBox, subTextColBox, iconTintBox,
             cornerRadiusBox, borderWBox, titleSizeBox, subSizeBox, iconSizeBox, opacityBox, actionCmdBox, actionPkgBox, actionClsBox);
 
         WireComboCommit(packCatCombo, speedUnitCombo, tempUnitCombo, bgTypeCombo, nodeTypeCombo, sensorCombo,
-            iconCombo, textAlignCombo, fontCombo, fontWeightCombo, actionTypeCombo, idleEffectCombo);
+            iconCombo, textAlignCombo, fontCombo, fontWeightCombo, actionTypeCombo, idleEffectCombo, hideModeCombo);
         transparentCheck.IsCheckedChanged += (_, _) => { if (!suppressEvents) CommitInspectorToSelectedNode(); };
+        swipeEnabledCheck.IsCheckedChanged += (_, _) => { if (!suppressEvents) CommitInspectorToSelectedNode(); };
+        visibilityPresetCombo.SelectionChanged += (_, _) => OnVisibilityPresetPicked();
         actionPresetCombo.SelectionChanged += (_, _) => OnActionPresetPicked();
 
         return new ScrollViewer { Content = sp };
@@ -440,6 +542,9 @@ public sealed class MainWindow : Window
         fontWeightCombo.Items.Add(""); fontWeightCombo.Items.Add("normal"); fontWeightCombo.Items.Add("bold");
         textAlignCombo.Items.Add("left"); textAlignCombo.Items.Add("center"); textAlignCombo.Items.Add("right");
         foreach (string fx in PresetCatalog.IdleEffects) idleEffectCombo.Items.Add(fx);
+        foreach (var vp in PresetCatalog.VisibilityPresets) visibilityPresetCombo.Items.Add(vp);
+        hideModeCombo.Items.Add("Keep Space (Recommended)");
+        hideModeCombo.Items.Add("Collapse");
         foreach (var a in PresetCatalog.ActionPresets) if (!a.IsHeader) actionPresetCombo.Items.Add(a);
         foreach (string at in new[] { "none", "preset", "launch_search", "car_cmd", "open_car_controls", "open_drawer", "open_theme_store", "open_themes", "open_switcher", "open_stock_tester", "launch_stock", "launch_climate", "goto_page", "toggle_bar", "cycle_sound", "toggle_bg", "launch", "broadcast", "root_start", "root_service", "root_broadcast" })
             actionTypeCombo.Items.Add(at);
@@ -478,6 +583,53 @@ public sealed class MainWindow : Window
         var body = new TextBox
         {
             Text = PresetCatalog.AppSearchHelpText,
+            IsReadOnly = true,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            Background = Avalonia.Media.Brush.Parse("#FF0F172A"),
+            Foreground = Avalonia.Media.Brush.Parse("#FFE2E8F0"),
+            BorderBrush = Avalonia.Media.Brush.Parse("#FF334155"),
+            Padding = new Thickness(12),
+            FontSize = 12
+        };
+        root.Children.Add(body);
+        win.Content = root;
+        _ = win.ShowDialog(this);
+    }
+
+    private void ShowVisibilityHelpDialog()
+    {
+        var win = new Window
+        {
+            Title = PresetCatalog.VisibilityHelpTitle,
+            Width = 650,
+            Height = 540,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Avalonia.Media.Brush.Parse("#FF0B1220")
+        };
+        var root = new DockPanel { Margin = new Thickness(18) };
+        var header = new TextBlock
+        {
+            Text = PresetCatalog.VisibilityHelpTitle,
+            FontSize = 15,
+            FontWeight = FontWeight.Bold,
+            Foreground = Avalonia.Media.Brush.Parse("#FF7DD3FC"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 10)
+        };
+        DockPanel.SetDock(header, Dock.Top);
+        root.Children.Add(header);
+
+        var closeBtn = UiHelpers.StyledButton("Got It", "#FF0E4A6F", "#FF38BDF8");
+        closeBtn.HorizontalAlignment = HorizontalAlignment.Right;
+        closeBtn.Margin = new Thickness(0, 12, 0, 0);
+        closeBtn.Click += (_, _) => win.Close();
+        DockPanel.SetDock(closeBtn, Dock.Bottom);
+        root.Children.Add(closeBtn);
+
+        var body = new TextBox
+        {
+            Text = PresetCatalog.VisibilityHelpText,
             IsReadOnly = true,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
@@ -629,6 +781,21 @@ public sealed class MainWindow : Window
             rowsBox.Text = n.Rows?.ToString(CultureInfo.InvariantCulture) ?? "";
             pageTitleBox.Text = n.PageTitle ?? "";
 
+            bool isRoot = ReferenceEquals(n, currentPack.Root);
+            bool inPager = n.IsPanel && string.Equals(FindParent(currentPack.Root, n)?.Layout, "pager", StringComparison.OrdinalIgnoreCase);
+            swipeEnabledCheck.IsVisible = inPager;
+            swipeEnabledCheck.IsChecked = n.SwipeEnabled != false;
+
+            bool showVis = !isRoot && n.VirtualOwnerPager == null;
+            visibilitySectionPanel.IsVisible = showVis;
+            if (showVis)
+            {
+                visibleWhenBox.Text = n.VisibleWhen ?? "";
+                hideModeCombo.SelectedIndex = string.Equals(n.HideMode, "collapse", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
+                SelectMatchingVisibilityPreset(n.VisibleWhen);
+                UpdateVisibilityStatusText(n);
+            }
+
             var st = n.Style;
             transparentCheck.IsChecked = st?.Transparent == true;
             bgColBox.Text = st?.BgColor ?? "";
@@ -729,6 +896,18 @@ public sealed class MainWindow : Window
         n.Columns = TryParseInt(colsBox.Text);
         n.Rows = TryParseInt(rowsBox.Text);
         n.PageTitle = NullIfBlank(pageTitleBox.Text);
+        if (swipeEnabledCheck.IsVisible)
+            n.SwipeEnabled = swipeEnabledCheck.IsChecked == false ? false : null;
+
+        if (visibilitySectionPanel.IsVisible)
+        {
+            n.VisibleWhen = NullIfBlank(visibleWhenBox.Text);
+            bool isCollapse = hideModeCombo.SelectedIndex == 1;
+            n.HideMode = (!string.IsNullOrWhiteSpace(n.VisibleWhen) && isCollapse) ? "collapse" : null;
+            suppressEvents = true;
+            try { SelectMatchingVisibilityPreset(n.VisibleWhen); }
+            finally { suppressEvents = false; }
+        }
 
         n.Style ??= new WidgetStyleModel();
         n.Style.Transparent = transparentCheck.IsChecked == true ? true : null;
@@ -766,7 +945,75 @@ public sealed class MainWindow : Window
 
         n.NotifyLabelChanged();
         studioCanvas.Bind(currentPack, workspace, sim, selectedNode);
+        UpdateVisibilityStatusText(n);
         SaveCurrentTheme(quiet: true);
+    }
+
+    private void SelectMatchingVisibilityPreset(string? expr)
+    {
+        string norm = (expr ?? "").Trim();
+        foreach (var opt in PresetCatalog.VisibilityPresets)
+        {
+            if (string.Equals(opt.Expression, norm, StringComparison.OrdinalIgnoreCase))
+            {
+                visibilityPresetCombo.SelectedItem = opt;
+                return;
+            }
+        }
+        visibilityPresetCombo.SelectedIndex = -1;
+    }
+
+    private void UpdateVisibilityStatusText(LayoutNodeModel? node)
+    {
+        if (node == null || string.IsNullOrWhiteSpace(node.VisibleWhen))
+        {
+            visibilityStatusText.Text = "Always visible (no condition set)";
+            visibilityStatusText.Foreground = UiHelpers.TextMuted;
+            return;
+        }
+        if (!VisibilityRuleEvaluator.TryValidate(node.VisibleWhen, out string? syntaxErr))
+        {
+            visibilityStatusText.Text = $"Syntax note: {syntaxErr} (defaults to VISIBLE on car)";
+            visibilityStatusText.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
+            return;
+        }
+        bool vis = studioCanvas.EvaluateNodeVisibility(node);
+        bool isCollapse = string.Equals(node.HideMode, "collapse", StringComparison.OrdinalIgnoreCase);
+        if (vis)
+        {
+            visibilityStatusText.Text = "Simulator preview: CURRENTLY VISIBLE";
+            visibilityStatusText.Foreground = new SolidColorBrush(Color.FromRgb(52, 211, 153));
+        }
+        else
+        {
+            visibilityStatusText.Text = isCollapse
+                ? "Simulator preview: CURRENTLY COLLAPSED (ghost shown while selected)"
+                : "Simulator preview: CURRENTLY HIDDEN (ghost shown while selected)";
+            visibilityStatusText.Foreground = new SolidColorBrush(Color.FromRgb(251, 191, 36));
+        }
+    }
+
+    private void OnVisibilityPresetPicked()
+    {
+        if (suppressEvents || selectedNode == null || visibilityPresetCombo.SelectedItem is not PresetCatalog.VisibilityPresetOption opt) return;
+        suppressEvents = true;
+        try { visibleWhenBox.Text = opt.Expression; }
+        finally { suppressEvents = false; }
+        CommitInspectorToSelectedNode();
+    }
+
+    private void OnClearVisibilityRule()
+    {
+        if (selectedNode == null) return;
+        suppressEvents = true;
+        try
+        {
+            visibleWhenBox.Text = "";
+            hideModeCombo.SelectedIndex = 0;
+            visibilityPresetCombo.SelectedIndex = 0;
+        }
+        finally { suppressEvents = false; }
+        CommitInspectorToSelectedNode();
     }
 
     private void OnActionPresetPicked()
@@ -792,6 +1039,7 @@ public sealed class MainWindow : Window
         sim.OutsideTempF = Math.Round(tempSlider.Value);
         sim.Charging = chargingCheck.IsChecked == true;
         sim.InPark = parkCheck.IsChecked == true;
+        sim.SpeedKmh = sim.InPark ? 0 : (sim.SpeedKmh == 0 ? 45 : sim.SpeedKmh);
         sim.MediaPlaying = mediaPlayCheck.IsChecked == true;
         hvReadout.Text = $"{sim.HvSoc:0}%";
         tempReadout.Text = currentPack.Tokens.TempUnit == "C"
@@ -801,6 +1049,7 @@ public sealed class MainWindow : Window
         {
             currentPack.Tokens.ShowSystemBar = topBarCheck.IsChecked == true;
             studioCanvas.Bind(currentPack, workspace, sim, selectedNode);
+            UpdateVisibilityStatusText(selectedNode);
         }
     }
 
@@ -1199,8 +1448,54 @@ public sealed class MainWindow : Window
             throw new InvalidOperationException($"Nested freeform drag corrupted bounds [{item1.Bounds[0]}, {item1.Bounds[1]}].");
 
         string aiPrompt = AiThemeContextBuilder.BuildPrompt(currentPack, includeActiveThemeJson: true);
-        if (!aiPrompt.Contains($"v{PresetCatalog.StudioVersion}", StringComparison.Ordinal))
-            throw new InvalidOperationException("AI Context prompt version mismatch.");
+        if (!aiPrompt.Contains($"v{PresetCatalog.StudioVersion}", StringComparison.Ordinal)
+            || !aiPrompt.Contains("swipeEnabled", StringComparison.Ordinal)
+            || !aiPrompt.Contains("visibleWhen", StringComparison.Ordinal)
+            || !aiPrompt.Contains("hev.average", StringComparison.Ordinal))
+            throw new InvalidOperationException("AI Context prompt missing version or new v0.6.4 schema docs.");
+
+        // Verify swipeEnabled, visibleWhen/hideMode, hev.*, and WhatsNewTracker on macOS port
+        var swipePager = new LayoutNodeModel
+        {
+            Id = "mac_swipe_pager",
+            Type = "panel",
+            Layout = "pager",
+            ShowDots = true,
+            Children = new List<LayoutNodeModel>
+            {
+                new() { Id = "mp1", PageTitle = "Main", Type = "panel", Layout = "grid", Children = new List<LayoutNodeModel>() },
+                new() { Id = "mp2", PageTitle = "Apps", Type = "panel", Layout = "grid", Children = new List<LayoutNodeModel>() },
+                new() { Id = "mp3", PageTitle = "Secret", Type = "panel", Layout = "grid", SwipeEnabled = false, Children = new List<LayoutNodeModel>() }
+            }
+        };
+        currentPack.Root.Children.Add(swipePager);
+        if (!swipePager.HasVisibleBuiltinIndicator || !swipePager.Children[2].DisplayLabel.Contains("[Button-Only]", StringComparison.Ordinal))
+            throw new InvalidOperationException("macOS swipeEnabled indicator/badge check failed.");
+
+        var visTile = new LayoutNodeModel { Id = "mac_vis_tile", Kind = "tile", Title = "Driving", VisibleWhen = "!gear.park", HideMode = "collapse" };
+        var hevTile = new LayoutNodeModel { Id = "mac_hev_tile", Kind = "text", TelemetryKey = "hev.average", Unit = "km/L" };
+        swipePager.Children[0].Children!.Add(visTile);
+        swipePager.Children[0].Children!.Add(hevTile);
+        sim.InPark = true;
+        BindWholePack(visTile);
+        if (studioCanvas.EvaluateNodeVisibility(visTile) || !studioCanvas.IsNodeHiddenByRule(visTile))
+            throw new InvalidOperationException("macOS live visibleWhen evaluation failed.");
+        if (VisibilityRuleEvaluator.Evaluate("charging", _ => TelemetryEvalValue.Missing)
+            || VisibilityRuleEvaluator.Evaluate("charging == CHARGING", _ => TelemetryEvalValue.Missing)
+            || VisibilityRuleEvaluator.Evaluate("moving", _ => TelemetryEvalValue.Missing)
+            || !VisibilityRuleEvaluator.Evaluate("media.source == CarPlay", k => k == "media.source" ? new TelemetryEvalValue("CarPlay", "CarPlay", null) : TelemetryEvalValue.Missing)
+            || VisibilityRuleEvaluator.Evaluate("climate.raw_off", k => k == "climate.raw_off" ? new TelemetryEvalValue("OFF", "CLIMATE OFF", null) : TelemetryEvalValue.Missing))
+            throw new InvalidOperationException("macOS VisibilityRuleEvaluator parity check failed.");
+
+        string macSettings = Path.Combine(workspace.PacksRootDir, "_whatsnew_mac_test.json");
+        if (!WhatsNewTracker.ShouldShowForVersion("0.6.4", macSettings))
+            throw new InvalidOperationException("WhatsNewTracker first run failed.");
+        WhatsNewTracker.MarkSeen("0.6.4", macSettings);
+        if (WhatsNewTracker.ShouldShowForVersion("0.6.4", macSettings)
+            || !WhatsNewTracker.ShouldShowForVersion("0.6.5", macSettings))
+            throw new InvalidOperationException("WhatsNewTracker repeat/new-version check failed.");
+        var wnDlg = new WhatsNewDialog();
+        wnDlg.Close();
 
         CloseActiveWorkspace();
         if (HasActiveTheme) throw new InvalidOperationException("CloseActiveWorkspace failed.");

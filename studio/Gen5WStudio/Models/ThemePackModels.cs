@@ -224,6 +224,15 @@ public sealed class LayoutNodeModel : INotifyPropertyChanged
     [JsonPropertyName("pageTitle")]
     public string? PageTitle { get; set; }
 
+    [JsonPropertyName("swipeEnabled")]
+    public bool? SwipeEnabled { get; set; }
+
+    [JsonPropertyName("visibleWhen")]
+    public string? VisibleWhen { get; set; }
+
+    [JsonPropertyName("hideMode")]
+    public string? HideMode { get; set; }
+
     [JsonPropertyName("showDots")]
     public bool? ShowDots { get; set; }
 
@@ -340,14 +349,27 @@ public sealed class LayoutNodeModel : INotifyPropertyChanged
     private LayoutNodeModel? _virtualIndicatorNode;
 
     [JsonIgnore]
+    public bool IsSwipeablePage => SwipeEnabled != false;
+
+    [JsonIgnore]
     public bool HasVisibleBuiltinIndicator =>
         IsPanel
         && string.Equals(Layout, "pager", StringComparison.OrdinalIgnoreCase)
         && (ShowDots ?? true)
-        && (Children?.Count ?? 0) > 1
+        && (Children != null && CountSwipeableChildren(Children) > 1)
         && !string.Equals(Indicator?.Mode, "none", StringComparison.OrdinalIgnoreCase)
         && !string.Equals(Indicator?.Mode, "hidden", StringComparison.OrdinalIgnoreCase)
         && !string.Equals(Indicator?.Mode, "off", StringComparison.OrdinalIgnoreCase);
+
+    private static int CountSwipeableChildren(List<LayoutNodeModel> children)
+    {
+        int count = 0;
+        for (int i = 0; i < children.Count; i++)
+        {
+            if (children[i].SwipeEnabled != false) count++;
+        }
+        return count;
+    }
 
     public LayoutNodeModel? GetOrCreateVirtualIndicatorNode()
     {
@@ -393,18 +415,20 @@ public sealed class LayoutNodeModel : INotifyPropertyChanged
             string tapTag = (Action != null && !string.IsNullOrWhiteSpace(Action.Type) && !"none".Equals(Action.Type, StringComparison.OrdinalIgnoreCase))
                 ? " [Tap]"
                 : "";
+            string ruleTag = !string.IsNullOrWhiteSpace(VisibleWhen) ? " [Rule]" : "";
             if (IsPanel)
             {
                 string title = !string.IsNullOrWhiteSpace(PageTitle) ? PageTitle!
                              : (!string.IsNullOrWhiteSpace(Title) ? Title! : Id);
-                return $"[{Layout ?? "panel"}] {title}{tapTag}";
+                string btnOnlyTag = SwipeEnabled == false ? " [Button-Only]" : "";
+                return $"[{Layout ?? "panel"}] {title}{btnOnlyTag}{tapTag}{ruleTag}";
             }
             string k = Kind ?? "widget";
             string t = !string.IsNullOrWhiteSpace(Title) ? Title!
                      : (!string.IsNullOrWhiteSpace(TelemetryKey) ? TelemetryKey! : Id);
             if ("progress_bar".Equals(k, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(TelemetryKey))
                 t = TelemetryKey!;
-            return $"{t} ({k}){tapTag}";
+            return $"{t} ({k}){tapTag}{ruleTag}";
         }
     }
 
