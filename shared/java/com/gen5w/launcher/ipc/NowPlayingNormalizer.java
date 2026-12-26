@@ -23,6 +23,7 @@ public final class NowPlayingNormalizer {
     public static final int MASK_ARTIST = 0x0200;
     public static final int MASK_BT_DEVICE = 0x0400;
     public static final int MASK_PLAYSTATE = 0x2000;
+    private static final long MAX_INTERPOLATION_MS = 6L * 3600L * 1000L;
 
     public static final String[] ALL_MEDIA_BROADCAST_ACTIONS = new String[] {
             "com.hkmc.dipoaudio.widgetupdate",
@@ -110,7 +111,7 @@ public final class NowPlayingNormalizer {
             }
             long cur = Math.max(0L, elapsedMs);
             if (playing && lastTimeSampleAtMs > 0L && nowRealtimeMs > lastTimeSampleAtMs) {
-                long delta = Math.min(3500L, nowRealtimeMs - lastTimeSampleAtMs);
+                long delta = Math.min(MAX_INTERPOLATION_MS, nowRealtimeMs - lastTimeSampleAtMs);
                 cur += delta;
             }
             if (durationMs > 0L && cur > durationMs) {
@@ -264,33 +265,65 @@ public final class NowPlayingNormalizer {
             s.btDeviceName = cleanText(optString(ex, "bluetooth_device_name"));
         }
 
-        if (hasMaskedField(ex, hasMask, mask, MASK_INVISIBLE, "invisible")) {
+        boolean titleChanged = !prevTitle.equals(s.title) && !s.title.isEmpty();
+
+        boolean hasExplicitInvisible = hasMaskedField(ex, hasMask, mask, MASK_INVISIBLE, "invisible");
+        if (hasExplicitInvisible) {
             s.timeInvisible = optBoolean(ex, "invisible", false);
+        } else if (titleChanged) {
+            s.timeInvisible = false;
         }
 
-        if (hasMaskedField(ex, hasMask, mask, MASK_TOTAL_TIME, "audio_total_time")) {
-            long tot = optLong(ex, "audio_total_time", s.durationMs);
-            s.durationMs = Math.max(0L, tot);
+        if (titleChanged) {
+            s.durationMs = 0L;
         }
-        if (hasMaskedField(ex, hasMask, mask, MASK_CUR_TIME, "audio_current_time")) {
-            long cur = optLong(ex, "audio_current_time", s.elapsedMs);
-            s.elapsedMs = Math.max(0L, cur);
-            if (s.durationMs > 0L && s.elapsedMs > s.durationMs) {
-                s.elapsedMs = s.durationMs;
+
+        if (ex.containsKey("audio_total_time")) {
+            long tot = optLong(ex, "audio_total_time", -1L);
+            boolean maskedTot = hasMaskedField(ex, hasMask, mask, MASK_TOTAL_TIME, "audio_total_time");
+            if (tot > 0L && (maskedTot || s.durationMs <= 0L)) {
+                s.durationMs = tot;
+                if (!hasExplicitInvisible) {
+                    s.timeInvisible = false;
+                }
             }
-            s.lastTimeSampleAtMs = nowRealtimeMs;
-        } else if (!prevTitle.equals(s.title) && !s.title.isEmpty() && !ex.containsKey("audio_current_time")) {
+        }
+
+        boolean gotCurTime = false;
+        if (ex.containsKey("audio_current_time")) {
+            long cur = optLong(ex, "audio_current_time", -1L);
+            boolean maskedCur = hasMaskedField(ex, hasMask, mask, MASK_CUR_TIME, "audio_current_time");
+            if (cur >= 0L && (maskedCur || s.lastTimeSampleAtMs == 0L)) {
+                s.elapsedMs = cur;
+                if (s.durationMs > 0L && s.elapsedMs > s.durationMs) {
+                    s.elapsedMs = s.durationMs;
+                }
+                s.lastTimeSampleAtMs = nowRealtimeMs;
+                gotCurTime = true;
+            }
+        } else if (titleChanged) {
             s.elapsedMs = 0L;
             s.lastTimeSampleAtMs = nowRealtimeMs;
         }
 
         if (hasMaskedField(ex, hasMask, mask, MASK_PLAYSTATE, "playstate")) {
-            int ps = optInt(ex, "playstate", 1);
-            s.playing = (ps == 1);
-            s.lastTimeSampleAtMs = nowRealtimeMs;
+            int ps = optInt(ex, "playstate", -1);
+            if (ps == 0 || ps == 1) {
+                if (!gotCurTime && !sourceSwitched && base.playing && ps == 0) {
+                    s.elapsedMs = base.interpolatedElapsedMs(nowRealtimeMs);
+                }
+                s.playing = (ps == 1);
+                s.lastTimeSampleAtMs = nowRealtimeMs;
+            }
         } else if ("com.hkmc.pandora.widgetupdate".equals(action) && ex.containsKey("pandora_state")) {
-            s.playing = optInt(ex, "pandora_state", 0) == 1;
-            s.lastTimeSampleAtMs = nowRealtimeMs;
+            int ps = optInt(ex, "pandora_state", -1);
+            if (ps == 0 || ps == 1) {
+                if (!gotCurTime && !sourceSwitched && base.playing && ps == 0) {
+                    s.elapsedMs = base.interpolatedElapsedMs(nowRealtimeMs);
+                }
+                s.playing = (ps == 1);
+                s.lastTimeSampleAtMs = nowRealtimeMs;
+            }
         }
 
         // Artwork handling: OEM Music/USB explicitly passes "NULL" in artwork_uri to mean "keep existing or none; do not overwrite"
@@ -346,14 +379,21 @@ public final class NowPlayingNormalizer {
         }
         State s = base.copy();
         if (ex.containsKey("audio_total_time")) {
-            s.durationMs = Math.max(0L, optLong(ex, "audio_total_time", s.durationMs));
+            long tot = optLong(ex, "audio_total_time", -1L);
+            if (tot > 0L) {
+                s.durationMs = tot;
+                s.timeInvisible = false;
+            }
         }
         if (ex.containsKey("audio_current_time")) {
-            s.elapsedMs = Math.max(0L, optLong(ex, "audio_current_time", s.elapsedMs));
-            if (s.durationMs > 0L && s.elapsedMs > s.durationMs) {
-                s.elapsedMs = s.durationMs;
+            long cur = optLong(ex, "audio_current_time", -1L);
+            if (cur >= 0L) {
+                s.elapsedMs = cur;
+                if (s.durationMs > 0L && s.elapsedMs > s.durationMs) {
+                    s.elapsedMs = s.durationMs;
+                }
+                s.lastTimeSampleAtMs = nowRealtimeMs;
             }
-            s.lastTimeSampleAtMs = nowRealtimeMs;
         }
         return s;
     }

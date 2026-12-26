@@ -6,6 +6,7 @@ import android.os.Parcel;
 import android.os.RemoteException;
 
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
+import com.gen5w.launcher.ipc.HybridEconomy;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
 
 import java.io.File;
@@ -98,6 +99,7 @@ final class DirectCarServiceBridge {
     private static final int FB_BCM_ON_PARK_BRAKE = 14;
     private static final int FB_BCM_ON_GEAR_INFO = 19;
     private static final int FB_BCM_ON_REMOTE_HEAT = 20;
+    private static final int FB_BCM_ON_SPEED_UNIT = 27;
     private static final int FB_BCM_ON_WINDOW_OPEN = 30;
     private static final int FB_BCM_ON_DIGITAL_KEY = 37;
     private static final int FB_BCM_ON_MODEM_INFO = 39;
@@ -199,6 +201,7 @@ final class DirectCarServiceBridge {
     private volatile int txBcmParkBrake = -1;
     private volatile int txBcmGearInfo = -1;
     private volatile int txBcmRemoteHeat = -1;
+    private volatile int txBcmSpeedUnit = -1;
     private volatile int txBcmWindowOpen = -1;
     private volatile int txBcmDigitalKey = -1;
     private volatile int txBcmModemInfo = -1;
@@ -206,6 +209,7 @@ final class DirectCarServiceBridge {
     private volatile int txBcmSunroof = -1;
     private volatile int txBcmCdm = -1;
     private volatile int bcmCdmState = -1;
+    private volatile int bcmSpeedUnit = -1;
 
     private volatile int bcmUnlockFl = -1;
     private volatile int bcmUnlockFr = -1;
@@ -312,6 +316,8 @@ final class DirectCarServiceBridge {
         out.put("conditioning.state", conditioningState);
     }
 
+    private HybridEconomy economy;
+
     void pollExtended(Map<String, String> out) {
         pollExtended(out, Collections.<String>emptySet());
     }
@@ -397,6 +403,18 @@ final class DirectCarServiceBridge {
             out.put("hv.battery_temp_min", String.valueOf(clusterPackTempMinC));
         }
 
+        if (HybridEconomy.requested(demandKeys)) {
+            if (economy == null) {
+                economy = HybridEconomy.discover(getInterfaceLoader(false));
+            }
+            economy.sample(demandKeys, new HybridEconomy.Reader() {
+                @Override
+                public Integer read(int flag) {
+                    return getHevStatusRaw(flag);
+                }
+            }, out, nowMs);
+        }
+
         // Live Tire Pressure (PSI from CAN-FD 0x03A1 + status flags from HSCAN)
         pollTpms(out);
 
@@ -414,10 +432,34 @@ final class DirectCarServiceBridge {
         // BCM & USM: Doors, Locks, Trunk/Hatch, Hood, Seats, Windows, Sunroof, Conditioning indicator, EPB
         pollBodyAndSeats(out);
 
+        // Cluster / Vehicle distance & speed unit preference (0 = km, 1 = mi)
+        pollDistanceUnit(out);
+
         // Built-in Driver Profile (Driver 1 / Driver 2 / Guest)
         pollUserProfile(out, nowMs);
 
         out.put("conditioning.state", conditioningState);
+    }
+
+    private void pollDistanceUnit(Map<String, String> out) {
+        // OEM-verified 0 = km, 1 = mi across IUSMService.getDistanceSpeedUnit (RightScreenHome),
+        // IBCMService.getSpeedUnit / IBCMListener.onSpeedUnitChanged, and ITM_HSCANService.getSpeedUnit.
+        Integer unit = callIntNoArg(SVC_USM, IFACE_USM, "getDistanceSpeedUnit", false);
+        if (unit == null || (unit != 0 && unit != 1)) {
+            unit = callIntNoArg(SVC_BCM, IFACE_BCM, "getSpeedUnit", false);
+        }
+        if (unit == null || (unit != 0 && unit != 1)) {
+            int cb = bcmSpeedUnit;
+            if (cb == 0 || cb == 1) {
+                unit = Integer.valueOf(cb);
+            }
+        }
+        if (unit == null || (unit != 0 && unit != 1)) {
+            unit = callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getSpeedUnit", true);
+        }
+        if (unit != null && (unit == 0 || unit == 1)) {
+            out.put("distance.unit", unit == 1 ? "mi" : "km");
+        }
     }
 
     private void pollUserProfile(Map<String, String> out, long nowMs) {
@@ -1102,10 +1144,19 @@ final class DirectCarServiceBridge {
             return new CommandReply(ok, ok ? (nextRecirc ? "Recirculate Air" : "Fresh Air Intake") : "DATC unavailable");
         }
         if ("climate_sync_toggle".equals(cmd) || "climate_sync_on".equals(cmd) || "climate_sync_off".equals(cmd)) {
+            boolean curSync;
+            Float liveSync = callDatcStatus(22);
+            if (liveSync != null && !Float.isNaN(liveSync) && liveSync >= 0f) {
+                curSync = (Math.round(liveSync) == 1);
+            } else {
+                curSync = "1".equals(snap.get("climate.sync"));
+            }
             boolean nextSync = "climate_sync_on".equals(cmd)
-                    || ("climate_sync_toggle".equals(cmd) && !"1".equals(snap.get("climate.sync")));
-            // SyncDispMode: ON = 1, OFF = 2
-            boolean ok = callDatcSetVr(22, nextSync ? 1 : 2, 0) || callDatcSetFront(22, nextSync ? 1 : 2);
+                    || ("climate_sync_toggle".equals(cmd) && !curSync);
+            // MICOM SyncSet (flag 22 / 0x16): write polarity is 2 = ON, 1 = OFF (stock SYNC button values;
+            // opposite of getVRClimateStatus(22) read-back where 1 = ON).
+            int syncVal = nextSync ? 2 : 1;
+            boolean ok = callDatcSetFront(22, syncVal) || callDatcSetVr(22, syncVal, 0);
             return new CommandReply(ok, ok ? ("Dual-Zone SYNC " + (nextSync ? "ON" : "OFF")) : "DATC unavailable");
         }
         if ("climate_driver_only_toggle".equals(cmd) || "climate_driver_only_on".equals(cmd) || "climate_driver_only_off".equals(cmd)) {
@@ -1692,6 +1743,7 @@ final class DirectCarServiceBridge {
             txBcmParkBrake = resolveListenerTx(IFACE_BCM_LISTENER, "onParkBrakeStatusChanged", FB_BCM_ON_PARK_BRAKE);
             txBcmGearInfo = resolveListenerTx(IFACE_BCM_LISTENER, "onGearStatusInfoChanged", FB_BCM_ON_GEAR_INFO);
             txBcmRemoteHeat = resolveListenerTx(IFACE_BCM_LISTENER, "onRemoteTeleHeatingStatusChanged", FB_BCM_ON_REMOTE_HEAT);
+            txBcmSpeedUnit = resolveListenerTx(IFACE_BCM_LISTENER, "onSpeedUnitChanged", FB_BCM_ON_SPEED_UNIT);
             txBcmWindowOpen = resolveListenerTx(IFACE_BCM_LISTENER, "onWindowOpenStateChanged", FB_BCM_ON_WINDOW_OPEN);
             txBcmDigitalKey = resolveListenerTx(IFACE_BCM_LISTENER, "onDigitalKeyDataChanged", FB_BCM_ON_DIGITAL_KEY);
             txBcmModemInfo = resolveListenerTx(IFACE_BCM_LISTENER, "onModemInfoChanged", FB_BCM_ON_MODEM_INFO);
@@ -1929,8 +1981,8 @@ final class DirectCarServiceBridge {
     private boolean isHandledBcmCode(int code) {
         return code == txBcmDoorAll || code == txBcmDoorLock || code == txBcmSeatHeat
                 || code == txBcmSeatVent || code == txBcmParkBrake || code == txBcmRemoteHeat
-                || code == txBcmWindowOpen || code == txBcmBattCond || code == txBcmSunroof
-                || code == txBcmCdm;
+                || code == txBcmSpeedUnit || code == txBcmWindowOpen || code == txBcmBattCond
+                || code == txBcmSunroof || code == txBcmCdm;
     }
 
     private void handleBcmCallback(int code, Parcel data) {
@@ -1960,6 +2012,8 @@ final class DirectCarServiceBridge {
         } else if (code == txBcmRemoteHeat) {
             bcmWheelHeat = data.readInt();
             bcmDefogger = data.readInt();
+        } else if (code == txBcmSpeedUnit) {
+            bcmSpeedUnit = data.readInt();
         } else if (code == txBcmWindowOpen) {
             bcmWdwFl = data.readInt();
             bcmWdwFr = data.readInt();
