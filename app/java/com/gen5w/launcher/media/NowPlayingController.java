@@ -17,6 +17,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.Parcel;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 
@@ -54,6 +55,8 @@ public final class NowPlayingController {
 
     private static final int ART_MAX_DIM_PX = 320;
     private static final int MAX_URI_ART_BYTES = 4 * 1024 * 1024;
+    private static final long REMOTE_BIND_TIMEOUT_MS = 700L;
+    private static final long REMOTE_BIND_COOLDOWN_MS = 10_000L;
 
     // Verified from Launcher_WP3 Q/ae/aq/ay/bn onClick: 1 = NEXT, 2 = PREV, 3 = PLAY_PAUSE
     private static final int REMOTE_CMD_NEXT = 1;
@@ -76,6 +79,14 @@ public final class NowPlayingController {
         @Override
         public Thread newThread(Runnable r) {
             Thread t = new Thread(r, "gen5w-album-art");
+            t.setDaemon(true);
+            return t;
+        }
+    });
+    private final ExecutorService remoteCmdExecutor = Executors.newSingleThreadExecutor(new ThreadFactory() {
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "gen5w-media-cmd");
             t.setDaemon(true);
             return t;
         }
@@ -104,22 +115,48 @@ public final class NowPlayingController {
         }
     };
 
-    private static final class RemoteMediaSlot implements ServiceConnection {
+    private final class RemoteMediaSlot implements ServiceConnection {
         final String action;
         final String stubClassName;
-        IBinder binder;
-        Object ifaceProxy;
-        Method sendCmdMethod;
-        boolean bound;
-        Integer pendingCmd;
+        final String interfaceDescriptor;
+        final String packageHint;
+        volatile IBinder binder;
+        volatile Object ifaceProxy;
+        volatile Method sendCmdMethod;
+        volatile boolean bound;
+        volatile boolean binding;
+        volatile int bindSeq;
+        volatile long bindStartedAtMs;
+        volatile long bindFailedUntilMs;
+        volatile Runnable bindTimeoutRunnable;
+        volatile Integer pendingCmd;
+        volatile int pendingFallbackKeyCode;
+        volatile String pendingFallbackSvcCmd;
 
-        RemoteMediaSlot(String action, String stubClassName) {
+        RemoteMediaSlot(String action, String stubClassName, String packageHint) {
             this.action = action;
             this.stubClassName = stubClassName;
+            this.interfaceDescriptor = stubClassName.endsWith("$Stub")
+                    ? stubClassName.substring(0, stubClassName.length() - 5)
+                    : stubClassName;
+            this.packageHint = packageHint;
+        }
+
+        void cancelBindTimeout() {
+            Runnable r = this.bindTimeoutRunnable;
+            this.bindTimeoutRunnable = null;
+            if (r != null) {
+                mainHandler.removeCallbacks(r);
+            }
         }
 
         @Override
         public void onServiceConnected(ComponentName name, IBinder service) {
+            cancelBindTimeout();
+            this.bindSeq++;
+            this.binding = false;
+            this.bindStartedAtMs = 0L;
+            this.bindFailedUntilMs = 0L;
             this.binder = service;
             this.ifaceProxy = null;
             this.sendCmdMethod = null;
@@ -134,31 +171,92 @@ public final class NowPlayingController {
                         this.sendCmdMethod = m;
                     }
                 } catch (Throwable ignored) {
+                    // Fallback to direct raw Binder Parcel transaction 1 (sendCommand(int, int))
                 }
             }
             Integer queued = this.pendingCmd;
+            int fbKey = this.pendingFallbackKeyCode;
+            String fbSvc = this.pendingFallbackSvcCmd;
             this.pendingCmd = null;
+            this.pendingFallbackKeyCode = 0;
+            this.pendingFallbackSvcCmd = null;
             if (queued != null) {
-                invokeSendCommand(queued.intValue());
+                if (service == null || !dispatchAsync(queued.intValue(), fbKey, fbSvc)) {
+                    dispatchFallbackMediaCommand(fbKey, fbSvc);
+                }
             }
         }
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
+            cancelBindTimeout();
+            this.bindSeq++;
+            this.binding = false;
+            this.bindStartedAtMs = 0L;
             this.binder = null;
             this.ifaceProxy = null;
             this.sendCmdMethod = null;
         }
 
-        boolean invokeSendCommand(int cmd) {
-            if (ifaceProxy != null && sendCmdMethod != null && binder != null && binder.isBinderAlive()) {
+        boolean isConnected() {
+            IBinder b = this.binder;
+            return b != null && b.isBinderAlive();
+        }
+
+        boolean dispatchAsync(final int cmd, final int fallbackKeyCode, final String fallbackSvcCmd) {
+            final IBinder b = this.binder;
+            if (b == null || !b.isBinderAlive()) {
+                this.binder = null;
+                this.ifaceProxy = null;
+                this.sendCmdMethod = null;
+                return false;
+            }
+            final Object proxy = this.ifaceProxy;
+            final Method method = this.sendCmdMethod;
+            try {
+                remoteCmdExecutor.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (invokeSendCommandSync(b, proxy, method, cmd)) {
+                            return;
+                        }
+                        if (!b.isBinderAlive()) {
+                            binder = null;
+                            ifaceProxy = null;
+                            sendCmdMethod = null;
+                        }
+                        dispatchFallbackMediaCommand(fallbackKeyCode, fallbackSvcCmd);
+                    }
+                });
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        private boolean invokeSendCommandSync(IBinder b, Object proxy, Method method, int cmd) {
+            if (proxy != null && method != null) {
                 try {
-                    sendCmdMethod.invoke(ifaceProxy, Integer.valueOf(cmd), Integer.valueOf(0));
+                    method.invoke(proxy, Integer.valueOf(cmd), Integer.valueOf(0));
                     return true;
                 } catch (Throwable ignored) {
                 }
             }
-            return false;
+            Parcel data = Parcel.obtain();
+            Parcel reply = Parcel.obtain();
+            try {
+                data.writeInterfaceToken(interfaceDescriptor);
+                data.writeInt(cmd);
+                data.writeInt(0);
+                boolean ok = b.transact(IBinder.FIRST_CALL_TRANSACTION, data, reply, 0);
+                reply.readException();
+                return ok;
+            } catch (Throwable ignored) {
+                return false;
+            } finally {
+                data.recycle();
+                reply.recycle();
+            }
         }
     }
 
@@ -170,22 +268,28 @@ public final class NowPlayingController {
     private void initRemoteSlots() {
         remoteSlots.put("carplay", new RemoteMediaSlot(
                 "android.intent.action.REMOTE_CARPLAY_SERVICE",
-                "com.hkmc.remote.media.IRemoteCarPlayService$Stub"));
+                "com.hkmc.remote.media.IRemoteCarPlayService$Stub",
+                "com.daudio.app.dipo"));
         remoteSlots.put("android_auto", new RemoteMediaSlot(
                 "android.intent.action.REMOTE_ANDROID_AUTO_SERVICE",
-                "com.hkmc.remote.media.IRemoteAndroidAutoService$Stub"));
+                "com.hkmc.remote.media.IRemoteAndroidAutoService$Stub",
+                null));
         remoteSlots.put("usb_music", new RemoteMediaSlot(
                 "android.intent.action.REMOTE_MUSIC_SERVICE",
-                "com.hkmc.remote.media.IRemoteMusicService$Stub"));
+                "com.hkmc.remote.media.IRemoteMusicService$Stub",
+                null));
         remoteSlots.put("nature_sound", new RemoteMediaSlot(
                 "android.intent.action.REMOTE_NATURE_SOUND_SERVICE",
-                "com.hkmc.remote.media.IRemoteNatureSoundService$Stub"));
+                "com.hkmc.remote.media.IRemoteNatureSoundService$Stub",
+                null));
         remoteSlots.put("carlife", new RemoteMediaSlot(
                 "android.intent.action.REMOTE_CARLIFE_SERVICE",
-                "com.hkmc.remote.media.IRemoteCarLifeService$Stub"));
+                "com.hkmc.remote.media.IRemoteCarLifeService$Stub",
+                null));
         remoteSlots.put("radio", new RemoteMediaSlot(
                 "android.intent.action.REMOTE_RADIO_SERVICE",
-                "com.hkmc.remote.media.IRemoteRadioService$Stub"));
+                "com.hkmc.remote.media.IRemoteRadioService$Stub",
+                null));
         remoteSlots.put("sxm", remoteSlots.get("radio"));
     }
 
@@ -245,17 +349,29 @@ public final class NowPlayingController {
             receiverRegistered = false;
         }
         for (RemoteMediaSlot slot : remoteSlots.values()) {
-            if (slot != null && slot.bound) {
-                try {
-                    appContext.unbindService(slot);
-                } catch (Throwable ignored) {
+            if (slot != null) {
+                slot.cancelBindTimeout();
+                slot.bindSeq++;
+                slot.pendingCmd = null;
+                slot.pendingFallbackKeyCode = 0;
+                slot.pendingFallbackSvcCmd = null;
+                slot.binding = false;
+                slot.bindStartedAtMs = 0L;
+                slot.bindFailedUntilMs = 0L;
+                if (slot.bound) {
+                    try {
+                        appContext.unbindService(slot);
+                    } catch (Throwable ignored) {
+                    }
+                    slot.bound = false;
                 }
-                slot.bound = false;
                 slot.binder = null;
                 slot.ifaceProxy = null;
+                slot.sendCmdMethod = null;
             }
         }
         artDecodeExecutor.shutdownNow();
+        remoteCmdExecutor.shutdownNow();
     }
 
     private void handleBroadcastIntent(Intent intent) {
@@ -437,6 +553,9 @@ public final class NowPlayingController {
         }
 
         String src = currentState.sourceId;
+        int keyCode = isNext ? KeyEvent.KEYCODE_MEDIA_NEXT
+                : (isPrev ? KeyEvent.KEYCODE_MEDIA_PREVIOUS : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+        String svcCmd = isNext ? "media_next" : (isPrev ? "media_prev" : "media_play_pause");
         boolean handledByOem = false;
 
         if ("radio".equals(src) || "sxm".equals(src)) {
@@ -445,7 +564,7 @@ public final class NowPlayingController {
                 handledByOem = true;
             } else {
                 int rCmd = isNext ? RADIO_CMD_NEXT : RADIO_CMD_PREV;
-                handledByOem = sendRemoteSlotCommand(remoteSlots.get("radio"), rCmd);
+                handledByOem = sendRemoteSlotCommand(remoteSlots.get("radio"), rCmd, keyCode, svcCmd);
             }
         } else if ("bt_audio".equals(src)) {
             int btCmd = isNext ? BT_CMD_NEXT
@@ -453,18 +572,18 @@ public final class NowPlayingController {
             handledByOem = sendBtAvrcpCommand(btCmd);
         } else if (remoteSlots.containsKey(src)) {
             int mCmd = isNext ? REMOTE_CMD_NEXT : (isPrev ? REMOTE_CMD_PREV : REMOTE_CMD_PLAY_PAUSE);
-            handledByOem = sendRemoteSlotCommand(remoteSlots.get(src), mCmd);
+            handledByOem = sendRemoteSlotCommand(remoteSlots.get(src), mCmd, keyCode, svcCmd);
         }
 
         if (!handledByOem) {
-            int keyCode = isNext ? KeyEvent.KEYCODE_MEDIA_NEXT
-                    : (isPrev ? KeyEvent.KEYCODE_MEDIA_PREVIOUS : KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
-            dispatchAudioManagerMediaKey(keyCode);
-            String svcCmd = isNext ? "media_next" : (isPrev ? "media_prev" : "media_play_pause");
-            SwitcherClient.sendCarCommandAsync(svcCmd, "", null);
+            dispatchFallbackMediaCommand(keyCode, svcCmd);
         }
 
-        if (isPlayPause && currentState.hasActiveMedia()) {
+        // Only flip playing optimistically for live radio/SXM mute toggles (which do not emit a
+        // widgetupdate broadcast on muteAV). For CarPlay and other track-based sources, wait for
+        // the authoritative playstate broadcast so we never freeze the progress bar if the remote
+        // endpoint ignores a play/pause request.
+        if (isPlayPause && ("radio".equals(src) || "sxm".equals(src)) && currentState.hasActiveMedia()) {
             NowPlayingNormalizer.State optimistic = currentState.copy();
             optimistic.playing = !currentState.playing;
             optimistic.lastTimeSampleAtMs = SystemClock.elapsedRealtime();
@@ -478,6 +597,12 @@ public final class NowPlayingController {
                 requestWidgetUpdate();
             }
         }, 250L);
+        mainHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                requestWidgetUpdate();
+            }
+        }, 750L);
         return true;
     }
 
@@ -536,12 +661,44 @@ public final class NowPlayingController {
         }
     }
 
-    private boolean ensureRemoteSlotBound(RemoteMediaSlot slot) {
+    private void dispatchFallbackMediaCommand(int keyCode, String svcCmd) {
+        if (keyCode != 0) {
+            dispatchAudioManagerMediaKey(keyCode);
+        }
+        if (svcCmd != null && !svcCmd.isEmpty()) {
+            SwitcherClient.sendCarCommandAsync(svcCmd, "", null);
+        }
+    }
+
+    private boolean ensureRemoteSlotBound(final RemoteMediaSlot slot) {
         if (slot == null) {
             return false;
         }
-        if (slot.ifaceProxy != null && slot.binder != null && slot.binder.isBinderAlive()) {
+        if (slot.isConnected()) {
             return true;
+        }
+        long nowMs = SystemClock.elapsedRealtime();
+        if (slot.binding) {
+            if (slot.bindStartedAtMs > 0L && (nowMs - slot.bindStartedAtMs) < REMOTE_BIND_TIMEOUT_MS) {
+                return true;
+            }
+            // Defensive cleanup if timeout handler has not yet fired
+            slot.cancelBindTimeout();
+            slot.bindSeq++;
+            slot.binding = false;
+            slot.bindStartedAtMs = 0L;
+            slot.bindFailedUntilMs = nowMs + REMOTE_BIND_COOLDOWN_MS;
+            if (slot.bound) {
+                try {
+                    appContext.unbindService(slot);
+                } catch (Throwable ignored) {
+                }
+                slot.bound = false;
+            }
+            return false;
+        }
+        if (slot.bindFailedUntilMs > 0L && nowMs < slot.bindFailedUntilMs) {
+            return false;
         }
         try {
             Intent bindIntent = new Intent(slot.action);
@@ -551,10 +708,46 @@ public final class NowPlayingController {
                 bindIntent.setComponent(new ComponentName(
                         matches.get(0).serviceInfo.packageName,
                         matches.get(0).serviceInfo.name));
+            } else if (slot.packageHint != null && !slot.packageHint.isEmpty()) {
+                bindIntent.setPackage(slot.packageHint);
             }
             boolean ok = appContext.bindService(bindIntent, slot, Context.BIND_AUTO_CREATE);
             if (ok) {
                 slot.bound = true;
+                slot.binding = true;
+                slot.bindStartedAtMs = nowMs;
+                slot.cancelBindTimeout();
+                final int seq = ++slot.bindSeq;
+                Runnable timeoutTask = new Runnable() {
+                    @Override
+                    public void run() {
+                        if (slot.bindSeq != seq || !slot.binding || slot.isConnected()) {
+                            return;
+                        }
+                        slot.bindTimeoutRunnable = null;
+                        slot.binding = false;
+                        slot.bindStartedAtMs = 0L;
+                        slot.bindFailedUntilMs = SystemClock.elapsedRealtime() + REMOTE_BIND_COOLDOWN_MS;
+                        if (slot.bound) {
+                            try {
+                                appContext.unbindService(slot);
+                            } catch (Throwable ignored) {
+                            }
+                            slot.bound = false;
+                        }
+                        Integer queued = slot.pendingCmd;
+                        int fbKey = slot.pendingFallbackKeyCode;
+                        String fbSvc = slot.pendingFallbackSvcCmd;
+                        slot.pendingCmd = null;
+                        slot.pendingFallbackKeyCode = 0;
+                        slot.pendingFallbackSvcCmd = null;
+                        if (queued != null) {
+                            dispatchFallbackMediaCommand(fbKey, fbSvc);
+                        }
+                    }
+                };
+                slot.bindTimeoutRunnable = timeoutTask;
+                mainHandler.postDelayed(timeoutTask, REMOTE_BIND_TIMEOUT_MS);
             }
             return ok;
         } catch (Throwable ignored) {
@@ -562,15 +755,23 @@ public final class NowPlayingController {
         }
     }
 
-    private boolean sendRemoteSlotCommand(RemoteMediaSlot slot, int cmd) {
+    private boolean sendRemoteSlotCommand(RemoteMediaSlot slot, int cmd, int fallbackKeyCode, String fallbackSvcCmd) {
         if (slot == null) {
             return false;
         }
-        if (slot.invokeSendCommand(cmd)) {
+        if (slot.dispatchAsync(cmd, fallbackKeyCode, fallbackSvcCmd)) {
             return true;
         }
         slot.pendingCmd = Integer.valueOf(cmd);
-        return ensureRemoteSlotBound(slot);
+        slot.pendingFallbackKeyCode = fallbackKeyCode;
+        slot.pendingFallbackSvcCmd = fallbackSvcCmd;
+        boolean ok = ensureRemoteSlotBound(slot);
+        if (!ok) {
+            slot.pendingCmd = null;
+            slot.pendingFallbackKeyCode = 0;
+            slot.pendingFallbackSvcCmd = null;
+        }
+        return ok;
     }
 
     private void ensureBtAvrcpProxy() {

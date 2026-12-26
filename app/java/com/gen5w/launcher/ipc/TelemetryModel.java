@@ -357,6 +357,7 @@ public final class TelemetryModel {
 
     private Snapshot maybeBuildChangedSnapshotLocked(boolean connected, String err) {
         long nowMs = SystemClock.elapsedRealtime();
+        HybridEconomy.expire(mergedValues, nowMs);
         boolean sameState = (connected == lastDeliveredConnected)
                 && err.equals(lastDeliveredError)
                 && mergedValues.equals(lastDeliveredValues);
@@ -384,6 +385,7 @@ public final class TelemetryModel {
             if (cached.ok && !cached.values.isEmpty()) {
                 switcherEverSucceeded = true;
                 switcherConsecutiveMisses = 0;
+                HybridEconomy.clear(mergedValues);
                 mergeValidReadingsLocked(mergedValues, cached.values);
                 return maybeBuildChangedSnapshotLocked(true, "");
             }
