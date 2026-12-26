@@ -22,6 +22,8 @@ public abstract class LayoutNode {
     public IndicatorStyle indicator;
     public AnimationSpec animation = new AnimationSpec();
     public ActionSpec action = new ActionSpec();
+    public String visibleWhen = "";
+    public String hideMode = "hidden"; // hidden (View.INVISIBLE) | collapse (View.GONE)
 
     protected void parseCommon(JSONObject obj) {
         if (obj == null) {
@@ -56,6 +58,13 @@ public abstract class LayoutNode {
         }
         animation = AnimationSpec.fromJson(obj.optJSONObject("animation"));
         action = ActionSpec.fromJson(obj.optJSONObject("action"));
+        if (!obj.isNull("visibleWhen")) {
+            visibleWhen = obj.optString("visibleWhen", visibleWhen);
+        }
+        if (!obj.isNull("hideMode")) {
+            String rawHide = obj.optString("hideMode", hideMode);
+            hideMode = "collapse".equalsIgnoreCase(rawHide == null ? "" : rawHide.trim()) ? "collapse" : "hidden";
+        }
     }
 
     public static void parseInsets(Object raw, int[] out) {

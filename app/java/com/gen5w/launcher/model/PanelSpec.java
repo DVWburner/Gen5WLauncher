@@ -13,6 +13,7 @@ public final class PanelSpec extends LayoutNode {
     public String layout = "flex_col"; // freeform | flex_row | flex_col | grid | pager
     public String pageTitle = "";
     public boolean showDots = true;
+    public boolean swipeEnabled = true;
     public int columns = 3;
     public int rows = 2;
     public int gapPx = 16;
@@ -36,6 +37,9 @@ public final class PanelSpec extends LayoutNode {
         p.layout = obj.optString("layout", p.layout);
         p.pageTitle = obj.optString("pageTitle", obj.optString("title", ""));
         p.showDots = obj.optBoolean("showDots", true);
+        if (!obj.isNull("swipeEnabled")) {
+            p.swipeEnabled = obj.optBoolean("swipeEnabled", true);
+        }
         p.columns = clampTracks(obj.optInt("columns", p.columns));
         p.rows = clampTracks(obj.optInt("rows", p.rows));
         p.gapPx = Math.max(0, obj.optInt("gapPx", p.gapPx));
