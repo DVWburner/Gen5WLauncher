@@ -72,14 +72,14 @@ public static class WhatsNewTracker
 
     public static IReadOnlyList<WhatsNewHighlight> Highlights { get; } = new List<WhatsNewHighlight>
     {
+        new("NEW", "EV Utility Mode Control & Status",
+            "Toggle or set EV Utility Mode from any button (utility_mode_toggle / _on / _off) with PARK & EV Ready safety checks and the live hv.utility_mode sensor."),
         new("NEW", "Conditional Show/Hide Rules",
-            "Show or hide any widget or panel based on live car state with one-click \"Show When\" presets, an inline ? guide, and instant canvas preview."),
+            "Show or hide any widget or panel based on live car state with one-click \"Show When\" presets (including Utility Mode Active), an inline ? guide, and instant canvas preview."),
         new("NEW", "Button-Only Pages",
             "Uncheck \"Swipeable\" on any page to keep goto_page sub-pages out of normal swipe loops and page indicators."),
-        new("NEW", "Hybrid Fuel Economy Sensors",
-            "Add live hev.average and hev.secondary readouts with automatic car units or explicit MPG, km/L, and L/100km display."),
-        new("UPDATED", "Automatic Car Units",
-            "Speed, odometer, range, and temperature widgets now automatically follow your car's live °C/°F and mi/km settings."),
+        new("NEW", "Hybrid Fuel Economy & Auto Car Units",
+            "Track live hev.average and hev.secondary fuel economy and automatically follow your car's live °C/°F and mi/km settings."),
         new("FIXED", "Windows Up/Down, Climate Sync & CarPlay Fixes",
             "Fixed inverted Windows Up/Down and Climate Sync controls, plus CarPlay track timers and play/pause reliability.")
     };

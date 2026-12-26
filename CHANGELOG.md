@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.6.5 — 2026-12-26
+
+### EV Utility Mode Control & Live Status
+- **Native EV Utility Mode Commands & Status (`UtilityModeSpec`, `DirectCarServiceBridge`, `TelemetryModel`, `LayoutEngine`, `MainActivity`, `AppLauncher`):**
+  - Added `utility_mode_toggle`, `utility_mode_on`, and `utility_mode_off` car commands wired directly to OEM `IHEVService.setUtilModeSet(int)` (`2 = ON`, `1 = OFF`) with live `VCU_UTILMODUSMSTA` (`0x50`) polling, `VCU_UTILMODWRNMSGSTA` (`0x51`) refusal detection, and post-pulse VCU status feedback toasts.
+  - Enforces fail-closed PARK (`gear.park == 1`) and EV READY (`VCU_RDY == 1`) safety preconditions before engaging Utility Mode.
+  - Added the `hv.utility_mode` binary telemetry sensor (`ON` / `OFF`) with active-state widget highlighting and `visibleWhen` rule support, locked down with host unit tests in `ThemeStoreHostTest` and `VisibilityRuleEvaluatorTest`.
+- **Gen5W Studio (Windows & macOS) Parity (`PresetCatalog`, `StudioCanvasControl`, `MainWindow`, `AiThemeContextBuilder`):**
+  - Added **Utility Mode (Toggle)**, **Utility Mode ON**, and **Utility Mode OFF** presets under **LIVE CAR CONTROLS — EV & CHARGING**, the `hv.utility_mode` sensor (**113 sensors total**), the **Utility Mode Active** visibility quick preset, live Utility Mode simulation on both Windows and macOS Studio, and synced AI Theme Context documentation.
+
+---
+
 ## v0.6.4 — 2026-12-26
 
 ### Hybrid (HEV / PHEV) Fuel Economy Sensors (PR #11 — thanks `@GornyAlex` & Issue #14)
