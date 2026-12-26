@@ -46,6 +46,7 @@ public final class VisibilityRuleEvaluatorTest {
         m.put("door.any_open", ResolvedValue.of("0", "ALL CLOSED", 0.0, true));
         m.put("door.fl", ResolvedValue.of("1", "OPEN", 1.0, true));
         m.put("climate.on", ResolvedValue.of("1", "ON", 1.0, true));
+        m.put("hv.utility_mode", ResolvedValue.of("0", "OFF", 0.0, true));
         m.put("media.playing", ResolvedValue.of("1", "PLAYING", 1.0, true));
         m.put("media.source", ResolvedValue.ofText("CarPlay", "CarPlay"));
         m.put("media.album", ResolvedValue.of("", "", Double.NaN, false));
@@ -113,6 +114,13 @@ public final class VisibilityRuleEvaluatorTest {
         check(VisibilityRuleEvaluator.evaluate("gear.park", res), "gear.park=1 must be truthy");
         check(!VisibilityRuleEvaluator.evaluate("!gear.park", res), "!gear.park must be false when parked");
         check(VisibilityRuleEvaluator.evaluate("charging", res), "charging=1 must be truthy");
+        check(!VisibilityRuleEvaluator.evaluate("hv.utility_mode", res), "hv.utility_mode=0 must be falsy");
+        check(!VisibilityRuleEvaluator.evaluate("hv.utility_mode == ON", res), "hv.utility_mode == ON must be false when OFF");
+        check(VisibilityRuleEvaluator.evaluate("hv.utility_mode == OFF", res), "hv.utility_mode == OFF must be true when OFF");
+        m.put("hv.utility_mode", ResolvedValue.of("1", "ON", 1.0, true));
+        check(VisibilityRuleEvaluator.evaluate("hv.utility_mode", res), "hv.utility_mode=1 must be truthy");
+        check(VisibilityRuleEvaluator.evaluate("hv.utility_mode == ON", res), "hv.utility_mode == ON must be true when ON");
+        check(!VisibilityRuleEvaluator.evaluate("hv.utility_mode == OFF", res), "hv.utility_mode == OFF must be false when ON");
         System.out.println("ok  Bare truthy checks and ! / NOT negation verified");
     }
 

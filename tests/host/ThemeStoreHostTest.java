@@ -2,6 +2,7 @@ import com.gen5w.launcher.ipc.AppSearchMatcher;
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.ipc.NowPlayingNormalizer;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
+import com.gen5w.launcher.ipc.UtilityModeSpec;
 import com.gen5w.launcher.ipc.WindowCommandSpec;
 import com.gen5w.launcher.render.SafeThemeZipExtractor;
 import com.gen5w.launcher.store.StoreThemeListing;
@@ -82,6 +83,7 @@ public final class ThemeStoreHostTest {
             testDriverProfileNormalizer();
             testSwipeEnabledAndVisibilitySchemaParsing();
             testWindowCommandPolarity();
+            testUtilityModeSpec();
             if (runLive) {
                 testLiveStoreEndpoint(tmpRoot);
             }
@@ -945,6 +947,74 @@ public final class ThemeStoreHostTest {
         check(WindowCommandSpec.resolve("door_lock") == null && WindowCommandSpec.resolve("window_unknown") == null,
                 "Non-window commands must resolve to null");
         System.out.println("ok  Window command polarity verified against Gen5WDigitalControlApp (all + FL/FR/RL/RR)");
+    }
+
+    private static void testUtilityModeSpec() {
+        // 1. Hardware-verified VCU_UTILMODUSMSTA (0x50) normalization: 2 -> "1" (ON), 1 -> "0" (OFF), others -> null
+        check("1".equals(UtilityModeSpec.normalizeStatusToBinary(Integer.valueOf(2))),
+                "VCU_UTILMODUSMSTA=2 must normalize to \"1\"");
+        check("0".equals(UtilityModeSpec.normalizeStatusToBinary(Integer.valueOf(1))),
+                "VCU_UTILMODUSMSTA=1 must normalize to \"0\"");
+        check(UtilityModeSpec.normalizeStatusToBinary(Integer.valueOf(0)) == null
+                && UtilityModeSpec.normalizeStatusToBinary(Integer.valueOf(3)) == null
+                && UtilityModeSpec.normalizeStatusToBinary(Integer.valueOf(0xFF)) == null
+                && UtilityModeSpec.normalizeStatusToBinary(Integer.valueOf(0xFFFF)) == null
+                && UtilityModeSpec.normalizeStatusToBinary(Integer.valueOf(-1)) == null
+                && UtilityModeSpec.normalizeStatusToBinary(null) == null,
+                "Invalid/uninitialized VCU_UTILMODUSMSTA values must normalize to null");
+
+        // 2. Command matching, toggle resolution, & setUtilModeSet(int) polarity (2=ON, 1=OFF)
+        check(UtilityModeSpec.isCommand("utility_mode_toggle")
+                && UtilityModeSpec.isCommand("utility_mode_on")
+                && UtilityModeSpec.isCommand("utility_mode_off")
+                && UtilityModeSpec.isCommand(" UTILITY_MODE_ON ")
+                && !UtilityModeSpec.isCommand("precondition_toggle")
+                && !UtilityModeSpec.isCommand(null),
+                "UtilityModeSpec.isCommand classification mismatch");
+        check(UtilityModeSpec.resolveWantOn("utility_mode_on", false)
+                && UtilityModeSpec.resolveWantOn("utility_mode_on", true)
+                && !UtilityModeSpec.resolveWantOn("utility_mode_off", false)
+                && !UtilityModeSpec.resolveWantOn("utility_mode_off", true)
+                && UtilityModeSpec.resolveWantOn("utility_mode_toggle", false)
+                && !UtilityModeSpec.resolveWantOn("utility_mode_toggle", true),
+                "UtilityModeSpec.resolveWantOn resolution mismatch");
+        check(UtilityModeSpec.requestModeCode(true) == 2 && UtilityModeSpec.requestModeCode(false) == 1,
+                "IHEVService.setUtilModeSet polarity must be 2=ON, 1=OFF (matching Gen5WDigitalControlApp)");
+
+        // 3. Fail-closed PARK + EV READY preconditions when engaging Utility Mode
+        check(UtilityModeSpec.checkEngagePreconditions(null, Integer.valueOf(1)) != null,
+                "Unknown gear.park must fail closed when engaging Utility Mode");
+        check(UtilityModeSpec.checkEngagePreconditions(Boolean.FALSE, Integer.valueOf(1)) != null,
+                "Not in PARK must refuse engaging Utility Mode");
+        check(UtilityModeSpec.checkEngagePreconditions(Boolean.TRUE, Integer.valueOf(0)) != null,
+                "In PARK but EV READY=0 must refuse engaging Utility Mode");
+        check(UtilityModeSpec.checkEngagePreconditions(Boolean.TRUE, Integer.valueOf(1)) == null,
+                "In PARK and EV READY=1 must allow engaging Utility Mode");
+        check(UtilityModeSpec.checkEngagePreconditions(Boolean.TRUE, null) == null,
+                "In PARK with unreadable EV READY should defer final check to VCU");
+
+        // 4. VCU feedback interpretation matching Gen5WDigitalControlApp
+        UtilityModeSpec.FeedbackResult engaged = UtilityModeSpec.interpretFeedback(
+                true, Integer.valueOf(2), Integer.valueOf(0), Integer.valueOf(1));
+        check(engaged.ok && engaged.message.contains("ENGAGED"), "Expected ENGAGED feedback");
+
+        UtilityModeSpec.FeedbackResult refused = UtilityModeSpec.interpretFeedback(
+                true, Integer.valueOf(1), Integer.valueOf(2), Integer.valueOf(0));
+        check(!refused.ok && refused.message.contains("Conditions Not Met"), "Expected Conditions Not Met refusal");
+
+        UtilityModeSpec.FeedbackResult stayedOff = UtilityModeSpec.interpretFeedback(
+                true, Integer.valueOf(1), Integer.valueOf(0), Integer.valueOf(1));
+        check(!stayedOff.ok && stayedOff.message.contains("Stayed OFF"), "Expected Stayed OFF feedback");
+
+        UtilityModeSpec.FeedbackResult offDone = UtilityModeSpec.interpretFeedback(
+                false, Integer.valueOf(1), Integer.valueOf(0), Integer.valueOf(1));
+        check(offDone.ok && offDone.message.contains("OFF"), "Expected Off Sent (OFF) feedback");
+
+        UtilityModeSpec.FeedbackResult offStillOn = UtilityModeSpec.interpretFeedback(
+                false, Integer.valueOf(2), Integer.valueOf(0), Integer.valueOf(1));
+        check(offStillOn.ok && offStillOn.message.contains("Start button"), "Expected press Start button hint when still ON");
+
+        System.out.println("ok  UtilityModeSpec verified against Gen5WDigitalControlApp (0x50/0x51, polarity 2/1, PARK+READY guards & feedback)");
     }
 
     private static void checkSingleWindow(WindowCommandSpec s, String expectedMethod, int expectedCode, int slot) {

@@ -111,7 +111,8 @@ public static class PresetCatalog
         new("Trunk / Liftgate Open", "trunk.open"),
         new("Media Playing", "media.playing"),
         new("Low Battery (< 20%)", "hv.soc < 20"),
-        new("Climate On", "climate.on")
+        new("Climate On", "climate.on"),
+        new("Utility Mode Active", "hv.utility_mode")
     };
 
     public static IReadOnlyList<string> ThemeCategories { get; } = new List<string>
@@ -376,7 +377,12 @@ public static class PresetCatalog
         new("Audio Volume +", "car_cmd", "volume_up", "icons/volume.svg", "Vol +", "Increase Active Volume", "audio.volume"),
         new("Audio Volume -", "car_cmd", "volume_down", "icons/volume.svg", "Vol -", "Decrease Active Volume", "audio.volume"),
         new("Audio Mute Toggle", "car_cmd", "volume_mute_toggle", "icons/volume.svg", "Mute", "Toggle Media Mute", "audio.muted"),
-        new("HV Battery Preconditioning", "car_cmd", "precondition_toggle", "icons/battery.svg", "Precond", "Start / Stop Battery Heating", "hv.conditioning_active")
+
+        ActionPresetOption.Category("LIVE CAR CONTROLS — EV & CHARGING"),
+        new("HV Battery Preconditioning", "car_cmd", "precondition_toggle", "icons/battery.svg", "Precond", "Start / Stop Battery Heating", "hv.conditioning_active"),
+        new("Utility Mode (Toggle)", "car_cmd", "utility_mode_toggle", "icons/power.svg", "Utility Mode", "Toggle EV Utility Mode", "hv.utility_mode"),
+        new("Utility Mode ON", "car_cmd", "utility_mode_on", "icons/power.svg", "Utility ON", "Engage EV Utility Mode (Park)", "hv.utility_mode"),
+        new("Utility Mode OFF", "car_cmd", "utility_mode_off", "icons/power.svg", "Utility OFF", "Turn Off EV Utility Mode", "hv.utility_mode")
     };
 
     public static IReadOnlyList<string> BuiltInIcons { get; } = new List<string>
@@ -444,6 +450,7 @@ public static class PresetCatalog
         new("charging.remain_min", "Charging Time Remaining", "", 0, 600),
         new("hv.plug_state", "EV Charge Plug Connected (PLUGGED / UNPLUGGED)", "", 0, 2),
         new("hv.v2l_active", "Vehicle-to-Load V2L Active (ACTIVE / OFF)", "", 0, 1),
+        new("hv.utility_mode", "EV Utility Mode Active (ON / OFF)", "", 0, 1),
         new("hv.ready", "EV Ready Status (READY / STANDBY)", "", 0, 1),
         new("hv.conditioning", "Battery Conditioning Setting", "", 0, 2),
         new("hv.conditioning_active", "Battery Conditioning Active", "", 0, 1),

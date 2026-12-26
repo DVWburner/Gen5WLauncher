@@ -5105,7 +5105,49 @@ public partial class MainWindow : Window
             currentPack.Root.Children.Add(hevPanel);
             BindWholePack(hevPanel);
 
-            // 9) First-run What's New tracker persistence (first run = true, second same version = false, new version = true)
+            // 9) EV Utility Mode presets, telemetry sensor, AI Context docs, & live simulation/visibility rules
+            foreach (string utilCmd in new[] { "utility_mode_toggle", "utility_mode_on", "utility_mode_off" })
+            {
+                var preset = PresetCatalog.ActionPresets.FirstOrDefault(p => !p.IsHeader && p.ActionType == "car_cmd" && p.Cmd == utilCmd)
+                    ?? throw new InvalidOperationException($"PresetCatalog.ActionPresets missing car_cmd '{utilCmd}'.");
+                if (preset.DefaultSensorKey != "hv.utility_mode")
+                    throw new InvalidOperationException($"Utility Mode preset '{utilCmd}' must bind DefaultSensorKey='hv.utility_mode'.");
+            }
+            var utilSensor = PresetCatalog.TelemetrySensors.FirstOrDefault(s => !s.IsHeader && s.Key == "hv.utility_mode")
+                ?? throw new InvalidOperationException("PresetCatalog.TelemetrySensors missing 'hv.utility_mode'.");
+            if (utilSensor.DefaultMin != 0 || utilSensor.DefaultMax != 1)
+                throw new InvalidOperationException("hv.utility_mode sensor must have gauge range 0..1.");
+            if (!aiPrompt.Contains("utility_mode_toggle", StringComparison.Ordinal)
+                || !aiPrompt.Contains("utility_mode_on", StringComparison.Ordinal)
+                || !aiPrompt.Contains("utility_mode_off", StringComparison.Ordinal)
+                || !aiPrompt.Contains("`hv.utility_mode`", StringComparison.Ordinal))
+                throw new InvalidOperationException("AiThemeContextBuilder missing Utility Mode commands or hv.utility_mode sensor.");
+            var utilVisPanel = new LayoutNodeModel
+            {
+                Id = "util_mode_sim_panel",
+                Type = "panel",
+                Layout = "flex_row",
+                Height = 80,
+                Children = new List<LayoutNodeModel>
+                {
+                    new() { Id = "util_w_bare", Kind = "tile", Title = "Utility Active", TelemetryKey = "hv.utility_mode", VisibleWhen = "hv.utility_mode" },
+                    new() { Id = "util_w_eq_on", Kind = "tile", Title = "Utility ON", TelemetryKey = "hv.utility_mode", VisibleWhen = "hv.utility_mode == ON" }
+                }
+            };
+            currentPack.Root.Children.Add(utilVisPanel);
+            sim.UtilityMode = false;
+            BindWholePack(utilVisPanel);
+            if (StudioCanvas.EvaluateNodeVisibility(utilVisPanel.Children[0])
+                || StudioCanvas.EvaluateNodeVisibility(utilVisPanel.Children[1]))
+                throw new InvalidOperationException("hv.utility_mode visibility rules must evaluate false when UtilityMode is OFF.");
+            sim.UtilityMode = true;
+            BindWholePack(utilVisPanel);
+            if (!StudioCanvas.EvaluateNodeVisibility(utilVisPanel.Children[0])
+                || !StudioCanvas.EvaluateNodeVisibility(utilVisPanel.Children[1]))
+                throw new InvalidOperationException("hv.utility_mode visibility rules must evaluate true when UtilityMode is ON.");
+            sim.UtilityMode = false;
+
+            // 10) First-run What's New tracker persistence (first run = true, second same version = false, new version = true)
             string settingsTestFile = Path.Combine(storeTestRoot, "settings.json");
             if (!WhatsNewTracker.ShouldShowForVersion("0.6.4", settingsTestFile))
                 throw new InvalidOperationException("WhatsNewTracker must return true on first run.");

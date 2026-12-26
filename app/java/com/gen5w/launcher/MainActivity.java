@@ -795,6 +795,7 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         }
         final String cleanCmd = cmd.trim();
         final String cleanArg = arg == null ? "" : arg.trim();
+        final boolean showSuccessToast = cleanCmd.toLowerCase(Locale.US).startsWith("utility_mode_");
         SwitcherClient.sendCarCommandAsync(cleanCmd, cleanArg, new SwitcherClient.SimpleCallback() {
             @Override
             public void onResult(boolean ok, String message) {
@@ -802,7 +803,7 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
                     return;
                 }
                 telemetry.requestImmediateRefresh();
-                if (!ok && message != null && !message.isEmpty()) {
+                if ((!ok || showSuccessToast) && message != null && !message.isEmpty()) {
                     Toast.makeText(MainActivity.this, message, Toast.LENGTH_SHORT).show();
                 }
             }

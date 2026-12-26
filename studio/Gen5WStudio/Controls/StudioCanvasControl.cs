@@ -24,6 +24,7 @@ public sealed class TelemetrySimState
     public int HvHealth { get; set; } = 98;
     public bool Charging { get; set; } = false;
     public bool Ready { get; set; } = true;
+    public bool UtilityMode { get; set; } = false;
     public bool InPark { get; set; } = true;
     public bool ParkingBrake { get; set; } = true;
     public int SpeedKmh { get; set; } = 0;
@@ -1665,7 +1666,7 @@ public sealed class StudioCanvasControl : Border
         if (k.StartsWith("seat_heat.") || k.StartsWith("seat_vent.")) return 3;
         if (k is "hv.conditioning" or "hv.plug_state") return 2;
         if (k.StartsWith("door.") || k.StartsWith("window.") || k.StartsWith("tyre.")) return 1;
-        if (k is "wheel_heat" or "defogger" or "charging" or "hv.ready" or "hv.v2l_active" or "gear.park" or "parking_brake"
+        if (k is "wheel_heat" or "defogger" or "charging" or "hv.ready" or "hv.v2l_active" or "hv.utility_mode" or "gear.park" or "parking_brake"
             or "moving" or "hv.conditioning_active" or "conditioning.state" or "driving.restricted" or "guide_lines"
             or "climate.on" or "climate.auto" or "climate.ac" or "climate.heat" or "climate.rear_on"
             or "climate.rear_lock" or "climate.air_clean" or "climate.temp_unit"
@@ -1686,6 +1687,7 @@ public sealed class StudioCanvasControl : Border
         "aux12v_soc" => "battery12v.soc",
         "outside_temp_c" => "outside_temp",
         "hv_ready" => "hv.ready",
+        "hv_utility_mode" => "hv.utility_mode",
         "gear_park" => "gear.park",
         "driving_restricted" => "driving.restricted",
         "hv.battery_temp_min_f" => "hv.battery_temp_min",
@@ -1812,6 +1814,7 @@ public sealed class StudioCanvasControl : Border
             case "charging": return sim.Charging ? 1 : 0;
             case "hv.plug_state": return sim.Charging ? 1 : 0;
             case "hv.v2l_active": return 0;
+            case "hv.utility_mode": return sim.UtilityMode ? 1 : 0;
             case "hv.ready": return sim.Ready ? 1 : 0;
             case "hv.conditioning": return 2;
             case "hv.conditioning_active": return sim.ConditioningActive ? 1 : 0;
@@ -1903,6 +1906,7 @@ public sealed class StudioCanvasControl : Border
             "charging" => sim.Charging ? "CHARGING" : "IDLE",
             "hv.plug_state" => sim.Charging ? "PLUGGED" : "UNPLUGGED",
             "hv.v2l_active" => "OFF",
+            "hv.utility_mode" => sim.UtilityMode ? "ON" : "OFF",
             "hv.ready" => sim.Ready ? "READY" : "STANDBY",
             "hv.conditioning" => "ON",
             "hv.conditioning_active" => sim.ConditioningActive ? "HEATING" : "IDLE",

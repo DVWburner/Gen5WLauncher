@@ -440,7 +440,10 @@ public final class AppLauncher {
         if ("media_play_pause".equalsIgnoreCase(presetKey)
                 || "media_next".equalsIgnoreCase(presetKey)
                 || "media_prev".equalsIgnoreCase(presetKey)
-                || "media_previous".equalsIgnoreCase(presetKey)) {
+                || "media_previous".equalsIgnoreCase(presetKey)
+                || "utility_mode_toggle".equalsIgnoreCase(presetKey)
+                || "utility_mode_on".equalsIgnoreCase(presetKey)
+                || "utility_mode_off".equalsIgnoreCase(presetKey)) {
             return sendCarCommand(context, presetKey.toLowerCase(Locale.US), "");
         }
         if (presetKey != null && presetKey.toLowerCase(Locale.US).startsWith("car_cmd:")) {
@@ -459,10 +462,12 @@ public final class AppLauncher {
         if (cmd == null || cmd.trim().isEmpty()) {
             return false;
         }
-        SwitcherClient.sendCarCommandAsync(cmd.trim(), arg == null ? "" : arg, new SwitcherClient.SimpleCallback() {
+        final String cleanCmd = cmd.trim();
+        final boolean showSuccessToast = cleanCmd.toLowerCase(Locale.US).startsWith("utility_mode_");
+        SwitcherClient.sendCarCommandAsync(cleanCmd, arg == null ? "" : arg, new SwitcherClient.SimpleCallback() {
             @Override
             public void onResult(boolean ok, String message) {
-                if (!ok && message != null && !message.isEmpty()) {
+                if ((!ok || showSuccessToast) && message != null && !message.isEmpty()) {
                     Toast.makeText(context, message, Toast.LENGTH_SHORT).show();
                 }
             }

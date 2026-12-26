@@ -8,6 +8,7 @@ import android.os.RemoteException;
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.ipc.HybridEconomy;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
+import com.gen5w.launcher.ipc.UtilityModeSpec;
 import com.gen5w.launcher.ipc.WindowCommandSpec;
 
 import java.io.File;
@@ -140,7 +141,10 @@ final class DirectCarServiceBridge {
     private volatile float lastHeaterKw = 0f;
     private volatile Boolean lastKnownCelsius = null;
     private volatile boolean lastRearAutoState = false;
+    private volatile Integer cachedHevVcuRdyFlag = null;
     private volatile Integer cachedHevEvRdyFlag = null;
+    private volatile Integer cachedHevUtilModeFlag = null;
+    private volatile Integer cachedHevUtilWarnFlag = null;
     private volatile int cachedCanDbGen = -1;
     private volatile String cachedRegulationSvcName = null;
     private volatile String cachedProductModel = null;
@@ -379,6 +383,11 @@ final class DirectCarServiceBridge {
         Integer v2l = getHevStatusRaw(HEV_VCMS_V2LMODE);
         if (v2l != null && v2l >= 0 && v2l != 0xFF && v2l != 0xFFFF) {
             out.put("hv.v2l_active", v2l == 1 ? "1" : "0");
+        }
+        Integer utilModeRaw = pollHevUtilityMode();
+        String utilModeBin = UtilityModeSpec.normalizeStatusToBinary(utilModeRaw);
+        if (utilModeBin != null) {
+            out.put("hv.utility_mode", utilModeBin);
         }
         Integer condSetting = getHevStatusRaw(HEV_EV_BATTERYCONDITIONING);
         if (condSetting != null && condSetting >= 0 && condSetting != 0xFF && condSetting != 0xFFFF) {
@@ -1332,6 +1341,9 @@ final class DirectCarServiceBridge {
             }
             return new CommandReply(ok, ok ? ("Charge door " + (open ? "open requested" : "close requested")) : "BCM charge door command failed");
         }
+        if (UtilityModeSpec.isCommand(cmd)) {
+            return executeUtilityModeCommand(cmd, snap);
+        }
         return new CommandReply(false, "Unknown car command: " + cmd);
     }
 
@@ -1980,19 +1992,112 @@ final class DirectCarServiceBridge {
         }
     }
 
+    private CommandReply executeUtilityModeCommand(String cmd, Map<String, String> snap) {
+        Integer liveUtilBefore = pollHevUtilityMode();
+        String liveNormBefore = UtilityModeSpec.normalizeStatusToBinary(liveUtilBefore);
+        boolean currentlyOn = liveNormBefore != null
+                ? "1".equals(liveNormBefore)
+                : "1".equals(snap.get("hv.utility_mode"));
+        boolean wantOn = UtilityModeSpec.resolveWantOn(cmd, currentlyOn);
+
+        if (wantOn) {
+            if (currentlyOn) {
+                return new CommandReply(true, "Utility Mode already ON");
+            }
+            Integer liveGearP = callIntNoArg(SVC_SYSTEM, IFACE_SYSTEM, "getGearPStatus", false);
+            Boolean inPark = (liveGearP != null && (liveGearP == 0 || liveGearP == 1))
+                    ? Boolean.valueOf(liveGearP == 1)
+                    : ("1".equals(snap.get("gear.park")) ? Boolean.TRUE
+                            : ("0".equals(snap.get("gear.park")) ? Boolean.FALSE : null));
+            Integer liveReady = pollHevEvReady();
+            if (liveReady == null || liveReady < 0 || liveReady >= 0xFF) {
+                liveReady = callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getEvRdy", true);
+            }
+            String refusal = UtilityModeSpec.checkEngagePreconditions(inPark, liveReady);
+            if (refusal != null) {
+                return new CommandReply(false, refusal);
+            }
+        }
+
+        int reqMode = UtilityModeSpec.requestModeCode(wantOn);
+        boolean ok = callIntWrite1(SVC_HEV, IFACE_HEV, UtilityModeSpec.HEV_SET_METHOD, reqMode);
+        if (!ok) {
+            return new CommandReply(false, "IHEVService.setUtilModeSet unavailable");
+        }
+
+        // HEVService pulses EV_HU_UTILMODESETREQ_C (0x0c5d) for 120ms then resets to 0.
+        // Poll up to 1.1s (safely under HomeSwitcher's 1.8s CAR_CMD timeout) for VCU_UTILMODUSMSTA (0x50)
+        // or VCU_UTILMODWRNMSGSTA (0x51) == 2 (Conditions Not Met).
+        Integer utilMode = null;
+        Integer utilWarn = null;
+        for (int attempt = 0; attempt < 5; attempt++) {
+            sleepQuietly(220L);
+            utilMode = pollHevUtilityMode();
+            utilWarn = pollHevUtilityWarn();
+            if (wantOn && (UtilityModeSpec.isRawOn(utilMode) || UtilityModeSpec.isConditionsNotMetWarn(utilWarn))) {
+                break;
+            }
+            if (!wantOn && UtilityModeSpec.isRawOff(utilMode)) {
+                break;
+            }
+        }
+        Integer evRdy = pollHevEvReady();
+        String normAfter = UtilityModeSpec.normalizeStatusToBinary(utilMode);
+        if (normAfter != null) {
+            snap.put("hv.utility_mode", normAfter);
+        }
+        UtilityModeSpec.FeedbackResult fb = UtilityModeSpec.interpretFeedback(wantOn, utilMode, utilWarn, evRdy);
+        return new CommandReply(fb.ok, fb.message);
+    }
+
+    private int resolveHevFlagField(String fieldName, int fallbackVal) {
+        try {
+            Class<?> flagCls = Class.forName("com.hkmc.hev.HEVManager$HEVFlag", false, getInterfaceLoader(false));
+            Field f = flagCls.getField(fieldName);
+            return f.getInt(null);
+        } catch (Throwable ignored) {
+            return fallbackVal;
+        }
+    }
+
     private Integer pollHevEvReady() {
         try {
+            if (cachedHevVcuRdyFlag == null) {
+                cachedHevVcuRdyFlag = Integer.valueOf(resolveHevFlagField(
+                        UtilityModeSpec.HEV_FLAG_VCU_RDY_NAME, UtilityModeSpec.HEV_FLAG_VCU_RDY_FALLBACK));
+            }
+            Integer vcuRdy = callIntArgInt(SVC_HEV, IFACE_HEV, "getHEVStatus", cachedHevVcuRdyFlag.intValue(), false);
+            if (vcuRdy != null && vcuRdy >= 0 && vcuRdy < 0xFF) {
+                return vcuRdy;
+            }
             if (cachedHevEvRdyFlag == null) {
-                int val = HEV_EV_RDY;
-                try {
-                    Class<?> flagCls = Class.forName("com.hkmc.hev.HEVManager$HEVFlag", false, getInterfaceLoader(false));
-                    Field f = flagCls.getField("EV_RDY");
-                    val = f.getInt(null);
-                } catch (Throwable ignored) {
-                }
-                cachedHevEvRdyFlag = Integer.valueOf(val);
+                cachedHevEvRdyFlag = Integer.valueOf(resolveHevFlagField("EV_RDY", HEV_EV_RDY));
             }
             return callIntArgInt(SVC_HEV, IFACE_HEV, "getHEVStatus", cachedHevEvRdyFlag.intValue(), false);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private Integer pollHevUtilityMode() {
+        try {
+            if (cachedHevUtilModeFlag == null) {
+                cachedHevUtilModeFlag = Integer.valueOf(resolveHevFlagField(
+                        UtilityModeSpec.HEV_FLAG_UTIL_MODE_NAME, UtilityModeSpec.HEV_FLAG_UTIL_MODE_FALLBACK));
+            }
+            return callIntArgInt(SVC_HEV, IFACE_HEV, "getHEVStatus", cachedHevUtilModeFlag.intValue(), false);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private Integer pollHevUtilityWarn() {
+        try {
+            if (cachedHevUtilWarnFlag == null) {
+                cachedHevUtilWarnFlag = Integer.valueOf(resolveHevFlagField(
+                        UtilityModeSpec.HEV_FLAG_UTIL_WARN_NAME, UtilityModeSpec.HEV_FLAG_UTIL_WARN_FALLBACK));
+            }
+            return callIntArgInt(SVC_HEV, IFACE_HEV, "getHEVStatus", cachedHevUtilWarnFlag.intValue(), false);
         } catch (Throwable ignored) {
             return null;
         }

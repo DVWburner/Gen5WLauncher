@@ -157,6 +157,7 @@ public final class TelemetryModel {
         if ("aux12v_soc".equals(k)) return "battery12v.soc";
         if ("outside_temp_c".equals(k)) return "outside_temp";
         if ("hv_ready".equals(k)) return "hv.ready";
+        if ("hv_utility_mode".equals(k)) return "hv.utility_mode";
         if ("gear_park".equals(k)) return "gear.park";
         if ("driving_restricted".equals(k)) return "driving.restricted";
         if ("hv.battery_temp_min_f".equals(k) || "hv.battery_temp_min_c".equals(k)) return "hv.battery_temp_min";

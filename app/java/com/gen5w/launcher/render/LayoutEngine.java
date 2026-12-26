@@ -594,7 +594,7 @@ public final class LayoutEngine {
             if ("wheel_heat".equals(k) || "defogger".equals(k) || "gear.park".equals(k) || "parking_brake".equals(k)
                     || "charging".equals(k) || "hv.ready".equals(k) || "moving".equals(k)
                     || "hv.conditioning_active".equals(k) || "hv.conditioning_failure".equals(k)
-                    || "hv.v2l_active".equals(k) || "driving.restricted".equals(k)
+                    || "hv.v2l_active".equals(k) || "hv.utility_mode".equals(k) || "driving.restricted".equals(k)
                     || "battery12v.saver".equals(k) || "battery12v.sensor_invalid".equals(k)
                     || "battery12v.sensor_error".equals(k) || "guide_lines".equals(k)
                     || "climate.on".equals(k) || "climate.auto".equals(k) || "climate.ac".equals(k)
@@ -854,7 +854,8 @@ public final class LayoutEngine {
                     || "climate.driver_only".equals(k) || "climate.front_defrost".equals(k)
                     || "climate.smart_vent".equals(k) || "climate.auto_defog".equals(k)
                     || "climate.after_blow".equals(k) || "guide_lines".equals(k)
-                    || "battery12v.saver".equals(k) || "hv.v2l_active".equals(k)) {
+                    || "battery12v.saver".equals(k) || "hv.v2l_active".equals(k)
+                    || "hv.utility_mode".equals(k)) {
                 return fmtBinaryFlag(s.getRaw(k), "ON", "OFF");
             }
             if ("climate.vent_mode".equals(k)) {

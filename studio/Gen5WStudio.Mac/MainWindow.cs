@@ -1487,6 +1487,35 @@ public sealed class MainWindow : Window
             || VisibilityRuleEvaluator.Evaluate("climate.raw_off", k => k == "climate.raw_off" ? new TelemetryEvalValue("OFF", "CLIMATE OFF", null) : TelemetryEvalValue.Missing))
             throw new InvalidOperationException("macOS VisibilityRuleEvaluator parity check failed.");
 
+        // Verify EV Utility Mode presets, sensor, AI Context docs, and live simulation/visibility rules on macOS port
+        foreach (string utilCmd in new[] { "utility_mode_toggle", "utility_mode_on", "utility_mode_off" })
+        {
+            var preset = PresetCatalog.ActionPresets.FirstOrDefault(p => !p.IsHeader && p.ActionType == "car_cmd" && p.Cmd == utilCmd)
+                ?? throw new InvalidOperationException($"macOS PresetCatalog.ActionPresets missing car_cmd '{utilCmd}'.");
+            if (preset.DefaultSensorKey != "hv.utility_mode")
+                throw new InvalidOperationException($"macOS Utility Mode preset '{utilCmd}' must bind DefaultSensorKey='hv.utility_mode'.");
+        }
+        var macUtilSensor = PresetCatalog.TelemetrySensors.FirstOrDefault(s => !s.IsHeader && s.Key == "hv.utility_mode")
+            ?? throw new InvalidOperationException("macOS PresetCatalog.TelemetrySensors missing 'hv.utility_mode'.");
+        if (macUtilSensor.DefaultMin != 0 || macUtilSensor.DefaultMax != 1)
+            throw new InvalidOperationException("macOS hv.utility_mode sensor must have gauge range 0..1.");
+        if (!aiPrompt.Contains("utility_mode_toggle", StringComparison.Ordinal)
+            || !aiPrompt.Contains("`hv.utility_mode`", StringComparison.Ordinal))
+            throw new InvalidOperationException("macOS AI Context prompt missing Utility Mode presets or hv.utility_mode.");
+        var utilBareTile = new LayoutNodeModel { Id = "mac_util_bare", Kind = "tile", Title = "Util", TelemetryKey = "hv.utility_mode", VisibleWhen = "hv.utility_mode" };
+        var utilOnTile = new LayoutNodeModel { Id = "mac_util_on", Kind = "tile", Title = "Util ON", TelemetryKey = "hv.utility_mode", VisibleWhen = "hv.utility_mode == ON" };
+        swipePager.Children[0].Children!.Add(utilBareTile);
+        swipePager.Children[0].Children!.Add(utilOnTile);
+        sim.UtilityMode = false;
+        BindWholePack(utilBareTile);
+        if (studioCanvas.EvaluateNodeVisibility(utilBareTile) || studioCanvas.EvaluateNodeVisibility(utilOnTile))
+            throw new InvalidOperationException("macOS hv.utility_mode visibility rules must evaluate false when UtilityMode is OFF.");
+        sim.UtilityMode = true;
+        BindWholePack(utilBareTile);
+        if (!studioCanvas.EvaluateNodeVisibility(utilBareTile) || !studioCanvas.EvaluateNodeVisibility(utilOnTile))
+            throw new InvalidOperationException("macOS hv.utility_mode visibility rules must evaluate true when UtilityMode is ON.");
+        sim.UtilityMode = false;
+
         string macSettings = Path.Combine(workspace.PacksRootDir, "_whatsnew_mac_test.json");
         if (!WhatsNewTracker.ShouldShowForVersion("0.6.4", macSettings))
             throw new InvalidOperationException("WhatsNewTracker first run failed.");
