@@ -26,6 +26,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.gen5w.launcher.action.CustomAppBindings;
+import com.gen5w.launcher.ipc.HybridEconomy;
 import com.gen5w.launcher.ipc.SwitcherClient;
 import com.gen5w.launcher.ipc.TelemetryModel;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
@@ -1064,93 +1065,12 @@ public final class LayoutEngine {
             return !parsed.isEmpty() ? parsed : detectHevNativeUnit(nativeValue, nativeUnitToken);
         }
 
-        private static float parseLeadingFloat(String s) {
-            if (s == null) return Float.NaN;
-            String t = s.trim();
-            if (t.isEmpty() || "--".equals(t) || "-".equals(t)) return Float.NaN;
-            int end = 0;
-            while (end < t.length()) {
-                char c = t.charAt(end);
-                if ((c >= '0' && c <= '9') || c == '.' || (c == '-' && end == 0)) {
-                    end++;
-                } else {
-                    break;
-                }
-            }
-            if (end == 0) return Float.NaN;
-            try {
-                float v = Float.parseFloat(t.substring(0, end));
-                return Float.isNaN(v) || Float.isInfinite(v) ? Float.NaN : v;
-            } catch (NumberFormatException ignored) {
-                return Float.NaN;
-            }
-        }
-
         private static float parseHevNumeric(String nativeValue, String nativeUnitToken, String requestedUnit) {
-            float rawVal = parseLeadingFloat(nativeValue);
-            if (Float.isNaN(rawVal) || rawVal < 0f) {
-                return Float.NaN;
-            }
-            String dst = parseHevRequestedUnit(requestedUnit);
-            if (dst.isEmpty()) {
-                return rawVal;
-            }
-            String src = detectHevNativeUnit(nativeValue, nativeUnitToken);
-            if (src.equals(dst)) {
-                return rawVal;
-            }
-            // Convert via km/L pivot (US MPG * 0.425144, UK MPG * 0.354006, 100 / L/100km)
-            double kmPerL;
-            if ("km/L".equals(src)) {
-                kmPerL = rawVal;
-            } else if ("L/100km".equals(src)) {
-                if (rawVal <= 0f) return Float.NaN;
-                kmPerL = 100.0 / rawVal;
-            } else if ("MPG_UK".equals(src)) {
-                kmPerL = rawVal * 0.354006;
-            } else {
-                kmPerL = rawVal * 0.425144;
-            }
-            if (kmPerL <= 0.0) {
-                return "L/100km".equals(dst) ? Float.NaN : 0f;
-            }
-            if ("km/L".equals(dst)) {
-                return (float) kmPerL;
-            }
-            if ("L/100km".equals(dst)) {
-                return (float) (100.0 / kmPerL);
-            }
-            if ("MPG_UK".equals(dst)) {
-                return (float) (kmPerL / 0.354006);
-            }
-            return (float) (kmPerL / 0.425144);
+            return HybridEconomy.parseNumeric(nativeValue, nativeUnitToken, requestedUnit);
         }
 
         private static String formatHevEconomy(String nativeValue, String nativeUnitToken, String requestedUnit) {
-            if (nativeValue == null || nativeValue.trim().isEmpty() || "--".equals(nativeValue.trim())) {
-                return "--";
-            }
-            String req = requestedUnit == null ? "" : requestedUnit.trim();
-            // Empty unit preserves native car AVG_FCU output verbatim (e.g. "32.7 MPG", "14.2 km/L", "6.8 L/100km")
-            if (req.isEmpty()) {
-                return nativeValue.trim();
-            }
-            float conv = parseHevNumeric(nativeValue, nativeUnitToken, req);
-            if (Float.isNaN(conv)) {
-                return "--";
-            }
-            String dst = parseHevRequestedUnit(req);
-            String label;
-            if ("km/L".equals(dst)) {
-                label = "km/L";
-            } else if ("L/100km".equals(dst)) {
-                label = "L/100km";
-            } else if ("MPG_UK".equals(dst) || "MPG_US".equals(dst)) {
-                label = "MPG";
-            } else {
-                label = req;
-            }
-            return stripTrailingZero(String.format(Locale.US, "%.1f", conv)) + " " + label;
+            return HybridEconomy.formatForUnit(nativeValue, nativeUnitToken, requestedUnit);
         }
     }
 

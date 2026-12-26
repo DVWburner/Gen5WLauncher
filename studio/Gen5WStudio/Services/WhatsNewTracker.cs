@@ -72,16 +72,16 @@ public static class WhatsNewTracker
 
     public static IReadOnlyList<WhatsNewHighlight> Highlights { get; } = new List<WhatsNewHighlight>
     {
+        new("NEW", "Conditional Show/Hide Rules",
+            "Show or hide any widget or panel based on live car state with one-click \"Show When\" presets, an inline ? guide, and instant canvas preview."),
         new("NEW", "Button-Only Pages",
-            "Uncheck \"Swipeable\" on any pager page to keep sub-pages out of swipe loops and page bars while still opening them with a goto_page button."),
-        new("NEW", "Conditional Show & Hide Rules",
-            "Show or hide any widget or panel live based on car state (Park, Driving, Charging, Doors, Low Battery, Media, or custom rules) with one-click presets and live canvas preview."),
-        new("NEW", "Hybrid (HEV / PHEV) Fuel Economy Sensors",
-            "Bind widgets to live hybrid fuel economy sensors (hev.average, hev.secondary, hev.secondary_label) with MPG, km/L, and L/100km support."),
-        new("FIXED", "Climate Sync & CarPlay Media Controls",
-            "Improved dual-zone climate SYNC behavior and CarPlay play/pause & track progress reliability on newer Gen5W head unit firmware."),
-        new("UPDATED", "Synced AI Theme Context",
-            "The AI Context prompt now documents button-only pages, conditional visibility rules, and hybrid economy sensors automatically.")
+            "Uncheck \"Swipeable\" on any page to keep goto_page sub-pages out of normal swipe loops and page indicators."),
+        new("NEW", "Hybrid Fuel Economy Sensors",
+            "Add live hev.average and hev.secondary readouts with automatic car units or explicit MPG, km/L, and L/100km display."),
+        new("UPDATED", "Automatic Car Units",
+            "Speed, odometer, range, and temperature widgets now automatically follow your car's live °C/°F and mi/km settings."),
+        new("FIXED", "Climate Sync & CarPlay Media Fixes",
+            "Fixed inverted Climate Sync controls and improved CarPlay track timers and play/pause reliability.")
     };
 
     public static bool ShouldShowForVersion(string? currentVersion = null, string? settingsFilePath = null)

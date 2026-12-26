@@ -1,5 +1,39 @@
 # Changelog
 
+## v0.6.4 — 2026-12-26
+
+### Hybrid (HEV / PHEV) Fuel Economy Sensors (PR #11 — thanks `@GornyAlex` & Issue #14)
+- **Demand-Gated HEV Fuel Economy (`HybridEconomy`, `DirectCarServiceBridge`, `HomeSwitcher`, `TelemetryModel`, `LayoutEngine`):**
+  - Added optional demand-gated `HEVManager$HEVFlag` polling (`hev.average`, `hev.secondary`, `hev.secondary_label`) with 3.5-second staleness expiry and zero overhead on pure EVs.
+  - Supports all four HKMC native `AVG_FCU` unit codes (`0 = km/L`, `1 = L/100km`, `2 = US MPG`, `3 = UK MPG`) automatically, plus optional widget `unit` overrides (`km/L`, `L/100km`, or `MPG`) via `HybridEconomy.formatForUnit` / `parseNumeric`.
+
+### Conditional Show/Hide Rules & Button-Only Pages (Issues #9 & #10)
+- **Conditional Visibility Rules (`VisibilityRuleEvaluator`, `LayoutNode`, `LayoutEngine`):**
+  - Added `visibleWhen` and `hideMode` (`"hidden"` → `INVISIBLE` default to prevent layout jitter while driving; `"collapse"` → `GONE`) to both widgets and panels.
+  - Built a zero-reflection, KitKat-safe recursive-descent expression parser supporting `&&`/`AND`, `||`/`OR`, `!`/`NOT`, parentheses, comparisons (`==`, `!=`, `>=`, `<=`, `>`, `<`), raw/display matching, and bare truthy telemetry checks; malformed or empty rules fail safely to visible.
+- **Button-Only / Non-Swipeable Pages (`PanelSpec`, `HorizontalPagerView`):**
+  - Added `swipeEnabled` (default `true`) on pager pages. Setting `swipeEnabled: false` excludes sub-pages from touch swipe loops, `next`/`prev` page navigation, and page indicator dots/tabs while still allowing direct navigation via `goto_page` (and letting drivers swipe back cleanly without getting trapped).
+
+### Automatic Car Distance & Speed Units (Issue #4 Follow-Up)
+- **Vehicle-Controlled `mi` / `km` Display (`DirectCarServiceBridge`, `DistanceUnitNormalizer`, `LayoutEngine`):**
+  - Reads the car's live distance/speed unit (`distance.unit`: `"mi"` or `"km"`) via OEM `IUSMService.getDistanceSpeedUnit()` with `IBCMService` / `ITM_HSCANService` fallbacks.
+  - Displayed speed, odometer, EV range, `gear_speed`, and `ev_hero` odometer widgets (including suffixes, templates, and explicit gauge `minValue`/`maxValue` bounds) automatically follow the car's live `mi`/`km` setting while preserving explicit unit keys (`speed_mph`, `speed_kmh`, etc.) inside `visibleWhen` rule thresholds.
+
+### Vehicle Control & CarPlay Media Fixes (Issues #12 & #13)
+- **Climate Sync Control Fix (`DirectCarServiceBridge`, Issue #12):**
+  - Fixed inverted MICOM `SyncSet` (flag `22`) write polarity (`2 = ON`, `1 = OFF`), queried live `callDatcStatus(22)` before toggling `climate_sync_toggle`, and preferred `setFrontClimateControl` with `setVRClimateStatus` fallback.
+- **CarPlay Media Timer & Controls Fixes (`NowPlayingNormalizer`, `NowPlayingController`, Issue #13):**
+  - Raised `interpolatedElapsedMs()` cap so CarPlay `media.elapsed` no longer freezes after 3.5 seconds between broadcasts, ignored `-1` sentinels so `media.duration` is not wiped blank, and reset stale `timeInvisible` flags on new tracks.
+  - Hardened `RemoteMediaSlot` (`IRemoteCarPlayService`) with an explicit `com.daudio.app.dipo` package hint, off-UI-thread execution with bind timeout and fallback cooldown, raw `IBinder.transact` fallback, and removed blind optimistic pause flipping on CarPlay/track sources.
+
+### Gen5W Studio (Windows & macOS) Upgrades (`v0.6.4`)
+- **First-Run "What's New" Dialog (`WhatsNewTracker`, `WhatsNewDialog`):**
+  - Added a version-tracked first-run What's New dialog on both Windows (WPF) and macOS (Avalonia) persisted once per version in `settings.json` (automatically suppressed during `--self-test`).
+- **Full Schema & Live Preview Parity (`MainWindow`, `StudioCanvasControl`, `VisibilityRuleEvaluator`, `PresetCatalog`, `AiThemeContextBuilder`):**
+  - Added `Swipeable` page toggle, `Show When` quick presets + custom rule editor + `?` help dialog + `Hide Mode` selector, live ghost/collapse canvas preview, `hev.*` fuel economy sensors, and synced AI Theme Context documentation.
+
+---
+
 ## v0.6.3 — 2026-12-10
 
 ### Automatic Car °C / °F Temperature Unit Preference

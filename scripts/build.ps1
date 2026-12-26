@@ -6,7 +6,7 @@ Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Version = "0.6.3"
+$Version = "0.6.4"
 $ArtifactPrefix = "gen5w-launcher"
 $NemesisPkgId = "gen5w.launcher"
 
@@ -27,6 +27,10 @@ if ($HomeSwitcherRaw -notmatch 'EXPECTED_APP_VERSION_CODE\s*=\s*(\d+)\s*;' -or (
 $CsprojRaw = [System.IO.File]::ReadAllText((Join-Path $Root "studio\Gen5WStudio\Gen5WStudio.csproj"), [System.Text.Encoding]::UTF8)
 if ($CsprojRaw -notmatch '<Version>([^<]+)</Version>' -or $Matches[1].Trim() -ne $Version) {
     throw "Version mismatch: studio/Gen5WStudio/Gen5WStudio.csproj <Version> != '$Version'"
+}
+$MacCsprojRaw = [System.IO.File]::ReadAllText((Join-Path $Root "studio\Gen5WStudio.Mac\Gen5WStudio.Mac.csproj"), [System.Text.Encoding]::UTF8)
+if ($MacCsprojRaw -notmatch '<Version>([^<]+)</Version>' -or $Matches[1].Trim() -ne $Version) {
+    throw "Version mismatch: studio/Gen5WStudio.Mac/Gen5WStudio.Mac.csproj <Version> != '$Version'"
 }
 $PresetCatRaw = [System.IO.File]::ReadAllText((Join-Path $Root "studio\Gen5WStudio\Services\PresetCatalog.cs"), [System.Text.Encoding]::UTF8)
 if ($PresetCatRaw -notmatch 'StudioVersion\s*=\s*"([^"]+)"' -or $Matches[1] -ne $Version) {
@@ -435,6 +439,8 @@ $HostTestSrcs = @(
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\NowPlayingNormalizer.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\AppSearchMatcher.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\DriverProfileNormalizer.java"),
+    (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\HybridEconomy.java"),
+    (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\VisibilityRuleEvaluator.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\StoreTlsHelper.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\StoreThemeListing.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\ThemeStoreClient.java"),
@@ -445,9 +451,11 @@ $HostTestSrcs = @(
 Invoke-Checked $Javac (@(
     "--release", "8", "-encoding", "UTF-8", "-Xlint:-options", "-nowarn",
     "-d", $HostTestDir
-) + $HostTestSrcs) "Compile host Store & ZIP security tests"
+) + $HostTestSrcs) "Compile host unit test suites"
 
-Invoke-Checked $Java @("-cp", $HostTestDir, "ThemeStoreHostTest") "Run host Store & ZIP security tests"
+Invoke-Checked $Java @("-cp", $HostTestDir, "ThemeStoreHostTest") "Run ThemeStoreHostTest"
+Invoke-Checked $Java @("-cp", $HostTestDir, "com.gen5w.launcher.ipc.HybridEconomyTest") "Run HybridEconomyTest"
+Invoke-Checked $Java @("-cp", $HostTestDir, "VisibilityRuleEvaluatorTest") "Run VisibilityRuleEvaluatorTest"
 
 Write-Host "`nBUILD SUCCEEDED" -ForegroundColor Green
 Write-Host "  NEMESIS Package ZIP : $NemesisPkgZip"
