@@ -29,6 +29,7 @@ import com.gen5w.launcher.action.CustomAppBindings;
 import com.gen5w.launcher.ipc.SwitcherClient;
 import com.gen5w.launcher.ipc.TelemetryModel;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
+import com.gen5w.launcher.ipc.VisibilityRuleEvaluator;
 import com.gen5w.launcher.model.ActionSpec;
 import com.gen5w.launcher.model.IndicatorStyle;
 import com.gen5w.launcher.model.LayoutNode;
@@ -64,6 +65,14 @@ public final class LayoutEngine {
     }
 
     private static void collectKeysRecursive(LayoutNode node, Set<String> out) {
+        if (node == null) {
+            return;
+        }
+        if (node.visibleWhen != null && !node.visibleWhen.trim().isEmpty()) {
+            for (String ruleKey : VisibilityRuleEvaluator.extractKeys(node.visibleWhen)) {
+                out.add(TelemetryModel.canonicalKey(ruleKey));
+            }
+        }
         if (node instanceof PanelSpec) {
             PanelSpec p = (PanelSpec) node;
             for (LayoutNode child : p.children) {
@@ -135,6 +144,7 @@ public final class LayoutEngine {
         public final List<InteractiveCardFrame> evReactiveCards = new ArrayList<InteractiveCardFrame>();
         public final List<SwitcherBinding> switcherPills = new ArrayList<SwitcherBinding>();
         public final List<DynamicShortcutBinding> dynamicShortcuts = new ArrayList<DynamicShortcutBinding>();
+        public final List<VisibilityBinding> visibilityBindings = new ArrayList<VisibilityBinding>();
 
         public void refreshDynamicShortcutLabels(Context context) {
             if (context == null || dynamicShortcuts.isEmpty()) {
@@ -190,14 +200,11 @@ public final class LayoutEngine {
             }
             if (target == null || target.trim().isEmpty() || "next".equalsIgnoreCase(target)) {
                 HorizontalPagerView p = pagers.get(0);
-                p.setCurrentPage((p.getCurrentPage() + 1) % Math.max(1, p.getPageCount()), true);
-                return true;
+                return p.navigateNextSwipeable(true);
             }
             if ("prev".equalsIgnoreCase(target)) {
                 HorizontalPagerView p = pagers.get(0);
-                int c = Math.max(1, p.getPageCount());
-                p.setCurrentPage((p.getCurrentPage() - 1 + c) % c, true);
-                return true;
+                return p.navigatePrevSwipeable(true);
             }
             for (HorizontalPagerView p : pagers) {
                 if (p.setCurrentPageByIdOrIndex(target, true)) {
@@ -320,6 +327,64 @@ public final class LayoutEngine {
                         + "   \u2022   EXT " + extStr
                         + "   \u2022   ODO " + odoStr);
             }
+            updateVisibilityRules(s);
+        }
+
+        public void updateVisibilityRules(TelemetryModel.Snapshot s) {
+            if (visibilityBindings.isEmpty()) {
+                return;
+            }
+            final TelemetryModel.Snapshot snap = s != null ? s : TelemetryModel.Snapshot.EMPTY;
+            VisibilityRuleEvaluator.ValueResolver resolver = new VisibilityRuleEvaluator.ValueResolver() {
+                @Override
+                public VisibilityRuleEvaluator.ResolvedValue resolve(String key) {
+                    return resolveVisibilityValue(key, snap);
+                }
+            };
+            for (VisibilityBinding vb : visibilityBindings) {
+                vb.apply(vb.rule.evaluate(resolver));
+            }
+        }
+
+        private VisibilityRuleEvaluator.ResolvedValue resolveVisibilityValue(String key, TelemetryModel.Snapshot s) {
+            if (key == null || key.trim().isEmpty()) {
+                return null;
+            }
+            String rawKey = key.trim();
+            String k = TelemetryModel.canonicalKey(rawKey);
+            String raw = s.getRaw(k);
+            float num = parseTelemetryNumeric(rawKey, "", s, Float.NaN);
+            boolean hasNum = !Float.isNaN(num);
+            boolean hasRaw = !"--".equals(raw);
+            if (!hasNum && !hasRaw) {
+                if ("gear_speed".equals(k) && s.connected) {
+                    String disp = resolveTelemetryValue(rawKey, "", s);
+                    return VisibilityRuleEvaluator.ResolvedValue.of(disp, disp, Double.NaN, false);
+                }
+                if (isKnownTelemetryIdentifier(rawKey, k)) {
+                    return VisibilityRuleEvaluator.ResolvedValue.UNAVAILABLE;
+                }
+                return null;
+            }
+            String display = resolveTelemetryValue(rawKey, "", s);
+            return VisibilityRuleEvaluator.ResolvedValue.of(
+                    hasRaw ? raw : "",
+                    display,
+                    hasNum ? (double) num : Double.NaN,
+                    hasNum);
+        }
+
+        private static boolean isKnownTelemetryIdentifier(String rawKey, String canonical) {
+            if (rawKey.indexOf('.') >= 0 || rawKey.indexOf('_') >= 0
+                    || canonical.indexOf('.') >= 0 || canonical.indexOf('_') >= 0) {
+                return true;
+            }
+            return "speed".equals(canonical)
+                    || "odometer".equals(canonical)
+                    || "charging".equals(canonical)
+                    || "moving".equals(canonical)
+                    || "defogger".equals(canonical)
+                    || "volume".equals(rawKey);
         }
 
         private static void setTextIfChanged(TextView tv, String text) {
@@ -498,6 +563,13 @@ public final class LayoutEngine {
             if ("energy.climate_kw".equals(k)) return 10.0;
             if ("energy.care_kw".equals(k)) return 15.0;
             if ("energy.electronics_w".equals(k)) return 1500.0;
+            if ("hev.average".equals(k) || "hev.secondary".equals(k)) {
+                String effUnit = resolveHevTargetUnit(s != null ? s.getRaw(k) : "--",
+                        s != null ? s.getRaw("hev.unit") : "--", unit);
+                if ("L/100km".equals(effUnit)) return 20.0;
+                if ("km/L".equals(effUnit)) return 30.0;
+                return 60.0;
+            }
             if ("hv.conditioning".equals(k)) return 2.0;
             if ("conditioning.state".equals(k)) return 5.0;
             if (k.startsWith("tyre.") && k.endsWith("_psi")) return 55.0;
@@ -571,6 +643,10 @@ public final class LayoutEngine {
                 if ("OFF".equalsIgnoreCase(raw)) {
                     return 0f;
                 }
+            }
+            if ("hev.average".equals(k) || "hev.secondary".equals(k)) {
+                float hevVal = parseHevNumeric(raw, s.getRaw("hev.unit"), u);
+                return Float.isNaN(hevVal) ? fallback : hevVal;
             }
             try {
                 float val = Float.parseFloat(raw);
@@ -857,6 +933,13 @@ public final class LayoutEngine {
                 String r = s.getRaw(k);
                 return "--".equals(r) ? "--" : (stripTrailingZero(r) + (u.isEmpty() ? " W" : (" " + u)));
             }
+            if ("hev.average".equals(k) || "hev.secondary".equals(k)) {
+                return formatHevEconomy(s.getRaw(k), s.getRaw("hev.unit"), u);
+            }
+            if ("hev.secondary_label".equals(k)) {
+                String r = s.getRaw(k);
+                return "--".equals(r) ? "--" : r;
+            }
             String generic = s.getRaw(k);
             if (!"--".equals(generic)) {
                 return u.isEmpty() ? stripTrailingZero(generic) : (stripTrailingZero(generic) + u);
@@ -922,6 +1005,152 @@ public final class LayoutEngine {
 
         private static String stripTrailingZero(String raw) {
             return raw.endsWith(".0") ? raw.substring(0, raw.length() - 2) : raw;
+        }
+
+        private static String detectHevNativeUnit(String nativeValue, String nativeUnitToken) {
+            String tok = nativeUnitToken == null ? "" : nativeUnitToken.trim();
+            if (!tok.isEmpty() && !"--".equals(tok)) {
+                String low = tok.toLowerCase(Locale.US);
+                if (low.contains("l/100") || low.contains("l100")) return "L/100km";
+                if (low.contains("km/l") || low.contains("kml")) return "km/L";
+                if (low.contains("uk")) return "MPG_UK";
+                if (low.contains("mpg")) return "MPG_US";
+            }
+            if (nativeValue != null) {
+                String low = nativeValue.toLowerCase(Locale.US);
+                if (low.contains("l/100") || low.contains("l100")) return "L/100km";
+                if (low.contains("km/l") || low.contains("kml")) return "km/L";
+                if (low.contains("uk")) return "MPG_UK";
+                if (low.contains("mpg")) return "MPG_US";
+            }
+            return "MPG_US";
+        }
+
+        private static String parseHevRequestedUnit(String requestedUnit) {
+            String req = requestedUnit == null ? "" : requestedUnit.trim();
+            if (req.isEmpty()) return "";
+            String low = req.toLowerCase(Locale.US);
+            if (low.contains("l/100") || low.contains("l100")) return "L/100km";
+            if (low.contains("km/l") || low.contains("kml")) return "km/L";
+            if (low.contains("mpg") && low.contains("uk")) return "MPG_UK";
+            if (low.contains("mpg")) return "MPG_US";
+            return "";
+        }
+
+        private static String resolveHevTargetUnit(String nativeValue, String nativeUnitToken, String requestedUnit) {
+            String parsed = parseHevRequestedUnit(requestedUnit);
+            return !parsed.isEmpty() ? parsed : detectHevNativeUnit(nativeValue, nativeUnitToken);
+        }
+
+        private static float parseLeadingFloat(String s) {
+            if (s == null) return Float.NaN;
+            String t = s.trim();
+            if (t.isEmpty() || "--".equals(t) || "-".equals(t)) return Float.NaN;
+            int end = 0;
+            while (end < t.length()) {
+                char c = t.charAt(end);
+                if ((c >= '0' && c <= '9') || c == '.' || (c == '-' && end == 0)) {
+                    end++;
+                } else {
+                    break;
+                }
+            }
+            if (end == 0) return Float.NaN;
+            try {
+                float v = Float.parseFloat(t.substring(0, end));
+                return Float.isNaN(v) || Float.isInfinite(v) ? Float.NaN : v;
+            } catch (NumberFormatException ignored) {
+                return Float.NaN;
+            }
+        }
+
+        private static float parseHevNumeric(String nativeValue, String nativeUnitToken, String requestedUnit) {
+            float rawVal = parseLeadingFloat(nativeValue);
+            if (Float.isNaN(rawVal) || rawVal < 0f) {
+                return Float.NaN;
+            }
+            String dst = parseHevRequestedUnit(requestedUnit);
+            if (dst.isEmpty()) {
+                return rawVal;
+            }
+            String src = detectHevNativeUnit(nativeValue, nativeUnitToken);
+            if (src.equals(dst)) {
+                return rawVal;
+            }
+            // Convert via km/L pivot (US MPG * 0.425144, UK MPG * 0.354006, 100 / L/100km)
+            double kmPerL;
+            if ("km/L".equals(src)) {
+                kmPerL = rawVal;
+            } else if ("L/100km".equals(src)) {
+                if (rawVal <= 0f) return Float.NaN;
+                kmPerL = 100.0 / rawVal;
+            } else if ("MPG_UK".equals(src)) {
+                kmPerL = rawVal * 0.354006;
+            } else {
+                kmPerL = rawVal * 0.425144;
+            }
+            if (kmPerL <= 0.0) {
+                return "L/100km".equals(dst) ? Float.NaN : 0f;
+            }
+            if ("km/L".equals(dst)) {
+                return (float) kmPerL;
+            }
+            if ("L/100km".equals(dst)) {
+                return (float) (100.0 / kmPerL);
+            }
+            if ("MPG_UK".equals(dst)) {
+                return (float) (kmPerL / 0.354006);
+            }
+            return (float) (kmPerL / 0.425144);
+        }
+
+        private static String formatHevEconomy(String nativeValue, String nativeUnitToken, String requestedUnit) {
+            if (nativeValue == null || nativeValue.trim().isEmpty() || "--".equals(nativeValue.trim())) {
+                return "--";
+            }
+            String req = requestedUnit == null ? "" : requestedUnit.trim();
+            // Empty unit preserves native car AVG_FCU output verbatim (e.g. "32.7 MPG", "14.2 km/L", "6.8 L/100km")
+            if (req.isEmpty()) {
+                return nativeValue.trim();
+            }
+            float conv = parseHevNumeric(nativeValue, nativeUnitToken, req);
+            if (Float.isNaN(conv)) {
+                return "--";
+            }
+            String dst = parseHevRequestedUnit(req);
+            String label;
+            if ("km/L".equals(dst)) {
+                label = "km/L";
+            } else if ("L/100km".equals(dst)) {
+                label = "L/100km";
+            } else if ("MPG_UK".equals(dst) || "MPG_US".equals(dst)) {
+                label = "MPG";
+            } else {
+                label = req;
+            }
+            return stripTrailingZero(String.format(Locale.US, "%.1f", conv)) + " " + label;
+        }
+    }
+
+    public static final class VisibilityBinding {
+        final View view;
+        final VisibilityRuleEvaluator.CompiledRule rule;
+        final int hiddenVisibility;
+        int lastVisibility = -1;
+
+        VisibilityBinding(View view, VisibilityRuleEvaluator.CompiledRule rule, int hiddenVisibility) {
+            this.view = view;
+            this.rule = rule;
+            this.hiddenVisibility = hiddenVisibility;
+        }
+
+        void apply(boolean visible) {
+            int next = visible ? View.VISIBLE : hiddenVisibility;
+            if (lastVisibility == next && view.getVisibility() == next) {
+                return;
+            }
+            lastVisibility = next;
+            view.setVisibility(next);
         }
     }
 
@@ -1088,6 +1317,7 @@ public final class LayoutEngine {
         LayoutEngine engine = new LayoutEngine(context, pack, assets, viewportW, viewportH, handler);
         View rootView = engine.buildNode(pack.root, false);
         engine.populateStandalonePageIndicators();
+        engine.bindings.updateVisibilityRules(TelemetryModel.Snapshot.EMPTY);
         engine.bindings.syncScopedAnimations();
         rootView.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1159,10 +1389,29 @@ public final class LayoutEngine {
     }
 
     private View buildNode(LayoutNode node, boolean ancestorHandlesClicks) {
-        if (node instanceof PanelSpec) {
-            return buildPanel((PanelSpec) node, ancestorHandlesClicks);
+        View v = (node instanceof PanelSpec)
+                ? buildPanel((PanelSpec) node, ancestorHandlesClicks)
+                : buildWidget((WidgetSpec) node, ancestorHandlesClicks);
+        registerVisibilityRuleIfNeeded(v, node);
+        return v;
+    }
+
+    private void registerVisibilityRuleIfNeeded(View view, LayoutNode node) {
+        if (view == null || node == null || node.visibleWhen == null) {
+            return;
         }
-        return buildWidget((WidgetSpec) node, ancestorHandlesClicks);
+        String expr = node.visibleWhen.trim();
+        if (expr.isEmpty()) {
+            return;
+        }
+        VisibilityRuleEvaluator.CompiledRule rule = VisibilityRuleEvaluator.compile(expr);
+        if (rule.isAlwaysVisible()) {
+            return;
+        }
+        int hiddenVis = "collapse".equalsIgnoreCase(node.hideMode == null ? "" : node.hideMode.trim())
+                ? View.GONE
+                : View.INVISIBLE;
+        bindings.visibilityBindings.add(new VisibilityBinding(view, rule, hiddenVis));
     }
 
     private View buildPanel(PanelSpec panel, boolean ancestorHandlesClicks) {
@@ -1247,7 +1496,8 @@ public final class LayoutEngine {
                     : (child instanceof WidgetSpec && !((WidgetSpec) child).title.isEmpty()
                             ? ((WidgetSpec) child).title
                             : ("Page " + (i + 1)));
-            pager.addPage(pageView, title);
+            boolean swipeable = !(child instanceof PanelSpec) || ((PanelSpec) child).swipeEnabled;
+            pager.addPage(pageView, title, swipeable);
         }
         currentBuildPageIndex = prevPageIndex;
         bindings.pagers.add(pager);
@@ -1263,7 +1513,7 @@ public final class LayoutEngine {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         IndicatorStyle ind = resolveEffectiveIndicator(panel);
-        if (panel.showDots && !ind.isDisabled() && pager.getPageCount() > 1) {
+        if (panel.showDots && !ind.isDisabled() && pager.getSwipeablePageCount() > 1) {
             HorizontalPagerView.PageDotsBar dots = new HorizontalPagerView.PageDotsBar(
                     context, pager, ind, effectiveAccentColor(panel.style), assets, scaleX, scaleY, scaleMin);
             LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(
@@ -2239,6 +2489,9 @@ public final class LayoutEngine {
 
             for (int i = 0; i < getChildCount(); i++) {
                 View c = getChildAt(i);
+                if (c.getVisibility() == View.GONE) {
+                    continue;
+                }
                 LayoutParams lp = (LayoutParams) c.getLayoutParams();
                 int spanCols = Math.min(cols, lp.colSpan);
                 int availW = Math.max(1, Math.round(cellW * spanCols + gap * (spanCols - 1)) - lp.mLeft - lp.mRight);
@@ -2264,6 +2517,9 @@ public final class LayoutEngine {
             int col = 0;
             for (int i = 0; i < getChildCount(); i++) {
                 View c = getChildAt(i);
+                if (c.getVisibility() == View.GONE) {
+                    continue;
+                }
                 LayoutParams lp = (LayoutParams) c.getLayoutParams();
                 int spanCols = Math.min(cols, lp.colSpan);
                 int spanRows = Math.max(1, lp.rowSpan);

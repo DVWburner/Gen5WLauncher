@@ -40,8 +40,14 @@ public final class HorizontalPagerView extends ViewGroup {
     private float startY;
     private boolean dragging = false;
     private int currentPage = 0;
+    private int lastSwipeablePage = -1;
+    private boolean explicitPageSet = false;
+    private boolean dragStartedOnSwipeable = true;
     private int lastLayoutWidth = -1;
     private final List<String> pageTitles = new ArrayList<String>();
+    private final List<Boolean> pageSwipeEnabled = new ArrayList<Boolean>();
+    private final List<Integer> swipeableIndices = new ArrayList<Integer>();
+    private int[] pageVisualSlots = new int[0];
     private final List<OnPageChangeListener> listeners = new ArrayList<OnPageChangeListener>();
 
     public HorizontalPagerView(Context context) {
@@ -53,8 +59,56 @@ public final class HorizontalPagerView extends ViewGroup {
     }
 
     public void addPage(View page, String title) {
+        addPage(page, title, true);
+    }
+
+    public void addPage(View page, String title, boolean swipeEnabled) {
         pageTitles.add(title == null ? "" : title);
+        pageSwipeEnabled.add(Boolean.valueOf(swipeEnabled));
         addView(page, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        rebuildVisualSlots();
+        int addedIdx = getChildCount() - 1;
+        if (swipeEnabled && !explicitPageSet && !isPageSwipeEnabled(currentPage)) {
+            currentPage = addedIdx;
+        }
+        if (isPageSwipeEnabled(currentPage)) {
+            lastSwipeablePage = currentPage;
+        }
+    }
+
+    private void rebuildVisualSlots() {
+        int count = getChildCount();
+        swipeableIndices.clear();
+        pageVisualSlots = new int[count];
+        int swipeSlot = 0;
+        for (int i = 0; i < count; i++) {
+            if (isPageSwipeEnabled(i)) {
+                pageVisualSlots[i] = swipeSlot++;
+                swipeableIndices.add(Integer.valueOf(i));
+            }
+        }
+        // Place button-only (non-swipeable) pages in isolated slots separated by an empty viewport
+        // width so dragging across swipeable pages never peeks into non-swipeable pages and
+        // rubber-banding on a non-swipeable page never reveals another hidden page.
+        int hiddenSlot = swipeSlot + 1;
+        for (int i = 0; i < count; i++) {
+            if (!isPageSwipeEnabled(i)) {
+                pageVisualSlots[i] = hiddenSlot;
+                hiddenSlot += 2;
+            }
+        }
+    }
+
+    private int getSlotForPage(int index) {
+        return (index >= 0 && index < pageVisualSlots.length) ? pageVisualSlots[index] : index;
+    }
+
+    public boolean isPageSwipeEnabled(int index) {
+        return index >= 0 && index < pageSwipeEnabled.size() && pageSwipeEnabled.get(index).booleanValue();
+    }
+
+    public int getSwipeablePageCount() {
+        return swipeableIndices.size();
     }
 
     public int getPageCount() {
@@ -81,13 +135,20 @@ public final class HorizontalPagerView extends ViewGroup {
             return;
         }
         int clamped = Math.max(0, Math.min(count - 1, index));
+        int prevPage = currentPage;
         boolean changed = (clamped != currentPage);
+        explicitPageSet = true;
         currentPage = clamped;
-        int targetX = clamped * getWidth();
+        if (isPageSwipeEnabled(clamped)) {
+            lastSwipeablePage = clamped;
+        }
+        int targetX = getSlotForPage(clamped) * getWidth();
         if (!scroller.isFinished()) {
             scroller.abortAnimation();
         }
-        if (smooth && getWidth() > 0) {
+        boolean allowSmooth = smooth && getWidth() > 0
+                && (!changed || (isPageSwipeEnabled(prevPage) && isPageSwipeEnabled(clamped)));
+        if (allowSmooth) {
             int dx = targetX - getScrollX();
             scroller.startScroll(getScrollX(), 0, dx, 0, 280);
             invalidate();
@@ -97,6 +158,90 @@ public final class HorizontalPagerView extends ViewGroup {
         if (changed) {
             notifyListeners(clamped);
         }
+    }
+
+    public boolean navigateNextSwipeable(boolean smooth) {
+        int size = swipeableIndices.size();
+        if (size == 0) {
+            return false;
+        }
+        int pos = swipeableIndices.indexOf(Integer.valueOf(currentPage));
+        int target;
+        if (pos >= 0) {
+            target = swipeableIndices.get((pos + 1) % size).intValue();
+        } else {
+            target = swipeableIndices.get(0).intValue();
+            for (int i = 0; i < size; i++) {
+                int idx = swipeableIndices.get(i).intValue();
+                if (idx > currentPage) {
+                    target = idx;
+                    break;
+                }
+            }
+        }
+        setCurrentPage(target, smooth);
+        return true;
+    }
+
+    public boolean navigatePrevSwipeable(boolean smooth) {
+        int size = swipeableIndices.size();
+        if (size == 0) {
+            return false;
+        }
+        int pos = swipeableIndices.indexOf(Integer.valueOf(currentPage));
+        int target;
+        if (pos >= 0) {
+            target = swipeableIndices.get((pos - 1 + size) % size).intValue();
+        } else {
+            target = swipeableIndices.get(size - 1).intValue();
+            for (int i = size - 1; i >= 0; i--) {
+                int idx = swipeableIndices.get(i).intValue();
+                if (idx < currentPage) {
+                    target = idx;
+                    break;
+                }
+            }
+        }
+        setCurrentPage(target, smooth);
+        return true;
+    }
+
+    private int findEscapeSwipeablePage(int fromPage, int dir) {
+        int size = swipeableIndices.size();
+        if (size == 0) {
+            return fromPage;
+        }
+        if (dir < 0) {
+            for (int i = size - 1; i >= 0; i--) {
+                int idx = swipeableIndices.get(i).intValue();
+                if (idx < fromPage) {
+                    return idx;
+                }
+            }
+        } else if (dir > 0) {
+            for (int i = 0; i < size; i++) {
+                int idx = swipeableIndices.get(i).intValue();
+                if (idx > fromPage) {
+                    return idx;
+                }
+            }
+        }
+        if (lastSwipeablePage >= 0 && lastSwipeablePage < getChildCount() && isPageSwipeEnabled(lastSwipeablePage)) {
+            return lastSwipeablePage;
+        }
+        return swipeableIndices.get(0).intValue();
+    }
+
+    private boolean canSwipeFromCurrentPage() {
+        if (swipeableIndices.isEmpty()) {
+            return false;
+        }
+        if (isPageSwipeEnabled(currentPage)) {
+            return swipeableIndices.size() > 1;
+        }
+        // Currently on a button-only page while at least one swipeable page exists:
+        // allow swiping to escape cleanly back to a swipeable page.
+        return true;
     }
 
     public boolean setCurrentPageByIdOrIndex(String target, boolean smooth) {
@@ -137,7 +282,7 @@ public final class HorizontalPagerView extends ViewGroup {
         int w = r - l;
         int h = b - t;
         for (int i = 0; i < getChildCount(); i++) {
-            int left = i * w;
+            int left = getSlotForPage(i) * w;
             getChildAt(i).layout(left, 0, left + w, h);
         }
         // Only snap scrollX on initial layout or genuine viewport width changes —
@@ -147,13 +292,13 @@ public final class HorizontalPagerView extends ViewGroup {
             if (!scroller.isFinished()) {
                 scroller.abortAnimation();
             }
-            scrollTo(currentPage * w, 0);
+            scrollTo(getSlotForPage(currentPage) * w, 0);
         }
     }
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent ev) {
-        if (getChildCount() <= 1) {
+        if (!canSwipeFromCurrentPage()) {
             return false;
         }
         int action = ev.getActionMasked();
@@ -166,6 +311,7 @@ public final class HorizontalPagerView extends ViewGroup {
                 startX = ev.getX(0);
                 startY = ev.getY(0);
                 lastX = startX;
+                dragStartedOnSwipeable = isPageSwipeEnabled(currentPage);
                 if (!scroller.isFinished()) {
                     scroller.computeScrollOffset();
                     int remaining = Math.abs(scroller.getFinalX() - scroller.getCurrX());
@@ -216,7 +362,7 @@ public final class HorizontalPagerView extends ViewGroup {
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
-        if (getChildCount() <= 1) {
+        if (!canSwipeFromCurrentPage()) {
             return false;
         }
         initVelocityTracker(ev);
@@ -228,6 +374,7 @@ public final class HorizontalPagerView extends ViewGroup {
                 activePointerId = ev.getPointerId(0);
                 lastX = ev.getX(0);
                 startX = lastX;
+                dragStartedOnSwipeable = isPageSwipeEnabled(currentPage);
                 break;
             case MotionEvent.ACTION_MOVE: {
                 int pIdx = activePointerId == INVALID_POINTER ? 0 : ev.findPointerIndex(activePointerId);
@@ -239,9 +386,18 @@ public final class HorizontalPagerView extends ViewGroup {
                 float x = ev.getX(pIdx);
                 int dx = Math.round(lastX - x);
                 lastX = x;
-                int maxScroll = Math.max(0, (getChildCount() - 1) * getWidth());
-                int nextScroll = Math.max(0, Math.min(maxScroll, getScrollX() + dx));
-                scrollTo(nextScroll, 0);
+                int w = getWidth();
+                if (dragStartedOnSwipeable && !swipeableIndices.isEmpty()) {
+                    int maxScroll = Math.max(0, (swipeableIndices.size() - 1) * w);
+                    int nextScroll = Math.max(0, Math.min(maxScroll, getScrollX() + dx));
+                    scrollTo(nextScroll, 0);
+                } else {
+                    int center = getSlotForPage(currentPage) * w;
+                    int maxBand = Math.max(touchSlop * 4, w / 4);
+                    int dampedDx = Math.round(dx * 0.45f);
+                    int nextScroll = Math.max(center - maxBand, Math.min(center + maxBand, getScrollX() + dampedDx));
+                    scrollTo(nextScroll, 0);
+                }
                 break;
             }
             case MotionEvent.ACTION_POINTER_UP:
@@ -251,8 +407,13 @@ public final class HorizontalPagerView extends ViewGroup {
                 recycleVelocityTracker();
                 dragging = false;
                 activePointerId = INVALID_POINTER;
-                int w = Math.max(1, getWidth());
-                setCurrentPage(Math.round((float) getScrollX() / w), true);
+                if (dragStartedOnSwipeable && !swipeableIndices.isEmpty()) {
+                    int w = Math.max(1, getWidth());
+                    int slot = Math.max(0, Math.min(swipeableIndices.size() - 1, Math.round((float) getScrollX() / w)));
+                    setCurrentPage(swipeableIndices.get(slot).intValue(), true);
+                } else {
+                    setCurrentPage(currentPage, true);
+                }
                 break;
             }
             case MotionEvent.ACTION_UP: {
@@ -267,15 +428,28 @@ public final class HorizontalPagerView extends ViewGroup {
                 dragging = false;
                 activePointerId = INVALID_POINTER;
                 int w = Math.max(1, getWidth());
-                int scrollX = Math.max(0, getScrollX());
-                int leftPage = scrollX / w;
-                int target;
-                if (Math.abs(totalDeltaX) > touchSlop * 2 && Math.abs(vx) > Math.max(400, minFlingVel)) {
-                    target = vx < 0 ? leftPage + 1 : leftPage;
+                if (dragStartedOnSwipeable && !swipeableIndices.isEmpty()) {
+                    int scrollX = Math.max(0, getScrollX());
+                    int leftSlot = scrollX / w;
+                    int targetSlot;
+                    if (Math.abs(totalDeltaX) > touchSlop * 2 && Math.abs(vx) > Math.max(400, minFlingVel)) {
+                        targetSlot = vx < 0 ? leftSlot + 1 : leftSlot;
+                    } else {
+                        targetSlot = Math.round((float) scrollX / w);
+                    }
+                    targetSlot = Math.max(0, Math.min(swipeableIndices.size() - 1, targetSlot));
+                    setCurrentPage(swipeableIndices.get(targetSlot).intValue(), true);
                 } else {
-                    target = Math.round((float) scrollX / w);
+                    boolean flingEscape = Math.abs(totalDeltaX) > touchSlop * 2
+                            && Math.abs(vx) > Math.max(400, minFlingVel);
+                    boolean dragEscape = Math.abs(totalDeltaX) > Math.max(touchSlop * 4, Math.round(w * 0.18f));
+                    if (flingEscape || dragEscape) {
+                        int dir = flingEscape ? (vx < 0 ? 1 : -1) : (totalDeltaX < 0 ? 1 : -1);
+                        setCurrentPage(findEscapeSwipeablePage(currentPage, dir), true);
+                    } else {
+                        setCurrentPage(currentPage, true);
+                    }
                 }
-                setCurrentPage(target, true);
                 break;
             }
             default:
@@ -340,6 +514,7 @@ public final class HorizontalPagerView extends ViewGroup {
         private final float scaleMin;
         private final boolean dotsMode;
         private final List<TextView> chips = new ArrayList<TextView>();
+        private final List<Integer> chipPageIndices = new ArrayList<Integer>();
 
         private static IndicatorStyle legacyStyle(boolean labeled) {
             IndicatorStyle s = new IndicatorStyle();
@@ -373,21 +548,29 @@ public final class HorizontalPagerView extends ViewGroup {
             setGravity(Gravity.CENTER_VERTICAL);
 
             int count = pager.getPageCount();
+            List<Integer> visiblePages = new ArrayList<Integer>();
+            for (int i = 0; i < count; i++) {
+                if (pager.isPageSwipeEnabled(i)) {
+                    visiblePages.add(Integer.valueOf(i));
+                }
+            }
+
             boolean bold = !"normal".equalsIgnoreCase(this.cfg.fontWeight);
             Typeface tf = assets != null
                     ? assets.loadTypeface(this.cfg.fontFamily, bold, this.cfg.fontItalic)
                     : Typeface.create(Typeface.DEFAULT, (bold ? Typeface.BOLD : Typeface.NORMAL) | (this.cfg.fontItalic ? Typeface.ITALIC : 0));
 
-            for (int i = 0; i < count; i++) {
-                final int idx = i;
-                String title = pager.getPageTitle(i);
+            int visibleCount = visiblePages.size();
+            for (int v = 0; v < visibleCount; v++) {
+                final int idx = visiblePages.get(v).intValue();
+                String title = pager.getPageTitle(idx);
                 TextView chip = new TextView(context);
                 chip.setGravity(Gravity.CENTER);
                 LayoutParams lp;
                 if (!dotsMode) {
                     String label = numbersMode
-                            ? String.valueOf(i + 1)
-                            : (!title.isEmpty() ? title : ("Page " + (i + 1)));
+                            ? String.valueOf(v + 1)
+                            : (!title.isEmpty() ? title : ("Page " + (v + 1)));
                     chip.setText(label);
                     chip.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.max(6f, this.cfg.textSizePx * this.scaleMin));
                     chip.setTypeface(tf);
@@ -403,15 +586,16 @@ public final class HorizontalPagerView extends ViewGroup {
                 }
                 chip.setOnClickListener(new OnClickListener() {
                     @Override
-                    public void onClick(View v) {
+                    public void onClick(View vView) {
                         pager.setCurrentPage(idx, true);
                     }
                 });
-                if (i < count - 1) {
+                if (v < visibleCount - 1) {
                     lp.rightMargin = sx(this.cfg.gapPx);
                 }
                 addView(chip, lp);
                 chips.add(chip);
+                chipPageIndices.add(Integer.valueOf(idx));
             }
             updateActive(pager.getCurrentPage());
             pager.addOnPageChangeListener(new OnPageChangeListener() {
@@ -437,7 +621,7 @@ public final class HorizontalPagerView extends ViewGroup {
             float radiusPx = Math.max(0f, cfg.cornerRadiusPx * scaleMin);
 
             for (int i = 0; i < chips.size(); i++) {
-                boolean active = (i == activeIdx);
+                boolean active = (chipPageIndices.get(i).intValue() == activeIdx);
                 TextView tv = chips.get(i);
                 if (!dotsMode) {
                     tv.setTextColor(active ? cfg.activeTextColor : cfg.inactiveTextColor);

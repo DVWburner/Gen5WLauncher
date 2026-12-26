@@ -78,6 +78,7 @@ public final class ThemeStoreHostTest {
             testNowPlayingNormalizationAndBitmasks(tmpRoot);
             testAppSearchMatcher();
             testDriverProfileNormalizer();
+            testSwipeEnabledAndVisibilitySchemaParsing();
             if (runLive) {
                 testLiveStoreEndpoint(tmpRoot);
             }
@@ -763,6 +764,62 @@ public final class ThemeStoreHostTest {
         check(Math.abs(sameC[0] - (-30.0)) < 0.01 && Math.abs(sameC[1] - 50.0) < 0.01,
                 "outside_temp [-30,50] on C car should stay unchanged: " + Arrays.toString(sameC));
         System.out.println("ok  Car temperature preference enforcement (unit suffix, templates & gauge bounds) verified");
+    }
+
+    private static void testSwipeEnabledAndVisibilitySchemaParsing() throws Exception {
+        String json = "{\n"
+                + "  \"formatVersion\": 2,\n"
+                + "  \"id\": \"cond-swipe-test\",\n"
+                + "  \"name\": \"Conditional & Swipe Test\",\n"
+                + "  \"root\": {\n"
+                + "    \"id\": \"root_pager\", \"type\": \"panel\", \"layout\": \"pager\",\n"
+                + "    \"children\": [\n"
+                + "      {\n"
+                + "        \"id\": \"pg_main\", \"type\": \"panel\", \"layout\": \"grid\", \"pageTitle\": \"Main\",\n"
+                + "        \"children\": [\n"
+                + "          { \"id\": \"w_default\", \"kind\": \"tile\", \"title\": \"Always\" },\n"
+                + "          { \"id\": \"w_park\", \"kind\": \"icon\", \"icon\": \"icons/home.svg\", \"visibleWhen\": \"gear.park == PARK\" },\n"
+                + "          { \"id\": \"w_collapse\", \"kind\": \"text\", \"title\": \"Warn\", \"visibleWhen\": \"door.any_open\", \"hideMode\": \"collapse\" },\n"
+                + "          { \"id\": \"w_nulls\", \"kind\": \"tile\", \"title\": \"NullSafe\", \"visibleWhen\": null, \"hideMode\": null }\n"
+                + "        ]\n"
+                + "      },\n"
+                + "      {\n"
+                + "        \"id\": \"pg_hidden\", \"type\": \"panel\", \"layout\": \"flex_col\", \"pageTitle\": \"Climate\",\n"
+                + "        \"swipeEnabled\": false,\n"
+                + "        \"visibleWhen\": \"climate.on\",\n"
+                + "        \"hideMode\": \"collapse\",\n"
+                + "        \"children\": []\n"
+                + "      },\n"
+                + "      {\n"
+                + "        \"id\": \"pg_null_swipe\", \"type\": \"panel\", \"layout\": \"flex_row\", \"pageTitle\": \"Media\",\n"
+                + "        \"swipeEnabled\": null,\n"
+                + "        \"children\": []\n"
+                + "      }\n"
+                + "    ]\n"
+                + "  }\n"
+                + "}\n";
+        com.gen5w.launcher.model.ThemePack pack = com.gen5w.launcher.model.ThemePack.fromJson(json, "test", "");
+        check(pack != null && pack.root != null && pack.root.children.size() == 3, "Expected 3 pages");
+        com.gen5w.launcher.model.PanelSpec pgMain = (com.gen5w.launcher.model.PanelSpec) pack.root.children.get(0);
+        com.gen5w.launcher.model.PanelSpec pgHidden = (com.gen5w.launcher.model.PanelSpec) pack.root.children.get(1);
+        com.gen5w.launcher.model.PanelSpec pgNullSwipe = (com.gen5w.launcher.model.PanelSpec) pack.root.children.get(2);
+
+        check(pgMain.swipeEnabled, "Default swipeEnabled must be true");
+        check(!pgHidden.swipeEnabled, "Explicit swipeEnabled:false must parse as false");
+        check(pgNullSwipe.swipeEnabled, "Null swipeEnabled must default to true");
+        check("climate.on".equals(pgHidden.visibleWhen) && "collapse".equals(pgHidden.hideMode),
+                "Panel visibleWhen/hideMode mismatch");
+
+        com.gen5w.launcher.model.WidgetSpec wDef = (com.gen5w.launcher.model.WidgetSpec) pgMain.children.get(0);
+        com.gen5w.launcher.model.WidgetSpec wPark = (com.gen5w.launcher.model.WidgetSpec) pgMain.children.get(1);
+        com.gen5w.launcher.model.WidgetSpec wCol = (com.gen5w.launcher.model.WidgetSpec) pgMain.children.get(2);
+        com.gen5w.launcher.model.WidgetSpec wNulls = (com.gen5w.launcher.model.WidgetSpec) pgMain.children.get(3);
+
+        check("".equals(wDef.visibleWhen) && "hidden".equals(wDef.hideMode), "Widget default visibleWhen/hideMode mismatch");
+        check("gear.park == PARK".equals(wPark.visibleWhen) && "hidden".equals(wPark.hideMode), "Widget visibleWhen default hideMode mismatch");
+        check("door.any_open".equals(wCol.visibleWhen) && "collapse".equals(wCol.hideMode), "Widget collapse hideMode mismatch");
+        check("".equals(wNulls.visibleWhen) && "hidden".equals(wNulls.hideMode), "Null visibleWhen/hideMode must stay default (not literal 'null')");
+        System.out.println("ok  ThemePack schema parsing verified for swipeEnabled, visibleWhen, and hideMode (incl. null safety)");
     }
 
     private static void check(boolean cond, String msg) {
