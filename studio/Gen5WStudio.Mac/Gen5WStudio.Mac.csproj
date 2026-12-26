@@ -36,6 +36,8 @@
     <Compile Include="..\Gen5WStudio\Services\StoreAuthStorage.cs" Link="Services\StoreAuthStorage.cs" />
     <Compile Include="..\Gen5WStudio\Services\ThemePackageService.cs" Link="Services\ThemePackageService.cs" />
     <Compile Include="..\Gen5WStudio\Services\ThemeStoreClient.cs" Link="Services\ThemeStoreClient.cs" />
+    <Compile Include="..\Gen5WStudio\Services\VisibilityRuleEvaluator.cs" Link="Services\VisibilityRuleEvaluator.cs" />
+    <Compile Include="..\Gen5WStudio\Services\WhatsNewTracker.cs" Link="Services\WhatsNewTracker.cs" />
   </ItemGroup>
 
   <ItemGroup>

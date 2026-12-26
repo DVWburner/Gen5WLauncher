@@ -123,7 +123,8 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,14,2">
                     <Button x:Name="ThemeStoreBtn" Content="Theme Store" ToolTip="Browse &amp; download themes from market.ioniqthemes.com" Background="#FF1E3A8A" BorderBrush="#FF3B82F6" Margin="0,0,4,0" Click="OnOpenThemeStoreClick" />
                     <Button x:Name="UploadStoreBtn" Content="Upload to Theme Store" ToolTip="Package ONLY the currently active theme as a safe .zip with screenshot thumbnail &amp; upload to Store" Background="#FF065F46" BorderBrush="#FF10B981" Margin="0,0,4,0" Click="OnUploadThemeStoreClick" />
-                    <Button x:Name="AiContextBtn" Content="AI Context" ToolTip="Copy an up-to-date AI Agent prompt containing all Gen5W theme rules, sensors, car controls, and animated background specs" Background="#FF4C1D95" BorderBrush="#FF8B5CF6" Click="OnOpenAiContextClick" />
+                    <Button x:Name="AiContextBtn" Content="AI Context" ToolTip="Copy an up-to-date AI Agent prompt containing all Gen5W theme rules, sensors, car controls, and animated background specs" Background="#FF4C1D95" BorderBrush="#FF8B5CF6" Margin="0,0,4,0" Click="OnOpenAiContextClick" />
+                    <Button x:Name="WhatsNewBtn" Content="What's New" ToolTip="See what's new in this version of Gen5W Studio" Background="#FF0E3554" BorderBrush="#FF38BDF8" Click="OnOpenWhatsNewClick" />
                 </StackPanel>
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,2">
@@ -497,6 +498,15 @@
                                             <TextBox x:Name="PaddingBox" LostFocus="OnInspectorTextApplied" />
                                         </StackPanel>
                                     </Grid>
+                                    <CheckBox x:Name="SwipeEnabledCheck"
+                                              Content="Swipeable (include in swipe &amp; page bar)"
+                                              ToolTip="When unchecked, this page is hidden from swipe gestures and page indicator bars — drivers can still open it via a goto_page button."
+                                              Foreground="#FFE2E8F0"
+                                              IsChecked="True"
+                                              Margin="0,8,0,2"
+                                              Visibility="Collapsed"
+                                              Checked="OnInspectorCheckChanged"
+                                              Unchecked="OnInspectorCheckChanged" />
                                     <Grid x:Name="PanelGridMetricsRow">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition x:Name="ColsCol" Width="*"/>
@@ -624,6 +634,48 @@
                                             <TextBox x:Name="ActionClsBox" LostFocus="OnInspectorTextApplied" />
                                         </StackPanel>
                                     </Grid>
+                                </StackPanel>
+
+                                <!-- CONDITIONAL VISIBILITY (BOTH PANELS AND WIDGETS) -->
+                                <StackPanel x:Name="VisibilityFieldsGroup">
+                                    <DockPanel Margin="0,12,0,2">
+                                        <Button DockPanel.Dock="Right" Content="Clear" Padding="6,2" FontSize="11" Click="OnClearVisibilityRuleClick" />
+                                        <TextBlock Text="Conditional Visibility (Show / Hide)" FontWeight="Bold" Foreground="#FF7DD3FC" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                    <TextBlock Text="Quick Preset (one-click rule)" Style="{StaticResource FieldLabel}" />
+                                    <ComboBox x:Name="VisibilityPresetCombo" SelectionChanged="OnVisibilityPresetSelected" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="1.45*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,4,0">
+                                            <DockPanel>
+                                                <Button DockPanel.Dock="Right" Content="?" Width="20" Height="18" Padding="0" Margin="4,0,0,1"
+                                                        FontSize="11" FontWeight="Bold"
+                                                        Background="#FF0E3554" BorderBrush="#FF38BDF8" Foreground="#FF7DD3FC"
+                                                        ToolTip="How Show When expressions, operators, and Keep Space vs Collapse work"
+                                                        Click="OnVisibilityHelpClick" />
+                                                <TextBlock Text="Show When (optional rule)" Style="{StaticResource FieldLabel}" />
+                                            </DockPanel>
+                                            <TextBox x:Name="VisibleWhenBox"
+                                                     ToolTip="Leave blank to always show. Example: gear.park, !gear.park, speed_mph &gt;= 30, charging"
+                                                     LostFocus="OnInspectorTextApplied" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Margin="4,0,0,0">
+                                            <TextBlock Text="When Hidden" Style="{StaticResource FieldLabel}" />
+                                            <ComboBox x:Name="HideModeCombo" SelectionChanged="OnInspectorComboChanged">
+                                                <ComboBoxItem Content="Keep Space (Recommended)" Tag="hidden" />
+                                                <ComboBoxItem Content="Collapse" Tag="collapse" />
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock x:Name="VisibilityRuleStatusText"
+                                               Text="Always visible"
+                                               Foreground="#FF94A3B8"
+                                               FontSize="11"
+                                               TextWrapping="Wrap"
+                                               Margin="0,4,0,0" />
                                 </StackPanel>
 
                                 <!-- GEOMETRY & MARGINS -->

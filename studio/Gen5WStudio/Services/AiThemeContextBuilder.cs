@@ -125,6 +125,7 @@ public static class AiThemeContextBuilder
         sb.AppendLine("  - Every child inside a `freeform` panel MUST specify `\"bounds\": [x, y, width, height]`. Children render in array order (later children layer on top of earlier children — great for layered HUD frames, wallpapers, and custom gauges).");
         sb.AppendLine("- **`\"pager\"`:** Swipeable horizontal multi-page workspace.");
         sb.AppendLine("  - Direct `children` of a `pager` MUST be `panel` nodes (e.g. `grid`, `flex_row`, or `freeform`), each with a `\"pageTitle\": \"Drive\"` label.");
+        sb.AppendLine("  - **Button-Only Pages (`\"swipeEnabled\": false`):** Set `\"swipeEnabled\": false` on any direct child page of a `pager` to exclude it from touch swipe loops, `next`/`prev`, and page indicator bars/dots (omit when default `true`). Drivers can still jump directly to it via `{\"type\": \"goto_page\", \"cmd\": \"<page_id>\"}` (or explicit 0-based index) without cluttering normal swipe navigation.");
         sb.AppendLine("  - Built-in Page Bar: controlled on the `pager` node via `\"showDots\": true` (or `false` to hide) and optional `\"indicator\": { ... }` styling.");
         sb.AppendLine("  - Standalone Page Bar: set `\"showDots\": false` on the `pager` and place a `{\"id\": \"page_bar\", \"kind\": \"page_indicator\", \"indicator\": { ... }}` widget in an outer `flex_col` / `flex_row` / `freeform` panel so it stays anchored anywhere on screen.");
         sb.AppendLine("- **Composable Cards (Whole-Panel Tap Target — Studio Best Practice):**");
@@ -192,6 +193,11 @@ public static class AiThemeContextBuilder
         sb.AppendLine("- **Pager `indicator` Object Properties (on `pager` panel or `page_indicator` widget):**");
         sb.AppendLine("  - `mode`: `\"pills\"` (shows `pageTitle` chips), `\"numbers\"` (`1, 2, 3`), `\"dots\"` (compact capsules), or `\"none\"`.");
         sb.AppendLine("  - `align`: `\"left\" | \"center\" | \"right\"`, `activeFillColor`, `inactiveFillColor`, `activeBorderColor`, `inactiveBorderColor`, `activeTextColor`, `inactiveTextColor`, `fontFamily`, `fontWeight`, `fontItalic`, `textSizePx`, `cornerRadiusPx`, `borderWidthPx`, `gapPx`, `padXPx`, `padYPx`, `dotWidthPx`, `dotHeightPx`, `activeDotWidthPx`.");
+        sb.AppendLine("- **Conditional Visibility (`visibleWhen` & `hideMode` on ANY panel or widget):**");
+        sb.AppendLine("  - `visibleWhen`: Optional live telemetry rule string (omit or `\"\"` = always visible). Supports `||`/`OR`, `&&`/`AND`, `!`/`NOT`, `(...)`, comparisons `==`, `!=`, `>=`, `<=`, `>`, `<`, numbers, quoted strings (`'PARK'`, `'CarPlay'`), state words (`PARK`, `DRIVE`, `ON`, `OFF`, `OPEN`, `CLOSED`, `CHARGING`, `IDLE`), and bare truthy checks (`gear.park`, `!gear.park`, `moving`, `charging`, `door.any_open`, `media.playing`).");
+        sb.AppendLine("  - Examples: `\"visibleWhen\": \"gear.park\"`, `\"visibleWhen\": \"speed_mph >= 30\"`, `\"visibleWhen\": \"hv.soc < 20 && !charging\"`, `\"visibleWhen\": \"door.any_open || trunk.open\"`.");
+        sb.AppendLine("  - `hideMode`: `\"hidden\"` (default, omit when default -> `View.INVISIBLE`, keeps layout slot reserved so grids never jump while driving) or `\"collapse\"` (`View.GONE`, reclaims layout space in flex/grid containers).");
+        sb.AppendLine("  - Safety guarantee: blank or malformed `visibleWhen` expressions always fail open to visible and never throw.");
         sb.AppendLine();
 
         // 6. Live Telemetry Binding & Full Sensor Catalog
@@ -204,6 +210,7 @@ public static class AiThemeContextBuilder
         sb.AppendLine("- **Direct Standalone Vehicle Bus Notes (`v0.5.0`, no HMG-API required):**");
         sb.AppendLine("  - `tyre.fl_psi`, `tyre.fr_psi`, `tyre.rl_psi`, `tyre.rr_psi` decode live CAN-FD `0x03A1` TPMS pressures once rolling (automatically falling back to `\"OK\"` / `\"LOW\"` while parked before TPMS RF sensors wake, and supporting `\"psi\"`, `\"bar\"`, or `\"kPa\"` `unit` overrides).");
         sb.AppendLine("  - `energy.drivetrain_kw`, `energy.climate_kw`, `energy.electronics_w`, and `energy.care_kw` report live EV Energy Flow directly from `IHEVService` with zero HMG-API dependency.");
+        sb.AppendLine("  - **Hybrid / HEV Fuel Economy (`hev.average`, `hev.secondary`, `hev.secondary_label`):** Demand-gated (only polled when the active theme references a `hev.*` key, zero overhead on EVs). Leave `unit` empty to display the car's native `AVG_FCU` unit (`km/L`, `L/100km`, `MPG`), or set `unit` to `\"km/L\"`, `\"L/100km\"`, or `\"MPG\"` to force unit conversion.");
         sb.AppendLine();
         sb.AppendLine("### Available Live Telemetry Keys (`telemetryKey`)");
         foreach (var s in PresetCatalog.TelemetrySensors)
