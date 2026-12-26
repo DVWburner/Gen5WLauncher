@@ -5000,8 +5000,10 @@ public partial class MainWindow : Window
                 "door.any_open" => new TelemetryEvalValue("1", "DOOR OPEN", 1),
                 "trunk.open" => new TelemetryEvalValue("0", "CLOSED", 0),
                 "media.source" => new TelemetryEvalValue("CarPlay", "CarPlay", null),
+                "climate.raw_off" => new TelemetryEvalValue("OFF", "CLIMATE OFF", null),
                 _ => TelemetryEvalValue.Missing
             };
+            static TelemetryEvalValue MissingEval(string _) => TelemetryEvalValue.Missing;
             if (!VisibilityRuleEvaluator.Evaluate("", MockEval)
                 || !VisibilityRuleEvaluator.Evaluate("   ", MockEval)
                 || !VisibilityRuleEvaluator.Evaluate("((broken ===", MockEval)
@@ -5018,6 +5020,14 @@ public partial class MainWindow : Window
                 || VisibilityRuleEvaluator.Evaluate("charging == CHARGING", MockEval)
                 || !VisibilityRuleEvaluator.Evaluate("charging == IDLE", MockEval)
                 || !VisibilityRuleEvaluator.Evaluate("media.source == 'CarPlay'", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("media.source == CarPlay", MockEval)
+                || VisibilityRuleEvaluator.Evaluate("media.source == Bluetooth", MockEval)
+                || VisibilityRuleEvaluator.Evaluate("climate.raw_off", MockEval)
+                || !VisibilityRuleEvaluator.Evaluate("!climate.raw_off", MockEval)
+                || VisibilityRuleEvaluator.Evaluate("charging", MissingEval)
+                || VisibilityRuleEvaluator.Evaluate("moving", MissingEval)
+                || VisibilityRuleEvaluator.Evaluate("charging == CHARGING", MissingEval)
+                || VisibilityRuleEvaluator.Evaluate("moving == MOVING", MissingEval)
                 || !VisibilityRuleEvaluator.Evaluate("NOT (charging OR trunk.open)", MockEval)
                 || VisibilityRuleEvaluator.Evaluate("unknown.sensor", MockEval)
                 || VisibilityRuleEvaluator.Evaluate("unknown.sensor > 0", MockEval))

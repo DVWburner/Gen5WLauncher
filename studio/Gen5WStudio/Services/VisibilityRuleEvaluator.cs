@@ -159,7 +159,9 @@ public static class VisibilityRuleEvaluator
 
             bool truthy = hasNum
                 ? Math.Abs(num) > NumericEpsilon
-                : (!string.IsNullOrWhiteSpace(rawTrim) ? IsTruthyString(rawTrim) : IsTruthyString(dispTrim));
+                : ((!string.IsNullOrEmpty(rawTrim) && !string.Equals(rawTrim, "--", StringComparison.Ordinal))
+                    ? IsTruthyString(rawTrim)
+                    : IsTruthyString(dispTrim));
 
             return new(false, false, truthy, hasNum, num, rawTrim, dispTrim, true);
         }
@@ -169,7 +171,10 @@ public static class VisibilityRuleEvaluator
             if (IsBoolLiteral) return BoolValue;
             if (!HasValue) return false;
             if (IsNumber) return Math.Abs(NumberValue) > NumericEpsilon;
-            return IsTruthyString(RawString) || IsTruthyString(DisplayString);
+            string? raw = RawString?.Trim();
+            if (!string.IsNullOrEmpty(raw) && !string.Equals(raw, "--", StringComparison.Ordinal))
+                return IsTruthyString(raw);
+            return IsTruthyString(DisplayString);
         }
     }
 
@@ -462,14 +467,15 @@ public static class VisibilityRuleEvaluator
                 return inner;
             }
 
-            EvalOperand left = ParseOperand();
+            EvalOperand left = ParseOperand(allowUnquotedRhsLiteral: false);
             if (HasError) return true;
 
             TokenKind op = Current.Kind;
             if (op is TokenKind.Eq or TokenKind.Neq or TokenKind.Gt or TokenKind.Gte or TokenKind.Lt or TokenKind.Lte)
             {
                 Advance();
-                EvalOperand right = ParseOperand();
+                bool allowUnquotedRhs = op is TokenKind.Eq or TokenKind.Neq;
+                EvalOperand right = ParseOperand(allowUnquotedRhsLiteral: allowUnquotedRhs);
                 if (HasError) return true;
                 return CompareOperands(left, op, right);
             }
@@ -477,7 +483,19 @@ public static class VisibilityRuleEvaluator
             return left.ToTruthValue();
         }
 
-        private EvalOperand ParseOperand()
+        private static bool IsKnownStateLiteral(string text)
+        {
+            if (KnownStateWordsExact.Contains(text)) return true;
+            // Lowercase "charging" and "moving" are telemetry keys, never bare state literals.
+            if (text.Equals("charging", StringComparison.OrdinalIgnoreCase)
+                || text.Equals("moving", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            return KnownStateWordsIgnoreCase.Contains(text);
+        }
+
+        private EvalOperand ParseOperand(bool allowUnquotedRhsLiteral)
         {
             Token t = Current;
             switch (t.Kind)
@@ -504,8 +522,16 @@ public static class VisibilityRuleEvaluator
                     if (resolved.HasValue)
                         return EvalOperand.FromTelemetry(resolved);
 
-                    if (KnownStateWordsIgnoreCase.Contains(t.Text))
+                    if (IsKnownStateLiteral(t.Text))
                         return EvalOperand.FromString(t.Text);
+
+                    if (allowUnquotedRhsLiteral
+                        && t.Text.IndexOf('.') < 0
+                        && !t.Text.Equals("charging", StringComparison.OrdinalIgnoreCase)
+                        && !t.Text.Equals("moving", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return EvalOperand.FromString(t.Text);
+                    }
 
                     return EvalOperand.FromTelemetry(TelemetryEvalValue.Missing);
 

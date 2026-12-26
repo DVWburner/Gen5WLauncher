@@ -1480,6 +1480,12 @@ public sealed class MainWindow : Window
         BindWholePack(visTile);
         if (studioCanvas.EvaluateNodeVisibility(visTile) || !studioCanvas.IsNodeHiddenByRule(visTile))
             throw new InvalidOperationException("macOS live visibleWhen evaluation failed.");
+        if (VisibilityRuleEvaluator.Evaluate("charging", _ => TelemetryEvalValue.Missing)
+            || VisibilityRuleEvaluator.Evaluate("charging == CHARGING", _ => TelemetryEvalValue.Missing)
+            || VisibilityRuleEvaluator.Evaluate("moving", _ => TelemetryEvalValue.Missing)
+            || !VisibilityRuleEvaluator.Evaluate("media.source == CarPlay", k => k == "media.source" ? new TelemetryEvalValue("CarPlay", "CarPlay", null) : TelemetryEvalValue.Missing)
+            || VisibilityRuleEvaluator.Evaluate("climate.raw_off", k => k == "climate.raw_off" ? new TelemetryEvalValue("OFF", "CLIMATE OFF", null) : TelemetryEvalValue.Missing))
+            throw new InvalidOperationException("macOS VisibilityRuleEvaluator parity check failed.");
 
         string macSettings = Path.Combine(workspace.PacksRootDir, "_whatsnew_mac_test.json");
         if (!WhatsNewTracker.ShouldShowForVersion("0.6.4", macSettings))
