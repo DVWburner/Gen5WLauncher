@@ -2,6 +2,7 @@ import com.gen5w.launcher.ipc.AppSearchMatcher;
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.ipc.NowPlayingNormalizer;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
+import com.gen5w.launcher.ipc.WindowCommandSpec;
 import com.gen5w.launcher.render.SafeThemeZipExtractor;
 import com.gen5w.launcher.store.StoreThemeListing;
 import com.gen5w.launcher.store.StoreTlsHelper;
@@ -80,6 +81,7 @@ public final class ThemeStoreHostTest {
             testAppSearchMatcher();
             testDriverProfileNormalizer();
             testSwipeEnabledAndVisibilitySchemaParsing();
+            testWindowCommandPolarity();
             if (runLive) {
                 testLiveStoreEndpoint(tmpRoot);
             }
@@ -881,6 +883,78 @@ public final class ThemeStoreHostTest {
         check("door.any_open".equals(wCol.visibleWhen) && "collapse".equals(wCol.hideMode), "Widget collapse hideMode mismatch");
         check("".equals(wNulls.visibleWhen) && "hidden".equals(wNulls.hideMode), "Null visibleWhen/hideMode must stay default (not literal 'null')");
         System.out.println("ok  ThemePack schema parsing verified for swipeEnabled, visibleWhen, and hideMode (incl. null safety)");
+    }
+
+    private static void testWindowCommandPolarity() {
+        // Hardware-verified Gen5WDigitalControlApp ground truth:
+        //   window_all_open  (All DOWN): set_Window_ALL_UPDOWN(4), BCM fallback (5,5,7,5,5)
+        //   window_all_close (All UP)  : set_Window_ALL_UPDOWN(1), BCM fallback (6,6,7,6,6)
+        //   window_all_half  (All 50%) : set_Window_ALL_UPDOWN(0), BCM fallback (4,4,7,4,4)
+        //   window_all_vent  (Vent 25%): set_Window_ALL_UPDOWN(2) + RL/RR(3), BCM fallback (3,3,7,3,3)
+        WindowCommandSpec allOpen = WindowCommandSpec.resolve("window_all_open");
+        check(allOpen != null && "set_Window_ALL_UPDOWN".equals(allOpen.vrMethod)
+                && allOpen.vrVal == 4 && allOpen.bcmDrv == 5 && allOpen.bcmAst == 5
+                && allOpen.bcmIms == 7 && allOpen.bcmRl == 5 && allOpen.bcmRr == 5
+                && !allOpen.needsRearVentFollowup,
+                "window_all_open must map to VR=4, BCM=(5,5,7,5,5) matching Gen5WDigitalControlApp");
+
+        WindowCommandSpec allClose = WindowCommandSpec.resolve("window_all_close");
+        check(allClose != null && "set_Window_ALL_UPDOWN".equals(allClose.vrMethod)
+                && allClose.vrVal == 1 && allClose.bcmDrv == 6 && allClose.bcmAst == 6
+                && allClose.bcmIms == 7 && allClose.bcmRl == 6 && allClose.bcmRr == 6
+                && !allClose.needsRearVentFollowup,
+                "window_all_close must map to VR=1, BCM=(6,6,7,6,6) matching Gen5WDigitalControlApp");
+
+        WindowCommandSpec allHalf = WindowCommandSpec.resolve("window_all_half");
+        check(allHalf != null && "set_Window_ALL_UPDOWN".equals(allHalf.vrMethod)
+                && allHalf.vrVal == 0 && allHalf.bcmDrv == 4 && allHalf.bcmAst == 4
+                && allHalf.bcmIms == 7 && allHalf.bcmRl == 4 && allHalf.bcmRr == 4
+                && !allHalf.needsRearVentFollowup,
+                "window_all_half must map to VR=0, BCM=(4,4,7,4,4)");
+
+        WindowCommandSpec allVent = WindowCommandSpec.resolve("window_all_vent");
+        check(allVent != null && "set_Window_ALL_UPDOWN".equals(allVent.vrMethod)
+                && allVent.vrVal == 2 && allVent.bcmDrv == 3 && allVent.bcmAst == 3
+                && allVent.bcmIms == 7 && allVent.bcmRl == 3 && allVent.bcmRr == 3
+                && allVent.needsRearVentFollowup,
+                "window_all_vent must map to VR=2 + rear vent followup, BCM=(3,3,7,3,3)");
+
+        // Individual window polarity (matching Gen5WDigitalControlApp): 6 = Full DOWN (open), 5 = Full UP (close)
+        String[][] positions = {
+                { "fl", "set_DrvWDW_Cmd_AVN" },
+                { "fr", "set_AstWDW_Cmd_AVN" },
+                { "rl", "set_RLWDW_Cmd_AVN" },
+                { "rr", "set_RRWDW_Cmd_AVN" }
+        };
+        for (int i = 0; i < positions.length; i++) {
+            String pos = positions[i][0];
+            String vrMethod = positions[i][1];
+            WindowCommandSpec open = WindowCommandSpec.resolve("window_" + pos + "_open");
+            WindowCommandSpec close = WindowCommandSpec.resolve("window_" + pos + "_close");
+            WindowCommandSpec half = WindowCommandSpec.resolve("window_" + pos + "_half");
+            WindowCommandSpec vent = WindowCommandSpec.resolve("window_" + pos + "_vent");
+            WindowCommandSpec inchUp = WindowCommandSpec.resolve("window_" + pos + "_inch_up");
+            WindowCommandSpec inchDown = WindowCommandSpec.resolve("window_" + pos + "_inch_down");
+            checkSingleWindow(open, vrMethod, 6, i);
+            checkSingleWindow(close, vrMethod, 5, i);
+            checkSingleWindow(half, vrMethod, 4, i);
+            checkSingleWindow(vent, vrMethod, 3, i);
+            checkSingleWindow(inchUp, vrMethod, 1, i);
+            checkSingleWindow(inchDown, vrMethod, 2, i);
+        }
+        check(WindowCommandSpec.resolve("door_lock") == null && WindowCommandSpec.resolve("window_unknown") == null,
+                "Non-window commands must resolve to null");
+        System.out.println("ok  Window command polarity verified against Gen5WDigitalControlApp (all + FL/FR/RL/RR)");
+    }
+
+    private static void checkSingleWindow(WindowCommandSpec s, String expectedMethod, int expectedCode, int slot) {
+        check(s != null && expectedMethod.equals(s.vrMethod) && s.vrVal == expectedCode
+                && !s.needsRearVentFollowup && s.bcmIms == 7
+                && s.bcmDrv == (slot == 0 ? expectedCode : 0)
+                && s.bcmAst == (slot == 1 ? expectedCode : 0)
+                && s.bcmRl == (slot == 2 ? expectedCode : 0)
+                && s.bcmRr == (slot == 3 ? expectedCode : 0),
+                "Single window spec mismatch for " + expectedMethod + " code=" + expectedCode);
     }
 
     private static void check(boolean cond, String msg) {

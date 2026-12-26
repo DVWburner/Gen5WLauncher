@@ -8,6 +8,7 @@ import android.os.RemoteException;
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.ipc.HybridEconomy;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
+import com.gen5w.launcher.ipc.WindowCommandSpec;
 
 import java.io.File;
 import java.lang.reflect.Field;
@@ -1004,59 +1005,14 @@ final class DirectCarServiceBridge {
         }
 
         // --- Power Windows, Sunroof & Sunshade ---
-        // Gen5W C_*WindowCmdAVN & BCM requestWindowAndIMSCmd codes (hardware-verified on Ioniq 5):
-        //   1 = Inch UP (~1"), 2 = Inch DOWN (~1"), 3 = 25% Vent, 4 = 50% Half-Open, 5 = FULL UP (Close), 6 = FULL DOWN (Open).
-        // Gen5W set_Window_ALL_UPDOWN codes:
-        //   0 = ALL 50% Half-Open, 1 = ALL FULL DOWN (Open), 2 = ALL 25% Vent, 4 = ALL FULL UP (Close).
-        if ("window_all_open".equals(cmd)) {
-            return setAllWindows(1, 6, "All Windows Full DOWN");
+        // Hardware-verified on Ioniq 5 (matches Gen5WDigitalControlApp):
+        //   set_Window_ALL_UPDOWN: 0 = ALL 50%, 1 = ALL FULL UP (Close), 2 = ALL 25% Vent, 4 = ALL FULL DOWN (Open).
+        //   setAllWindows BCM fallback: open = 5, close = 6, half = 4, vent = 3.
+        //   Individual C_*WindowCmdAVN: 1 = Inch UP, 2 = Inch DOWN, 3 = 25% Vent, 4 = 50%, 5 = FULL UP (Close), 6 = FULL DOWN (Open).
+        WindowCommandSpec wSpec = WindowCommandSpec.resolve(cmd);
+        if (wSpec != null) {
+            return executeWindowCommand(wSpec);
         }
-        if ("window_all_close".equals(cmd)) {
-            return setAllWindows(4, 5, "All Windows Full UP");
-        }
-        if ("window_all_half".equals(cmd)) {
-            return setAllWindows(0, 4, "All Windows 50% Half-Open");
-        }
-        if ("window_all_vent".equals(cmd)) {
-            ensureVrSignalsEnabled();
-            boolean ok = callIntWrite1(SVC_VR, IFACE_VR, "set_Window_ALL_UPDOWN", 2);
-            if (ok) {
-                sleepQuietly(240L);
-                callIntWrite1(SVC_VR, IFACE_VR, "set_RLWDW_Cmd_AVN", 3);
-                sleepQuietly(240L);
-                callIntWrite1(SVC_VR, IFACE_VR, "set_RRWDW_Cmd_AVN", 3);
-            } else {
-                ok = callIntWrite5(SVC_BCM, IFACE_BCM, "requestWindowAndIMSCmd", 3, 3, 7, 3, 3);
-            }
-            return new CommandReply(ok, ok ? "All Windows Vent 25%" : "Window control unavailable");
-        }
-        if ("window_fl_open".equals(cmd)) return setSingleWindow("set_DrvWDW_Cmd_AVN", 6, 6, 0, 0, 0, "Driver Window Full DOWN");
-        if ("window_fl_close".equals(cmd)) return setSingleWindow("set_DrvWDW_Cmd_AVN", 5, 5, 0, 0, 0, "Driver Window Full UP");
-        if ("window_fl_half".equals(cmd)) return setSingleWindow("set_DrvWDW_Cmd_AVN", 4, 4, 0, 0, 0, "Driver Window 50%");
-        if ("window_fl_vent".equals(cmd)) return setSingleWindow("set_DrvWDW_Cmd_AVN", 3, 3, 0, 0, 0, "Driver Window Vent 25%");
-        if ("window_fl_inch_up".equals(cmd)) return setSingleWindow("set_DrvWDW_Cmd_AVN", 1, 1, 0, 0, 0, "Driver Window Inch UP");
-        if ("window_fl_inch_down".equals(cmd)) return setSingleWindow("set_DrvWDW_Cmd_AVN", 2, 2, 0, 0, 0, "Driver Window Inch DOWN");
-
-        if ("window_fr_open".equals(cmd)) return setSingleWindow("set_AstWDW_Cmd_AVN", 6, 0, 6, 0, 0, "Pass Window Full DOWN");
-        if ("window_fr_close".equals(cmd)) return setSingleWindow("set_AstWDW_Cmd_AVN", 5, 0, 5, 0, 0, "Pass Window Full UP");
-        if ("window_fr_half".equals(cmd)) return setSingleWindow("set_AstWDW_Cmd_AVN", 4, 0, 4, 0, 0, "Pass Window 50%");
-        if ("window_fr_vent".equals(cmd)) return setSingleWindow("set_AstWDW_Cmd_AVN", 3, 0, 3, 0, 0, "Pass Window Vent 25%");
-        if ("window_fr_inch_up".equals(cmd)) return setSingleWindow("set_AstWDW_Cmd_AVN", 1, 0, 1, 0, 0, "Pass Window Inch UP");
-        if ("window_fr_inch_down".equals(cmd)) return setSingleWindow("set_AstWDW_Cmd_AVN", 2, 0, 2, 0, 0, "Pass Window Inch DOWN");
-
-        if ("window_rl_open".equals(cmd)) return setSingleWindow("set_RLWDW_Cmd_AVN", 6, 0, 0, 6, 0, "Rear-L Window Full DOWN");
-        if ("window_rl_close".equals(cmd)) return setSingleWindow("set_RLWDW_Cmd_AVN", 5, 0, 0, 5, 0, "Rear-L Window Full UP");
-        if ("window_rl_half".equals(cmd)) return setSingleWindow("set_RLWDW_Cmd_AVN", 4, 0, 0, 4, 0, "Rear-L Window 50%");
-        if ("window_rl_vent".equals(cmd)) return setSingleWindow("set_RLWDW_Cmd_AVN", 3, 0, 0, 3, 0, "Rear-L Window Vent 25%");
-        if ("window_rl_inch_up".equals(cmd)) return setSingleWindow("set_RLWDW_Cmd_AVN", 1, 0, 0, 1, 0, "Rear-L Window Inch UP");
-        if ("window_rl_inch_down".equals(cmd)) return setSingleWindow("set_RLWDW_Cmd_AVN", 2, 0, 0, 2, 0, "Rear-L Window Inch DOWN");
-
-        if ("window_rr_open".equals(cmd)) return setSingleWindow("set_RRWDW_Cmd_AVN", 6, 0, 0, 0, 6, "Rear-R Window Full DOWN");
-        if ("window_rr_close".equals(cmd)) return setSingleWindow("set_RRWDW_Cmd_AVN", 5, 0, 0, 0, 5, "Rear-R Window Full UP");
-        if ("window_rr_half".equals(cmd)) return setSingleWindow("set_RRWDW_Cmd_AVN", 4, 0, 0, 0, 4, "Rear-R Window 50%");
-        if ("window_rr_vent".equals(cmd)) return setSingleWindow("set_RRWDW_Cmd_AVN", 3, 0, 0, 0, 3, "Rear-R Window Vent 25%");
-        if ("window_rr_inch_up".equals(cmd)) return setSingleWindow("set_RRWDW_Cmd_AVN", 1, 0, 0, 0, 1, "Rear-R Window Inch UP");
-        if ("window_rr_inch_down".equals(cmd)) return setSingleWindow("set_RRWDW_Cmd_AVN", 2, 0, 0, 0, 2, "Rear-R Window Inch DOWN");
 
         if ("sunroof_open".equals(cmd) || "sunroof_close".equals(cmd)) {
             ensureVrSignalsEnabled();
@@ -1431,23 +1387,19 @@ final class DirectCarServiceBridge {
         }
     }
 
-    private CommandReply setAllWindows(int vrCmd, int bcmWindowCmd, String okLabel) {
+    private CommandReply executeWindowCommand(WindowCommandSpec spec) {
         ensureVrSignalsEnabled();
-        boolean ok = callIntWrite1(SVC_VR, IFACE_VR, "set_Window_ALL_UPDOWN", vrCmd);
-        if (!ok) {
+        boolean ok = callIntWrite1(SVC_VR, IFACE_VR, spec.vrMethod, spec.vrVal);
+        if (ok && spec.needsRearVentFollowup) {
+            sleepQuietly(240L);
+            callIntWrite1(SVC_VR, IFACE_VR, WindowCommandSpec.VR_RL_METHOD, WindowCommandSpec.SINGLE_VENT);
+            sleepQuietly(240L);
+            callIntWrite1(SVC_VR, IFACE_VR, WindowCommandSpec.VR_RR_METHOD, WindowCommandSpec.SINGLE_VENT);
+        } else if (!ok) {
             ok = callIntWrite5(SVC_BCM, IFACE_BCM, "requestWindowAndIMSCmd",
-                    bcmWindowCmd, bcmWindowCmd, 7, bcmWindowCmd, bcmWindowCmd);
+                    spec.bcmDrv, spec.bcmAst, spec.bcmIms, spec.bcmRl, spec.bcmRr);
         }
-        return new CommandReply(ok, ok ? okLabel : "Window control unavailable");
-    }
-
-    private CommandReply setSingleWindow(String vrMethod, int vrVal, int drv, int ast, int rl, int rr, String okLabel) {
-        ensureVrSignalsEnabled();
-        boolean ok = callIntWrite1(SVC_VR, IFACE_VR, vrMethod, vrVal);
-        if (!ok) {
-            ok = callIntWrite5(SVC_BCM, IFACE_BCM, "requestWindowAndIMSCmd", drv, ast, 7, rl, rr);
-        }
-        return new CommandReply(ok, ok ? okLabel : "Window control unavailable");
+        return new CommandReply(ok, ok ? spec.okLabel : "Window control unavailable");
     }
 
     private boolean isCelsius(Map<String, String> snap) {

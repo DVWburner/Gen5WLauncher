@@ -20,6 +20,8 @@
   - Displayed speed, odometer, EV range, `gear_speed`, and `ev_hero` odometer widgets (including suffixes, templates, and explicit gauge `minValue`/`maxValue` bounds) automatically follow the car's live `mi`/`km` setting while preserving explicit unit keys (`speed_mph`, `speed_kmh`, etc.) inside `visibleWhen` rule thresholds.
 
 ### Vehicle Control & CarPlay Media Fixes (Issues #12 & #13)
+- **All-Windows Up/Down Polarity Fix (`DirectCarServiceBridge`, `WindowCommandSpec`):**
+  - Fixed inverted `set_Window_ALL_UPDOWN` and BCM fallback codes so `window_all_open` sends `4` (BCM `5`, Full DOWN) and `window_all_close` sends `1` (BCM `6`, Full UP), matching hardware-verified `Gen5WDigitalControlApp` behavior and locked down with unit tests in `ThemeStoreHostTest`.
 - **Climate Sync Control Fix (`DirectCarServiceBridge`, Issue #12):**
   - Fixed inverted MICOM `SyncSet` (flag `22`) write polarity (`2 = ON`, `1 = OFF`), queried live `callDatcStatus(22)` before toggling `climate_sync_toggle`, and preferred `setFrontClimateControl` with `setVRClimateStatus` fallback.
 - **CarPlay Media Timer & Controls Fixes (`NowPlayingNormalizer`, `NowPlayingController`, Issue #13):**

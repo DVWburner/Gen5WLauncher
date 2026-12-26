@@ -441,6 +441,7 @@ $HostTestSrcs = @(
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\DriverProfileNormalizer.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\HybridEconomy.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\VisibilityRuleEvaluator.java"),
+    (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\WindowCommandSpec.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\StoreTlsHelper.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\StoreThemeListing.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\ThemeStoreClient.java"),

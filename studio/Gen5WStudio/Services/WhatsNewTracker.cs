@@ -80,8 +80,8 @@ public static class WhatsNewTracker
             "Add live hev.average and hev.secondary readouts with automatic car units or explicit MPG, km/L, and L/100km display."),
         new("UPDATED", "Automatic Car Units",
             "Speed, odometer, range, and temperature widgets now automatically follow your car's live °C/°F and mi/km settings."),
-        new("FIXED", "Climate Sync & CarPlay Media Fixes",
-            "Fixed inverted Climate Sync controls and improved CarPlay track timers and play/pause reliability.")
+        new("FIXED", "Windows Up/Down, Climate Sync & CarPlay Fixes",
+            "Fixed inverted Windows Up/Down and Climate Sync controls, plus CarPlay track timers and play/pause reliability.")
     };
 
     public static bool ShouldShowForVersion(string? currentVersion = null, string? settingsFilePath = null)
