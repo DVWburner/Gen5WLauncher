@@ -261,11 +261,19 @@ Invoke-Checked $Aapt @(
     "-F", $BaseApk
 ) "Package resources & manifest with aapt"
 
+# Resolve OEM radio APIs at compile time only. The head unit supplies these classes.
+$RadioApi = Join-Path $AppWork "radio-api"
+New-Item -ItemType Directory -Force -Path $RadioApi | Out-Null
+$RadioApiFiles = @(Get-ChildItem (Join-Path $Root "stubs") -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
+Invoke-Checked $Javac (@(
+    "--release", "8", "-encoding", "UTF-8", "-cp", $AndroidJar, "-d", $RadioApi
+) + $RadioApiFiles) "Compile HKMC radio interfaces"
+
 $AppJavaFiles = @(Get-ChildItem (Join-Path $Root "app\java") -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName) +
                 @(Get-ChildItem $AppGen -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
 Invoke-Checked $Javac (@(
     "--release", "8", "-encoding", "UTF-8", "-Xlint:-options", "-nowarn",
-    "-cp", "$AndroidJar;$SharedClasses",
+    "-cp", "$AndroidJar;$SharedClasses;$RadioApi",
     "-d", $AppClasses
 ) + $AppJavaFiles) "Compile Gen5WLauncher APK Java"
 
@@ -274,7 +282,7 @@ Invoke-Checked $Jar @("cf", $AppInputJar, "-C", $AppClasses, ".", "-C", $SharedC
 Invoke-Checked $Java @(
     "-Xmx1024M", "-jar", $D8Jar,
     "--release", "--min-api", "19",
-    "--lib", $AndroidJar,
+    "--lib", $AndroidJar, "--classpath", $RadioApi,
     "--output", $AppDex,
     $AppInputJar
 ) "Dex Gen5WLauncher APK -> classes.dex"
