@@ -31,6 +31,7 @@ import com.gen5w.launcher.ipc.TelemetryModel;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
 import com.gen5w.launcher.ipc.VisibilityRuleEvaluator;
 import com.gen5w.launcher.model.ActionSpec;
+import com.gen5w.launcher.model.DistanceUnitNormalizer;
 import com.gen5w.launcher.model.IndicatorStyle;
 import com.gen5w.launcher.model.LayoutNode;
 import com.gen5w.launcher.model.PanelSpec;
@@ -257,6 +258,10 @@ public final class LayoutEngine {
                     double[] aligned = TemperatureNormalizer.alignTempBounds(canonK, minV, maxV, useCarCelsius(s));
                     minV = aligned[0];
                     maxV = aligned[1];
+                } else if (DistanceUnitNormalizer.isDistanceOrSpeedKey(k) && (pb.spec.minValue != null || pb.spec.maxValue != null)) {
+                    double[] aligned = DistanceUnitNormalizer.alignBounds(k, u, minV, maxV, preferMph, carDistanceUnit(s));
+                    if (pb.spec.minValue != null) minV = aligned[0];
+                    if (pb.spec.maxValue != null) maxV = aligned[1];
                 }
                 float pct = Float.isNaN(val) || maxV <= minV ? 0f : (float) ((val - minV) * 100.0 / (maxV - minV));
                 String textOverlay = "";
@@ -280,6 +285,10 @@ public final class LayoutEngine {
                     double[] aligned = TemperatureNormalizer.alignTempBounds(canonK, minV, maxV, useCarCelsius(s));
                     minV = aligned[0];
                     maxV = aligned[1];
+                } else if (DistanceUnitNormalizer.isDistanceOrSpeedKey(k) && (rg.spec.minValue != null || rg.spec.maxValue != null)) {
+                    double[] aligned = DistanceUnitNormalizer.alignBounds(k, u, minV, maxV, preferMph, carDistanceUnit(s));
+                    if (rg.spec.minValue != null) minV = aligned[0];
+                    if (rg.spec.maxValue != null) maxV = aligned[1];
                 }
                 float pct = Float.isNaN(val) || maxV <= minV ? -1f : (float) ((val - minV) * 100.0 / (maxV - minV));
                 String label = resolveTelemetryValue(k, u, s);
@@ -313,16 +322,7 @@ public final class LayoutEngine {
                 }
                 setTextIfChanged(h.statusChip, readyTxt);
                 String extStr = fmtTemp(s);
-                String odoStr;
-                if (preferMph) {
-                    if ("--".equals(s.odometer)) odoStr = "-- mi";
-                    else {
-                        float mi = parseTelemetryNumeric("odometer_mi", "mi", s, 0f);
-                        odoStr = stripTrailingZero(String.format(Locale.US, "%.0f", mi)) + " mi";
-                    }
-                } else {
-                    odoStr = fmtUnit(s.odometer, " km");
-                }
+                String odoStr = resolveTelemetryValue("odometer", "", s);
                 setTextIfChanged(h.auxDetail, "12V AUX " + fmtUnit(s.aux12vSoc, "%")
                         + "   \u2022   EXT " + extStr
                         + "   \u2022   ODO " + odoStr);
@@ -353,7 +353,7 @@ public final class LayoutEngine {
             String rawKey = key.trim();
             String k = TelemetryModel.canonicalKey(rawKey);
             String raw = s.getRaw(k);
-            float num = parseTelemetryNumeric(rawKey, "", s, Float.NaN);
+            float num = parseTelemetryNumericForRule(rawKey, s, Float.NaN);
             boolean hasNum = !Float.isNaN(num);
             boolean hasRaw = !"--".equals(raw);
             if (!hasNum && !hasRaw) {
@@ -455,8 +455,11 @@ public final class LayoutEngine {
 
         private String formatDynamicText(String template, String primaryKey, String unitOverride, TelemetryModel.Snapshot s, boolean blankUsesPrimary) {
             String tpl = template == null ? "" : template;
-            boolean hasTempToken = primaryKey != null && !primaryKey.isEmpty()
-                    && TemperatureNormalizer.isTemperatureKey(TelemetryModel.canonicalKey(primaryKey));
+            String primaryCanon = (primaryKey != null && !primaryKey.isEmpty()) ? TelemetryModel.canonicalKey(primaryKey) : "";
+            boolean hasTempToken = !primaryCanon.isEmpty() && TemperatureNormalizer.isTemperatureKey(primaryCanon);
+            boolean hasSpeedToken = !primaryCanon.isEmpty() && DistanceUnitNormalizer.isSpeedKey(primaryCanon);
+            boolean hasDistToken = !primaryCanon.isEmpty() && DistanceUnitNormalizer.isDistanceKey(primaryCanon);
+            String distHintKey = (hasSpeedToken || hasDistToken) ? primaryKey : "";
             if (tpl.isEmpty()) {
                 return blankUsesPrimary && primaryKey != null && !primaryKey.isEmpty()
                         ? resolveTelemetryValue(primaryKey, unitOverride, s)
@@ -490,6 +493,14 @@ public final class LayoutEngine {
                         if (TemperatureNormalizer.isTemperatureKey(canonTok)) {
                             hasTempToken = true;
                         }
+                        if (DistanceUnitNormalizer.isSpeedKey(canonTok)) {
+                            hasSpeedToken = true;
+                            if (distHintKey.isEmpty()) distHintKey = token;
+                        }
+                        if (DistanceUnitNormalizer.isDistanceKey(canonTok)) {
+                            hasDistToken = true;
+                            if (distHintKey.isEmpty()) distHintKey = token;
+                        }
                         boolean sameAsPrimary = primaryKey != null && !primaryKey.isEmpty()
                                 && canonTok.equals(TelemetryModel.canonicalKey(primaryKey));
                         out.append(resolveTelemetryValue(token, sameAsPrimary ? unitOverride : "", s));
@@ -499,20 +510,25 @@ public final class LayoutEngine {
                 result = out.toString();
             }
             if (hasTempToken && !result.isEmpty()) {
-                return TemperatureNormalizer.normalizeTempTemplateOutput(result, useCarCelsius(s));
+                result = TemperatureNormalizer.normalizeTempTemplateOutput(result, useCarCelsius(s));
+            }
+            if ((hasSpeedToken || hasDistToken) && !result.isEmpty()) {
+                boolean useMi = shouldUseMph(distHintKey, unitOverride, s);
+                result = DistanceUnitNormalizer.normalizeTemplateOutput(result, hasSpeedToken, hasDistToken, useMi);
             }
             return result;
         }
 
-        private boolean shouldUseMph(String rawKey, String unit) {
-            if ("speed_mph".equals(rawKey) || "odometer_mi".equals(rawKey) || "hv.range_mi".equals(rawKey)) return true;
-            if ("speed_kmh".equals(rawKey) || "odometer_km".equals(rawKey) || "hv.range_km".equals(rawKey)) return false;
-            if (unit != null && !unit.trim().isEmpty()) {
-                String u = unit.trim().toLowerCase(Locale.US);
-                if (u.contains("mph") || u.equals("mi")) return true;
-                if (u.contains("km")) return false;
-            }
-            return preferMph;
+        private String carDistanceUnit(TelemetryModel.Snapshot s) {
+            return s != null ? s.getRaw("distance.unit") : "--";
+        }
+
+        private boolean shouldUseMph(String rawKey, String unit, TelemetryModel.Snapshot s) {
+            return DistanceUnitNormalizer.shouldUseMilesForDisplay(rawKey, unit, carDistanceUnit(s), preferMph);
+        }
+
+        private boolean shouldUseMphForRule(String rawKey, TelemetryModel.Snapshot s) {
+            return DistanceUnitNormalizer.shouldUseMilesForRule(rawKey, carDistanceUnit(s), preferMph);
         }
 
         private boolean useCarCelsius(TelemetryModel.Snapshot s) {
@@ -547,9 +563,9 @@ public final class LayoutEngine {
             if ("outside_temp".equals(k) || "outside_temp_f".equals(k)) {
                 return useCarCelsius(s) ? 50.0 : 120.0;
             }
-            if ("speed".equals(k)) return shouldUseMph(key, unit) ? 120.0 : 180.0;
-            if ("hv.range".equals(k)) return shouldUseMph(key, unit) ? 350.0 : 550.0;
-            if ("odometer".equals(k)) return shouldUseMph(key, unit) ? 100000.0 : 160000.0;
+            if ("speed".equals(k)) return shouldUseMph(key, unit, s) ? 120.0 : 180.0;
+            if ("hv.range".equals(k)) return shouldUseMph(key, unit, s) ? 350.0 : 550.0;
+            if ("odometer".equals(k)) return shouldUseMph(key, unit, s) ? 100000.0 : 160000.0;
             if ("charging.remain_min".equals(k)) return 600.0;
             if ("climate.fan_speed".equals(k)) return 8.0;
             if ("climate.auto_level".equals(k)) return 3.0;
@@ -599,6 +615,14 @@ public final class LayoutEngine {
         }
 
         private float parseTelemetryNumeric(String key, String unitOverride, TelemetryModel.Snapshot s, float fallback) {
+            return parseTelemetryNumericInternal(key, unitOverride, s, fallback, false);
+        }
+
+        private float parseTelemetryNumericForRule(String key, TelemetryModel.Snapshot s, float fallback) {
+            return parseTelemetryNumericInternal(key, "", s, fallback, true);
+        }
+
+        private float parseTelemetryNumericInternal(String key, String unitOverride, TelemetryModel.Snapshot s, float fallback, boolean ruleMode) {
             if (key == null || key.isEmpty()) return fallback;
             String k = TelemetryModel.canonicalKey(key);
             String u = unitOverride == null ? "" : unitOverride.trim();
@@ -654,11 +678,11 @@ public final class LayoutEngine {
                     val = val * 9f / 5f + 32f;
                 } else if ("climate.driver_temp".equals(k) || "climate.passenger_temp".equals(k)) {
                     val = TemperatureNormalizer.convertClimateTemp(val, s.getRaw("climate.temp_unit"), useCarCelsius(s) ? "C" : "F");
-                } else if ("speed".equals(k) && shouldUseMph(key, u)) {
+                } else if ("speed".equals(k) && (ruleMode ? shouldUseMphForRule(key, s) : shouldUseMph(key, u, s))) {
                     val = val * 0.621371f;
-                } else if ("odometer".equals(k) && shouldUseMph(key, u)) {
+                } else if ("odometer".equals(k) && (ruleMode ? shouldUseMphForRule(key, s) : shouldUseMph(key, u, s))) {
                     val = val * 0.621371f;
-                } else if ("hv.range".equals(k) && shouldUseMph(key, u)) {
+                } else if ("hv.range".equals(k) && (ruleMode ? shouldUseMphForRule(key, s) : shouldUseMph(key, u, s))) {
                     val = val * 0.621371f;
                 }
                 return val;
@@ -709,15 +733,15 @@ public final class LayoutEngine {
                 return "--" + suff;
             }
             if ("odometer".equals(k)) {
-                boolean useMi = shouldUseMph(rawKey, u);
-                String suff = !u.isEmpty() ? (" " + u) : (useMi ? " mi" : " km");
+                boolean useMi = shouldUseMph(rawKey, u, s);
+                String suff = DistanceUnitNormalizer.normalizeDistanceUnitSuffix(u, useMi);
                 if ("--".equals(s.odometer)) return "--" + suff;
                 float v = parseTelemetryNumeric(rawKey, u, s, 0f);
                 return stripTrailingZero(String.format(Locale.US, "%.0f", v)) + suff;
             }
             if ("speed".equals(k)) {
-                boolean useMph = shouldUseMph(rawKey, u);
-                String suff = !u.isEmpty() ? (" " + u) : (useMph ? " mph" : " km/h");
+                boolean useMph = shouldUseMph(rawKey, u, s);
+                String suff = DistanceUnitNormalizer.normalizeSpeedUnitSuffix(u, useMph);
                 if ("--".equals(s.speed)) return "--" + suff;
                 float v = parseTelemetryNumeric(rawKey, u, s, 0f);
                 return Math.round(v) + suff;
@@ -763,12 +787,10 @@ public final class LayoutEngine {
                 if (!s.connected) return "--";
                 if (s.isInPark()) return "PARK";
                 if ("--".equals(s.speed)) return "DRIVE";
-                if (preferMph) {
-                    float mph = parseTelemetryNumeric("speed_mph", "mph", s, 0f);
-                    return Math.round(mph) + " mph";
-                }
-                float kmh = parseTelemetryNumeric("speed_kmh", "km/h", s, Float.NaN);
-                return Float.isNaN(kmh) ? (s.speed + " km/h") : (Math.round(kmh) + " km/h");
+                boolean useMph = shouldUseMph("speed", u, s);
+                String suff = DistanceUnitNormalizer.normalizeSpeedUnitSuffix(u, useMph);
+                float v = parseTelemetryNumeric("speed", u, s, Float.NaN);
+                return Float.isNaN(v) ? (s.speed + suff) : (Math.round(v) + suff);
             }
             if ("pedal.accel".equals(k)) {
                 String r = s.getRaw(k);
@@ -779,8 +801,8 @@ public final class LayoutEngine {
                 return "--".equals(r) ? ("--" + (u.isEmpty() ? "\u00B0" : u)) : (stripTrailingZero(r) + (u.isEmpty() ? "\u00B0" : u));
             }
             if ("hv.range".equals(k)) {
-                boolean useMi = shouldUseMph(rawKey, u);
-                String suff = !u.isEmpty() ? (" " + u) : (useMi ? " mi" : " km");
+                boolean useMi = shouldUseMph(rawKey, u, s);
+                String suff = DistanceUnitNormalizer.normalizeDistanceUnitSuffix(u, useMi);
                 String raw = s.getRaw(k);
                 if ("--".equals(raw)) return "--" + suff;
                 float v = parseTelemetryNumeric(rawKey, u, s, Float.NaN);

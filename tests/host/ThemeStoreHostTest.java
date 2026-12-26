@@ -72,6 +72,7 @@ public final class ThemeStoreHostTest {
             testBundledDefaultPackContainsThemeStore();
             testTemperatureNormalizerCrossUnit();
             testCarTemperaturePreferenceEnforcement();
+            testCarDistanceUnitPreferenceEnforcement();
             testStoreHttpMockClient(tmpRoot);
             testSafeZipExtractorPassAndSecurity(tmpRoot);
             testLegacyThemeBackwardsCompatibility(tmpRoot);
@@ -764,6 +765,66 @@ public final class ThemeStoreHostTest {
         check(Math.abs(sameC[0] - (-30.0)) < 0.01 && Math.abs(sameC[1] - 50.0) < 0.01,
                 "outside_temp [-30,50] on C car should stay unchanged: " + Arrays.toString(sameC));
         System.out.println("ok  Car temperature preference enforcement (unit suffix, templates & gauge bounds) verified");
+    }
+
+    private static void testCarDistanceUnitPreferenceEnforcement() {
+        // 1. Display unit follows car distance.unit ("km" / "mi"), falling back cleanly when "--"
+        check(!com.gen5w.launcher.model.DistanceUnitNormalizer.shouldUseMilesForDisplay("speed_mph", "mph", "km", true),
+                "km car must override speed_mph/mph display to km/h");
+        check(com.gen5w.launcher.model.DistanceUnitNormalizer.shouldUseMilesForDisplay("speed_kmh", "km/h", "mi", false),
+                "mi car must override speed_kmh/km/h display to mph");
+        check(!com.gen5w.launcher.model.DistanceUnitNormalizer.shouldUseMilesForDisplay("odometer_mi", "mi", "km", true),
+                "km car must override odometer_mi to km");
+        check(com.gen5w.launcher.model.DistanceUnitNormalizer.shouldUseMilesForDisplay("hv.range_km", "km", "mi", false),
+                "mi car must override hv.range_km to mi");
+        check(com.gen5w.launcher.model.DistanceUnitNormalizer.shouldUseMilesForDisplay("speed_mph", "", "--", false),
+                "Unavailable distance.unit must preserve speed_mph fallback");
+        check(!com.gen5w.launcher.model.DistanceUnitNormalizer.shouldUseMilesForDisplay("speed_kmh", "", "--", true),
+                "Unavailable distance.unit must preserve speed_kmh fallback");
+        check(com.gen5w.launcher.model.DistanceUnitNormalizer.shouldUseMilesForDisplay("speed", "", "--", true),
+                "Unavailable distance.unit must fall back to preferMph");
+
+        // 2. visibleWhen rules MUST preserve explicit speed_mph / speed_kmh / odometer_mi / hv.range_km units!
+        check(com.gen5w.launcher.model.DistanceUnitNormalizer.shouldUseMilesForRule("speed_mph", "km", false),
+                "Rule speed_mph must ALWAYS evaluate in mph even on a km car");
+        check(!com.gen5w.launcher.model.DistanceUnitNormalizer.shouldUseMilesForRule("speed_kmh", "mi", true),
+                "Rule speed_kmh must ALWAYS evaluate in km/h even on a mi car");
+        check(com.gen5w.launcher.model.DistanceUnitNormalizer.shouldUseMilesForRule("odometer_mi", "km", false),
+                "Rule odometer_mi must ALWAYS evaluate in miles");
+        check(!com.gen5w.launcher.model.DistanceUnitNormalizer.shouldUseMilesForRule("hv.range_km", "mi", true),
+                "Rule hv.range_km must ALWAYS evaluate in km");
+        check(!com.gen5w.launcher.model.DistanceUnitNormalizer.shouldUseMilesForRule("speed", "km", true),
+                "Generic rule key speed follows car distance.unit=km");
+        check(com.gen5w.launcher.model.DistanceUnitNormalizer.shouldUseMilesForRule("speed", "mi", false),
+                "Generic rule key speed follows car distance.unit=mi");
+
+        // 3. Unit suffix normalization
+        check(" km/h".equals(com.gen5w.launcher.model.DistanceUnitNormalizer.normalizeSpeedUnitSuffix("", false)), "Blank speed suffix on km car -> ' km/h'");
+        check(" mph".equals(com.gen5w.launcher.model.DistanceUnitNormalizer.normalizeSpeedUnitSuffix("", true)), "Blank speed suffix on mi car -> ' mph'");
+        check(" km/h".equals(com.gen5w.launcher.model.DistanceUnitNormalizer.normalizeSpeedUnitSuffix("mph", false)), "Hardcoded mph on km car -> ' km/h'");
+        check(" KM/H".equals(com.gen5w.launcher.model.DistanceUnitNormalizer.normalizeSpeedUnitSuffix("MPH", false)), "Uppercase MPH on km car -> ' KM/H'");
+        check(" mph".equals(com.gen5w.launcher.model.DistanceUnitNormalizer.normalizeSpeedUnitSuffix("km/h", true)), "Hardcoded km/h on mi car -> ' mph'");
+        check(" km".equals(com.gen5w.launcher.model.DistanceUnitNormalizer.normalizeDistanceUnitSuffix("mi", false)), "Hardcoded mi on km car -> ' km'");
+        check(" MI".equals(com.gen5w.launcher.model.DistanceUnitNormalizer.normalizeDistanceUnitSuffix("KM", true)), "Uppercase KM on mi car -> ' MI'");
+
+        // 4. Template normalization (no double units, no corrupting 'min' / 'climate')
+        check("56 km/h".equals(com.gen5w.launcher.model.DistanceUnitNormalizer.normalizeTemplateOutput("56 km/h mph", true, false, false)),
+                "Duplicate speed template suffix collapsed on km car");
+        check("35 mph".equals(com.gen5w.launcher.model.DistanceUnitNormalizer.normalizeTemplateOutput("35 mph km/h", true, false, true)),
+                "Duplicate speed template suffix collapsed on mi car");
+        check("Range 320 km (12 min)".equals(com.gen5w.launcher.model.DistanceUnitNormalizer.normalizeTemplateOutput("Range 320 km mi (12 min)", false, true, false)),
+                "Distance template normalizes mi->km without touching 'min'");
+
+        // 5. Gauge bounds alignment
+        double[] spdKm = com.gen5w.launcher.model.DistanceUnitNormalizer.alignBounds("speed_mph", "mph", 0.0, 120.0, true, "km");
+        check(Math.abs(spdKm[0]) < 0.01 && Math.abs(spdKm[1] - 193.12) < 0.1,
+                "speed_mph [0,120] on km car mismatch: " + Arrays.toString(spdKm));
+        double[] rngMi = com.gen5w.launcher.model.DistanceUnitNormalizer.alignBounds("hv.range_km", "km", 0.0, 500.0, false, "mi");
+        check(Math.abs(rngMi[0]) < 0.01 && Math.abs(rngMi[1] - 310.69) < 0.1,
+                "hv.range_km [0,500] on mi car mismatch: " + Arrays.toString(rngMi));
+        double[] sameSpd = com.gen5w.launcher.model.DistanceUnitNormalizer.alignBounds("speed_mph", "mph", 0.0, 120.0, true, "mi");
+        check(Math.abs(sameSpd[1] - 120.0) < 0.01, "Same-unit speed bounds must stay unchanged");
+        System.out.println("ok  Car distance.unit preference enforcement (display, rule preservation, suffixes, templates & bounds) verified");
     }
 
     private static void testSwipeEnabledAndVisibilitySchemaParsing() throws Exception {
