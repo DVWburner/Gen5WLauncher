@@ -28,6 +28,7 @@ import android.widget.TextView;
 import com.gen5w.launcher.action.CustomAppBindings;
 import com.gen5w.launcher.ipc.HybridEconomy;
 import com.gen5w.launcher.ipc.SwitcherClient;
+import com.gen5w.launcher.ipc.UserMute;
 import com.gen5w.launcher.ipc.TelemetryModel;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
 import com.gen5w.launcher.ipc.VisibilityRuleEvaluator;
@@ -301,8 +302,10 @@ public final class LayoutEngine {
                 cf.setDynamicGlowColor(c);
             }
             boolean isMediaPlaying = "1".equals(s.getRaw("media.playing"));
+            String source=s.getRaw("media.source_id");
+            String mute=s.getRaw("audio.muted");
             for (PlayPauseIconBinding pp : playPauseIcons) {
-                pp.setPlaying(isMediaPlaying);
+                pp.update(source,isMediaPlaying,mute);
             }
             for (EvHeroBinding h : evHeroes) {
                 float pct = s.parseHvSocPercent(-1f);
@@ -2125,13 +2128,26 @@ public final class LayoutEngine {
                 && w.action.cmd != null
                 && w.action.cmd.toLowerCase(Locale.US).contains("media_play_pause");
         String lowRef = iconRef == null ? "" : iconRef.toLowerCase(Locale.US);
-        if (("media.playing".equals(canon) || isPlayPauseAction) && lowRef.contains("play")) {
-            Drawable playDr = loadTintedDrawable(iconRef, w.style.iconTint);
-            Drawable pauseDr = loadTintedDrawable("icons/pause.svg", w.style.iconTint);
-            if (playDr != null && pauseDr != null) {
-                bindings.playPauseIcons.add(new PlayPauseIconBinding(iv, playDr, pauseDr));
-            }
+        if (!(("media.playing".equals(canon) || isPlayPauseAction) && lowRef.contains("play"))) {
+            return;
         }
+        int tint=w.style.iconTint;
+        Drawable play=loadTintedDrawable(iconRef,tint);
+        Drawable pause=loadTintedDrawable("icons/pause.svg",tint);
+        Drawable audible=null, silent=null;
+        try {
+            String speaker="M3 10 H8 L14 5 V23 L8 18 H3 Z ";
+            audible=transportGlyph(speaker+"M17 10 Q21 14 17 18 L18.5 19.5 Q24 14 18.5 8.5 Z M20 7 Q27 14 20 21 L21.5 22.5 Q30 14 21.5 5.5 Z",tint);
+            silent=transportGlyph(speaker+"M16 11 L17.5 9.5 L20.5 12.5 L23.5 9.5 L25 11 L22 14 L25 17 L23.5 18.5 L20.5 15.5 L17.5 18.5 L16 17 L19 14 Z",tint);
+        }catch(Exception ignored){audible=silent=null;}
+        if(play!=null && pause!=null)
+            bindings.playPauseIcons.add(new PlayPauseIconBinding(iv,play,pause,audible,silent));
+    }
+
+    private static Drawable transportGlyph(String path,int tint)throws Exception{
+        Drawable icon=MiniSvgDrawable.parse("<svg xmlns='http://www.w3.org/2000/svg' width='168' height='168' viewBox='0 0 28 28'><path fill='#FFFFFFFF' d='"+path+"'/></svg>");
+        if(tint!=0)icon.setColorFilter(tint,PorterDuff.Mode.SRC_IN);
+        return icon;
     }
 
     private ImageView createIconView(String ref, int sizePx, int iconTint) {
@@ -2664,22 +2680,33 @@ public final class LayoutEngine {
 
     public static final class PlayPauseIconBinding {
         private final ImageView view;
-        private final Drawable playDrawable;
-        private final Drawable pauseDrawable;
-        private Boolean lastPlaying = null;
+        private final Drawable play,pause,audible,silent;
+        private Drawable last;
 
-        PlayPauseIconBinding(ImageView view, Drawable playDrawable, Drawable pauseDrawable) {
-            this.view = view;
-            this.playDrawable = playDrawable;
-            this.pauseDrawable = pauseDrawable;
+        PlayPauseIconBinding(ImageView view,Drawable play,Drawable pause,Drawable audible,Drawable silent){
+            this.view=view;
+            this.play=play;
+            this.pause=pause;
+            this.audible=audible;
+            this.silent=silent;
         }
 
-        void setPlaying(boolean playing) {
-            if (lastPlaying != null && lastPlaying.booleanValue() == playing) {
-                return;
+        void update(String source,boolean playing,String mute) {
+            Drawable next;
+            if(audible!=null && silent!=null){
+                switch(UserMute.glyph(source,playing,mute)){
+                    case SPEAKER: next=audible; break;
+                    case SILENT: next=silent; break;
+                    case PAUSE: next=pause; break;
+                    default: next=play;
+                }
+            } else {
+                next = playing ? pause : play;
             }
-            lastPlaying = Boolean.valueOf(playing);
-            view.setImageDrawable(playing ? pauseDrawable : playDrawable);
+            if(next==last)return;
+            last=next;
+            view.setImageDrawable(next);
+            view.setContentDescription(next==silent?"Unmute":next==audible?"Mute":next==pause?"Pause":"Play");
         }
     }
 

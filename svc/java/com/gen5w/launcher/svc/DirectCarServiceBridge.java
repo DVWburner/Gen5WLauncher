@@ -1,6 +1,7 @@
 package com.gen5w.launcher.svc;
 
 import android.os.Binder;
+import com.gen5w.launcher.ipc.UserMute;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
@@ -308,7 +309,7 @@ final class DirectCarServiceBridge {
             out.put("audio.volume", String.valueOf(vol));
         }
         Integer muted = callIntNoArg(SVC_AUDIO, IFACE_AUDIO, "getUserMuteState", false);
-        if (muted != null) {
+        if (muted != null && (muted == 0 || muted == 1)) {
             out.put("audio.muted", muted != 0 ? "1" : "0");
         }
         String regSvc = resolveRegulationServiceName();
@@ -1292,6 +1293,23 @@ final class DirectCarServiceBridge {
             int target = Math.max(0, Math.min(MAX_AUDIO_LEVEL, base + (up ? 1 : -1)));
             boolean ok = callVolumeSet(curStream, target);
             return new CommandReply(ok, ok ? ("Volume -> " + target) : "MicomAudioService unavailable");
+        }
+        if ("radio_user_mute".equals(cmd)) {
+            IBinder binder=getBinder(SVC_AUDIO);
+            if(binder==null)return new CommandReply(false,UserMute.NO_API+"no service");
+            try {
+                ClassLoader loader=getInterfaceLoader(false);
+                Class<?> api=Class.forName(IFACE_AUDIO,false,loader);
+                Object audio=Class.forName(IFACE_AUDIO+"$Stub",false,loader)
+                        .getMethod("asInterface",IBinder.class).invoke(null,binder);
+                if(audio==null)return new CommandReply(false,UserMute.NO_API+"no proxy");
+                UserMute.Result result=UserMute.toggle(api,audio);
+                return new CommandReply(result.ok,result.text);
+            } catch(ClassNotFoundException | NoSuchMethodException absent){
+                return new CommandReply(false,UserMute.NO_API+"no interface");
+            } catch(Exception | LinkageError e){
+                return new CommandReply(false,"Mute "+e.getClass().getSimpleName());
+            }
         }
         if ("volume_mute_toggle".equals(cmd)) {
             Integer m = callIntNoArg(SVC_AUDIO, IFACE_AUDIO, "getUserMuteState", false);

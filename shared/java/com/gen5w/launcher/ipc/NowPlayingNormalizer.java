@@ -404,13 +404,13 @@ public final class NowPlayingNormalizer {
         s.isLiveStream = true;
         s.durationMs = 0L;
         s.elapsedMs = 0L;
-        clearArtwork(s);
-
+        // The controller owns station-specific art and invalidates it on retune.
         String mode = cleanText(optString(ex, "radio_mode")).toUpperCase(Locale.US);
         boolean soundOff = optBoolean(ex, "radio_sound_off", false);
         s.playing = !soundOff;
 
         if (isDab) {
+            clearArtwork(s);
             s.sourceLabel = "DAB Radio";
             String ps = cleanText(optString(ex, "dab_ps_name"));
             s.title = !ps.isEmpty() ? ps : "DAB Digital Radio";
@@ -419,8 +419,10 @@ public final class NowPlayingNormalizer {
             return s;
         }
 
+        if (mode.isEmpty() && "radio".equals(base.sourceId)) mode = base.album;
         boolean isAm = mode.contains("AM");
         boolean isDrm = mode.contains("DRM");
+        if (isAm || isDrm) clearArtwork(s);
         s.sourceLabel = isAm ? "AM Radio" : (isDrm ? "DRM Radio" : "FM Radio");
         s.album = isAm ? "AM" : (isDrm ? "DRM" : "FM");
 
@@ -465,6 +467,9 @@ public final class NowPlayingNormalizer {
             if (v <= 0.0) {
                 return "";
             }
+            if (!isAm && v >= 87500 && v <= 108000) v /= 1000.0;
+            else if (!isAm && v >= 8750 && v <= 10800) v /= 100.0;
+            else if (!isAm && v >= 875 && v <= 1080) v /= 10.0;
             if (isAm || v >= 500.0) {
                 int khz = (int) Math.round(v);
                 return khz + " AM";
@@ -496,8 +501,7 @@ public final class NowPlayingNormalizer {
         s.isLiveStream = true;
         s.durationMs = 0L;
         s.elapsedMs = 0L;
-        clearArtwork(s);
-
+        // Artwork is selected by channel in RadioArtwork, independently of the title.
         boolean soundOff = optBoolean(ex, "radio_sound_off", false);
         s.playing = !soundOff;
 

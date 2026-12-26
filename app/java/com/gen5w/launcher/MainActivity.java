@@ -150,6 +150,11 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
 
         telemetry.setListener(this);
         nowPlaying = new NowPlayingController(this);
+        nowPlaying.setMuteFeedback((ok, message) -> {
+            if (isFinishing() || isDestroyed()) return;
+            telemetry.requestImmediateRefresh();
+            if (!ok) Toast.makeText(this, "Check radio volume", Toast.LENGTH_SHORT).show();
+        });
         nowPlaying.setListener(new NowPlayingController.Listener() {
             @Override
             public void onNowPlayingUpdated(NowPlayingNormalizer.State state, android.graphics.Bitmap albumArt) {
@@ -376,6 +381,13 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
             return;
         }
         String t = action.type;
+        if ("sxm_info".equals(t)) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Radio")
+                    .setMessage(nowPlaying == null ? "Player inactive" : nowPlaying.satelliteDiagnostics())
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
         if ("open_car_controls".equals(t)
                 || ("preset".equals(t) && "car_controls_popup".equalsIgnoreCase(action.cmd))) {
             openCarControlOverlay();
