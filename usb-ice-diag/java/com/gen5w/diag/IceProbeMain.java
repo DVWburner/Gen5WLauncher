@@ -91,7 +91,8 @@ public final class IceProbeMain {
             "audiosetup", "radio", "sxm", "dab", "videosetup", "bluelight", "theme",
             "usagelogging", "systemerrorlogger", "lockscreen", "inputpolicy",
             "displaysetting", "blackscreen", "vr", "userprofile", "time", "misc",
-            "factory", "engineeringmode", "telematics.sports"
+            "factory", "engineering", "engineeringmode", "telematics.sports",
+            "osd", "splitscreen", "carlife"
     };
 
     private static final String[] FRAMEWORK_CLASS_KEYWORDS = {
@@ -330,25 +331,66 @@ public final class IceProbeMain {
 
     private static void initOemClassLoader() {
         ClassLoader cl = IceProbeMain.class.getClassLoader();
+        Set<String> bootSet = collectBootClassPathSet();
         Set<String> jarPaths = collectFrameworkJarPaths();
         if (!jarPaths.isEmpty()) {
             StringBuilder sb = new StringBuilder();
+            int added = 0;
             for (String p : jarPaths) {
-                String low = new File(p).getName().toLowerCase(Locale.US);
+                File f = new File(p);
+                String low = f.getName().toLowerCase(Locale.US);
                 if (isSkippedCoreJar(low)) continue;
+                // Strictly gate non-BOOTCLASSPATH JARs so Dalvik never runs dexopt into /data/dalvik-cache/
+                if (!isPreOptimizedJarReadOnly(f, bootSet)) continue;
                 if (sb.length() > 0) sb.append(':');
                 sb.append(p);
+                added++;
             }
             if (sb.length() > 0) {
                 try {
                     cl = new PathClassLoader(sb.toString(), cl);
-                    System.out.println("[IceProbeMain] PathClassLoader configured with " + jarPaths.size() + " framework jar(s).");
+                    System.out.println("[IceProbeMain] PathClassLoader configured with " + added + " pre-optimized framework jar(s).");
                 } catch (Throwable t) {
                     System.err.println("[IceProbeMain] PathClassLoader warning: " + t);
                 }
             }
         }
         sOemLoader = cl;
+    }
+
+    private static Set<String> collectBootClassPathSet() {
+        Set<String> set = new HashSet<String>();
+        String bcp = System.getenv("BOOTCLASSPATH");
+        if (bcp != null && bcp.length() > 0) {
+            for (String part : bcp.split(":")) {
+                if (part != null && part.endsWith(".jar")) {
+                    File f = new File(part);
+                    set.add(f.getAbsolutePath());
+                }
+            }
+        }
+        return set;
+    }
+
+    static String dalvikCachePathForJar(String absJarPath) {
+        if (absJarPath == null || absJarPath.isEmpty()) return "";
+        String norm = absJarPath.replace('\\', '/');
+        if (norm.startsWith("/")) norm = norm.substring(1);
+        return "/data/dalvik-cache/" + norm.replace('/', '@') + "@classes.dex";
+    }
+
+    static boolean isPreOptimizedJarReadOnly(File jarFile, Set<String> bootClassPathSet) {
+        if (jarFile == null) return false;
+        String abs = jarFile.getAbsolutePath();
+        if (bootClassPathSet != null && bootClassPathSet.contains(abs)) {
+            return true;
+        }
+        if (abs.toLowerCase(Locale.US).endsWith(".jar")) {
+            File odex = new File(abs.substring(0, abs.length() - 4) + ".odex");
+            if (odex.isFile()) return true;
+        }
+        File cacheEntry = new File(dalvikCachePathForJar(abs));
+        return cacheEntry.isFile();
     }
 
     private static Set<String> collectFrameworkJarPaths() {
@@ -492,6 +534,7 @@ public final class IceProbeMain {
             }
             pw.println();
 
+            Set<String> bootSet = collectBootClassPathSet();
             Map<String, String> classToJar = new TreeMap<String, String>();
             for (String jarPath : jarPaths) {
                 if (isExpired(phaseStart, FRAMEWORK_SCAN_BUDGET_MS)) {
@@ -503,7 +546,7 @@ public final class IceProbeMain {
                 String lowFn = fn.toLowerCase(Locale.US);
                 if (isSkippedCoreJar(lowFn)) continue;
 
-                Set<String> discovered = scanJarClasses(f, pw);
+                Set<String> discovered = scanJarClasses(f, bootSet, pw);
                 for (String cn : discovered) {
                     if (isInterestingFrameworkClass(cn)) {
                         if (!classToJar.containsKey(cn)) {
@@ -553,7 +596,7 @@ public final class IceProbeMain {
         }
     }
 
-    private static Set<String> scanJarClasses(File jarFile, PrintWriter pw) {
+    private static Set<String> scanJarClasses(File jarFile, Set<String> bootSet, PrintWriter pw) {
         Set<String> names = new LinkedHashSet<String>();
         // 1. Scan ZipFile entries (.class) cleanly without creating any files on disk
         ZipFile zf = null;
@@ -576,9 +619,13 @@ public final class IceProbeMain {
         }
 
         // 2. On Android KitKat /system/framework, JARs are usually odexed (sibling .odex).
-        //    new DexFile(path) opens pre-existing sibling .odex read-only without calling DexFile.loadDex
-        //    and with zero writes to /data/local/tmp.
+        //    Only invoke new DexFile(path) if pre-optimized (sibling .odex, in BOOTCLASSPATH,
+        //    or already in /data/dalvik-cache) so Dalvik NEVER triggers dexopt into /data/dalvik-cache.
         if (names.isEmpty()) {
+            if (!isPreOptimizedJarReadOnly(jarFile, bootSet)) {
+                pw.println("  [Skip un-odexed non-BOOTCLASSPATH jar (zero-footprint policy): " + jarFile.getName() + "]");
+                return names;
+            }
             DexFile df = null;
             try {
                 df = new DexFile(jarFile.getAbsolutePath());
@@ -844,9 +891,9 @@ public final class IceProbeMain {
 
                 // Audited read-only int-indexed flag/option getters
                 if (rec.descriptor.endsWith(".IHEVService")) {
-                    probeHevFlagsReadOnly(pw, ifaceCls, proxy, summary);
+                    probeHevFlagsReadOnly(pw, ifaceCls, proxy, phaseStart, summary);
                 } else if (rec.descriptor.endsWith(".IVehicleOptionService")) {
-                    probeVehicleOptionsReadOnly(pw, ifaceCls, proxy, summary);
+                    probeVehicleOptionsReadOnly(pw, ifaceCls, proxy, phaseStart, summary);
                 }
                 pw.println();
             }
@@ -861,25 +908,26 @@ public final class IceProbeMain {
         }
     }
 
-    private static boolean shouldProbeServiceGetters(String serviceName) {
-        if (serviceName == null) return false;
+    static boolean shouldProbeServiceGetters(String serviceName) {
+        if (serviceName == null || serviceName.isEmpty()) return false;
         String low = serviceName.toLowerCase(Locale.US);
-        // Never exclude explicit ICE / N-mode / engine / performance / vehicle services
+        // Always evaluate excludes FIRST so services like com.hkmc.engineeringmode
+        // ("engineeringmode".contains("engine")) or com.hkmc.factory NEVER bypass excludes.
+        for (String excl : PROBE_SERVICE_EXCLUDES) {
+            if (low.contains(excl)) return false;
+        }
         if (low.contains("nmode") || low.contains("highperf") || low.contains("perf")
                 || low.contains("engine") || low.contains("fuel") || low.contains("turbo")
                 || low.contains("boost") || low.contains("torque") || low.contains("gauge")
                 || low.contains("drive") || low.contains("gear") || low.contains("dipo")) {
             return true;
         }
-        for (String excl : PROBE_SERVICE_EXCLUDES) {
-            if (low.contains(excl)) return false;
-        }
         return low.contains("hkmc") || low.contains("mobis") || low.contains("hscan")
                 || low.contains("micom") || low.contains("car") || low.contains("vehicle")
                 || low.contains("can");
     }
 
-    private static void probeHevFlagsReadOnly(PrintWriter pw, Class<?> ifaceCls, Object proxy, SummaryData summary) {
+    private static void probeHevFlagsReadOnly(PrintWriter pw, Class<?> ifaceCls, Object proxy, long phaseStart, SummaryData summary) {
         Map<Integer, String> flagNames = new LinkedHashMap<Integer, String>();
         for (String cName : new String[] { "com.hkmc.hev.HEVManager$HEVFlag", "com.hkmc.hev.HEVConstants" }) {
             Class<?> c = loadClassSafe(cName);
@@ -900,6 +948,10 @@ public final class IceProbeMain {
             if (!isSafeReadOnlyMethod(m)) return;
             pw.println("  --- Read-Only getHEVStatus(0x00..0x9F) ---");
             for (int flag = 0; flag <= 0x9F; flag++) {
+                if (isExpired(phaseStart, GETTER_PROBE_BUDGET_MS + 1000L)) {
+                    pw.println("    [budget reached during HEV flag scan]");
+                    break;
+                }
                 summary.totalGettersInvoked++;
                 try {
                     Object res = m.invoke(proxy, Integer.valueOf(flag));
@@ -916,13 +968,17 @@ public final class IceProbeMain {
         } catch (Throwable ignored) {}
     }
 
-    private static void probeVehicleOptionsReadOnly(PrintWriter pw, Class<?> ifaceCls, Object proxy, SummaryData summary) {
+    private static void probeVehicleOptionsReadOnly(PrintWriter pw, Class<?> ifaceCls, Object proxy, long phaseStart, SummaryData summary) {
         try {
             Method m = ifaceCls.getMethod("getVehicleOption", int.class);
             if (!isSafeReadOnlyMethod(m)) return;
             pw.println("  --- Read-Only getVehicleOption(0..64) ---");
             StringBuilder nonZero = new StringBuilder();
             for (int i = 0; i <= 64; i++) {
+                if (isExpired(phaseStart, GETTER_PROBE_BUDGET_MS + 1000L)) {
+                    pw.println("    [budget reached during vehicle option scan]");
+                    break;
+                }
                 summary.totalGettersInvoked++;
                 try {
                     Object res = m.invoke(proxy, Integer.valueOf(i));
@@ -1235,16 +1291,21 @@ public final class IceProbeMain {
         Class<?>[] pts = m.getParameterTypes();
         if (pts.length < 1 || pts.length > 2) return false;
         if (!pts[0].isInterface()) return false;
+        // Also check forbidden parts against listener interface simple name (e.g. IClusterBrightnessSensorListener)
+        String ifaceLow = pts[0].getSimpleName().toLowerCase(Locale.US);
+        for (String bad : LISTENER_FORBIDDEN_NAME_PARTS) {
+            if (ifaceLow.contains(bad)) return false;
+        }
         // Require AIDL IInterface listener for Binder transact safety
         return IInterface.class.isAssignableFrom(pts[0]);
     }
 
     static boolean isSafeListenerRegisterMethodName(String name) {
         if (name == null || name.isEmpty()) return false;
-        boolean matchesPrefix = name.startsWith("register") || name.startsWith("add") || "regStatusListener".equals(name);
-        boolean matchesSuffix = name.endsWith("Listener") || name.endsWith("Callback");
-        if (!matchesPrefix || !matchesSuffix) return false;
         String low = name.toLowerCase(Locale.US);
+        boolean matchesPrefix = name.startsWith("register") || name.startsWith("add") || "regStatusListener".equals(name);
+        boolean matchesSuffix = low.endsWith("listener") || low.endsWith("callback");
+        if (!matchesPrefix || !matchesSuffix) return false;
         for (String bad : LISTENER_FORBIDDEN_NAME_PARTS) {
             if (low.contains(bad)) return false;
         }
@@ -2195,6 +2256,10 @@ public final class IceProbeMain {
         void onSample(byte[] payload);
     }
 
+    private interface IClusterBrightnessSensorListener extends IInterface {
+        void onBrightness(int lvl);
+    }
+
     @SuppressWarnings("unused")
     private interface FakeServiceApi {
         // Safe read-only getters (MUST PASS)
@@ -2244,6 +2309,10 @@ public final class IceProbeMain {
         int registerBCMListener(FakeAidlListener l, IBinder token);
         int unregisterBCMListener(FakeAidlListener l, IBinder token);
         int registerSystemOffResponder(FakeAidlListener l, String pkg);
+        int registerClusterListener(IClusterBrightnessSensorListener l, IBinder token);
+        int unregisterClusterListener(IClusterBrightnessSensorListener l, IBinder token);
+        int registerEngineCallBack(FakeAidlListener l);
+        int unregisterEngineCallBack(FakeAidlListener l);
     }
 
     private static final class FakeDto {
@@ -2294,14 +2363,20 @@ public final class IceProbeMain {
         Method mRegNMode = null;
         Method mRegBcm = null;
         Method mRegResponder = null;
+        Method mRegBrightness = null;
+        Method mRegCallBackCasing = null;
         for (Method m : fakeMethods) {
             if ("registerNModeListener".equals(m.getName())) mRegNMode = m;
             if ("registerBCMListener".equals(m.getName())) mRegBcm = m;
             if ("registerSystemOffResponder".equals(m.getName())) mRegResponder = m;
+            if ("registerClusterListener".equals(m.getName())) mRegBrightness = m;
+            if ("registerEngineCallBack".equals(m.getName())) mRegCallBackCasing = m;
         }
         assertTrue(isSafeListenerRegisterMethod(mRegNMode), "registerNModeListener must be safe");
         assertTrue(isSafeListenerRegisterMethod(mRegBcm), "registerBCMListener must be safe");
+        assertTrue(isSafeListenerRegisterMethod(mRegCallBackCasing), "registerEngineCallBack (CallBack casing) must be safe");
         assertTrue(!isSafeListenerRegisterMethod(mRegResponder), "registerSystemOffResponder must be BLOCKED");
+        assertTrue(!isSafeListenerRegisterMethod(mRegBrightness), "IClusterBrightnessSensorListener must be BLOCKED via interface name");
 
         Method unregNMode = findMatchingUnregisterMethod(fakeMethods, "registerNModeListener", FakeAidlListener.class);
         assertTrue(unregNMode != null && "unregisterNModeListener".equals(unregNMode.getName()),
@@ -2309,6 +2384,26 @@ public final class IceProbeMain {
         Method unregBcm = findMatchingUnregisterMethod(fakeMethods, "registerBCMListener", FakeAidlListener.class);
         assertTrue(unregBcm != null && "unregisterBCMListener".equals(unregBcm.getName()),
                 "Unregister pairing failed for registerBCMListener");
+
+        // 3b. Verify service exclusion precedence (engineeringmode/factory/osd/splitscreen/carlife blocked)
+        assertTrue(!shouldProbeServiceGetters("com.hkmc.engineeringmode"), "com.hkmc.engineeringmode MUST be excluded");
+        assertTrue(!shouldProbeServiceGetters("com.hkmc.factory"), "com.hkmc.factory MUST be excluded");
+        assertTrue(!shouldProbeServiceGetters("com.mobis.auto.server.OsdService"), "OsdService MUST be excluded");
+        assertTrue(!shouldProbeServiceGetters("com.hkmc.splitscreen"), "splitscreen MUST be excluded");
+        assertTrue(!shouldProbeServiceGetters("com.hkmc.carlife"), "carlife MUST be excluded");
+        assertTrue(shouldProbeServiceGetters("com.hkmc.micom.system"), "com.hkmc.micom.system MUST be included");
+        assertTrue(shouldProbeServiceGetters("tm_hscan_service"), "tm_hscan_service MUST be included");
+        assertTrue(shouldProbeServiceGetters("com.hkmc.micom.nmode"), "com.hkmc.micom.nmode MUST be included");
+
+        // 3c. Verify dalvik-cache path mangling & zero-footprint pre-optimized jar gating
+        assertTrue("/data/dalvik-cache/system@framework@com.broadcom.bt.jar@classes.dex"
+                .equals(dalvikCachePathForJar("/system/framework/com.broadcom.bt.jar")),
+                "dalvikCachePathForJar mangling mismatch");
+        assertTrue(!isPreOptimizedJarReadOnly(new File("/nonexistent/unodexed.jar"), Collections.<String>emptySet()),
+                "Un-odexed non-BOOTCLASSPATH jar MUST be gated out");
+        Set<String> fakeBoot = new HashSet<String>(Collections.singletonList(new File("/nonexistent/boot.jar").getAbsolutePath()));
+        assertTrue(isPreOptimizedJarReadOnly(new File("/nonexistent/boot.jar"), fakeBoot),
+                "BOOTCLASSPATH jar MUST be allowed");
 
         // 4. Verify DTO formatting + cycle guard
         FakeDto dto = new FakeDto();

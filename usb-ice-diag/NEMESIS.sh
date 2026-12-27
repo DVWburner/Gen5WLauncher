@@ -108,8 +108,9 @@ if [ ! -f "$JAR_SRC" ] && [ -f "./ice-probe.jar" ]; then
 fi
 
 TMP_JAR="/data/local/tmp/gen5w_ice_probe.jar"
+DALVIK_CACHE_ENTRY="/data/dalvik-cache/data@local@tmp@gen5w_ice_probe.jar@classes.dex"
 mkdir -p /data/local/tmp 2>/dev/null
-rm -f "$TMP_JAR" 2>/dev/null
+rm -f "$TMP_JAR" "$DALVIK_CACHE_ENTRY" 2>/dev/null
 
 PROBE_RC=0
 TIMED_OUT=0
@@ -149,7 +150,7 @@ TIMED_OUT=0
     echo "End: $(date 2>&1)"
 } > "$OUT_DIR/00_probe_run_log.txt" 2>&1
 
-rm -f "$TMP_JAR" 2>/dev/null
+rm -f "$TMP_JAR" "$DALVIK_CACHE_ENTRY" 2>/dev/null
 
 # 3. Write DONE.txt so the user knows the capture completed and flushed safely
 {
