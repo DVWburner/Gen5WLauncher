@@ -8,6 +8,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
@@ -16,20 +17,13 @@ import { SaxesParser } from 'saxes'
 import { studioPackage } from '../studio/distribution.ts'
 import { launcherSigning, verifyPublisher, type Signing } from './signing.ts'
 import { launcherVersion } from '../version.ts'
-import {
-  digest,
-  installerName,
-  launcherArchives,
-  officialInstaller,
-  packageName,
-  shellScript,
-  sourceText,
-} from './android-package.ts'
+import { installerName, launcherArchives, packageName, shellScript, sourceText } from './android-package.ts'
 
 const toolsHome = process.env.JAVA_HOME
 const javaTool = (name: string) => (toolsHome ? join(toolsHome, 'bin', name) : name)
 const sdk = resolve(process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || '.build-tools/android-sdk')
-const android = join(sdk, 'platforms/android-28/android.jar')
+const platform28 = join(sdk, 'platforms/android-28/android.jar')
+const android = existsSync(platform28) ? platform28 : join(sdk, 'platforms/android-19/android.jar')
 const launcher = 'android/app/java/com/gen5w/launcher'
 const ipc = 'android/shared/java/com/gen5w/launcher/ipc'
 
@@ -113,7 +107,7 @@ function hostTests(dir: string) {
 
 function androidTools() {
   if (!existsSync(android))
-    throw new Error('Set ANDROID_HOME to an SDK with platform android-28 and Build Tools.')
+    throw new Error('Set ANDROID_HOME to an SDK with Android Platform 28 or 19 and Build Tools.')
   const dir = join(sdk, 'build-tools')
   const versions = existsSync(dir)
     ? readdirSync(dir)
@@ -187,27 +181,28 @@ function emit(name: string, data: Uint8Array, output = 'dist') {
   console.log('Built', path)
 }
 
-async function packageResources(tools: string, work: string) {
-  const apk = join(work, 'base.apk')
-  const oem =
-    process.env.GEN5W_FRAMEWORK_RES || (existsSync('oem/framework-res.apk') && 'oem/framework-res.apk')
-  let manifest = 'android/app/AndroidManifest.xml'
-  let reference: ReturnType<typeof unzipSync> | undefined
-  if (!oem) {
-    const xml = sourceText(manifest)
-    if (digest(xml) !== 'f1cc73f5c120518ea2208cbdeb84d8af4ed361a9f91b1ba02cf55a5305c398c5')
-      throw new Error('AndroidManifest.xml changed. Set GEN5W_FRAMEWORK_RES to compile android:disableSS.')
-    const usb = unzipSync(await officialInstaller())
-    const pkg = unzipSync(usb['packages/gen5w.launcher.zip'])
-    reference = unzipSync(pkg['app/Gen5WLauncher.apk'])
-    console.log('Using the original compiled OEM manifest from the verified upstream release.')
-    manifest = join(work, 'AndroidManifest.xml')
-    writeFileSync(manifest, xml.replaceAll('android:disableSS="true"', ''))
+function frameworkResources() {
+  const candidates = [
+    process.env.GEN5W_FRAMEWORK_RES,
+    'oem/framework-res.apk',
+    '../Gen5WThemer/oem-dump/Gen5W_Theme_Dump/04_apks/framework/framework-res.apk',
+  ]
+  for (const file of candidates) {
+    if (file && statSync(file, { throwIfNoEntry: false })?.isFile()) return file
   }
+  throw new Error(
+    'Missing stock Gen5W framework-res.apk. Set GEN5W_FRAMEWORK_RES or place the file at oem/framework-res.apk.',
+  )
+}
+
+function packageResources(tools: string, work: string, framework: string) {
+  console.log('Compiling the manifest with', framework)
+  const aapt = join(tools, 'aapt')
+  const apk = join(work, 'base.apk')
   const generated = join(work, 'gen')
   mkdirSync(generated)
   run(
-    join(tools, 'aapt'),
+    aapt,
     'package',
     '-f',
     '-m',
@@ -218,21 +213,12 @@ async function packageResources(tools: string, work: string) {
     '-A',
     'android/app/assets',
     '-M',
-    manifest,
+    'android/app/AndroidManifest.xml',
     '-I',
-    oem || android,
+    framework,
     '-F',
     apk,
   )
-  if (reference) {
-    const resources = unzipSync(readFileSync(apk))['resources.arsc']
-    if (!Buffer.from(resources).equals(reference['resources.arsc']))
-      throw new Error(
-        'Compiled resource table differs from upstream. Set GEN5W_FRAMEWORK_RES to rebuild the manifest.',
-      )
-    writeFileSync(manifest, reference['AndroidManifest.xml'])
-    run(javaTool('jar'), 'uf', apk, '-C', work, 'AndroidManifest.xml')
-  }
   return { apk, generated }
 }
 
@@ -313,9 +299,9 @@ function signApk(tools: string, work: string, apk: string, signing: Signing) {
   return readFileSync(signed)
 }
 
-async function buildLauncher(version: string, work: string, signing: Signing) {
+function buildLauncher(version: string, work: string, signing: Signing, framework: string) {
   const tools = androidTools()
-  const { apk, generated } = await packageResources(tools, work)
+  const { apk, generated } = packageResources(tools, work, framework)
   const shared = join(work, 'shared')
   const service = join(work, 'service')
   const jar = join(work, 'home-switcher.jar')
@@ -327,11 +313,7 @@ async function buildLauncher(version: string, work: string, signing: Signing) {
   dex(tools, work, work, classes, shared)
   run(javaTool('jar'), 'uf', apk, '-C', work, 'classes.dex')
   const signed = signApk(tools, work, apk, signing)
-  const { inner, usb } = launcherArchives(version, signed, readFileSync(jar))
-  const studio = signing.kind === 'release' ? studioPackage(version, usb) : undefined
-  emit(packageName(version), inner, signing.output)
-  emit(installerName(version), usb, signing.output)
-  if (studio) emit(studio.name, studio.data)
+  return launcherArchives(version, signed, readFileSync(jar))
 }
 
 const target = process.argv[2] ?? 'launcher'
@@ -340,13 +322,21 @@ mkdirSync('build', { recursive: true })
 const work = mkdtempSync(join('build', 'android-'))
 try {
   if (target === 'map' || target === 'sensor') buildDiagnostic(target, work)
-  else if (target === 'host' || target === 'launcher' || target === 'release') {
-    const signing = target === 'host' ? undefined : launcherSigning(target)
+  else if (target === 'host' || target === 'launcher' || target === 'package' || target === 'release') {
+    const inputs =
+      target === 'host' ? undefined : { signing: launcherSigning(target), framework: frameworkResources() }
     const version = launcherVersion()
     verifySources()
     hostTests(join(work, 'host'))
-    if (signing) await buildLauncher(version, work, signing)
-  } else throw new Error('Expected launcher, release, host, map or sensor')
+    if (inputs) {
+      const { signing, framework } = inputs
+      const { inner, usb } = buildLauncher(version, work, signing, framework)
+      const studio = target === 'launcher' ? undefined : studioPackage(version, usb)
+      emit(packageName(version), inner, signing.output)
+      emit(installerName(version), usb, signing.output)
+      if (studio) emit(studio.name, studio.data, signing.output)
+    }
+  } else throw new Error('Expected launcher, package, release, host, map or sensor')
 } finally {
   rmSync(work, { recursive: true, force: true })
 }

@@ -1,8 +1,5 @@
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 import { unzipSync, zipSync } from 'fflate'
-import metadata from '../../package.json' with { type: 'json' }
 
 export function sourceText(path: string) {
   return readFileSync(path, 'utf8')
@@ -10,52 +7,8 @@ export function sourceText(path: string) {
     .replace(/\r\n?/g, '\n')
 }
 
-const pinned = {
-  version: '0.6.5',
-  androidVersionCode: 33,
-  sha256: 'a08f5949a1c5419940001ce8a1dbd623f526830447a0631761ce91716db4f6be',
-}
-
-export function pinnedVersion() {
-  if (metadata.version !== pinned.version || metadata.androidVersionCode !== pinned.androidVersionCode)
-    throw new Error('No pinned installer for this version. Build with GEN5W_FRAMEWORK_RES.')
-  return metadata.version
-}
-
 export const packageName = (version: string) => `gen5w-launcher-${version}-nemesis-package.zip`
 export const installerName = (version: string) => `gen5w-launcher-${version}-nemesis.zip`
-
-export function digest(bytes: Uint8Array | string) {
-  return createHash('sha256').update(bytes).digest('hex')
-}
-
-export function verifyInstaller(bytes: Buffer) {
-  if (digest(bytes) !== pinned.sha256)
-    throw new Error(`Installer differs from the pinned upstream v${pinned.version} release`)
-}
-
-export async function officialInstaller() {
-  const version = pinnedVersion()
-  const name = installerName(version)
-  const cache = join('.build-tools', name)
-  if (existsSync(cache)) {
-    const data = readFileSync(cache)
-    verifyInstaller(data)
-    return data
-  }
-  const response = await fetch(
-    `https://github.com/DVWburner/Gen5WLauncher/releases/download/v${version}/${name}`,
-    {
-      signal: AbortSignal.timeout(60000),
-    },
-  )
-  if (!response.ok) throw new Error(`GitHub installer download returned HTTP ${response.status}`)
-  const data = Buffer.from(await response.arrayBuffer())
-  verifyInstaller(data)
-  mkdirSync('.build-tools', { recursive: true })
-  writeFileSync(cache, data, { flag: 'wx' })
-  return data
-}
 
 const forbidden =
   /(?:^|[|;&\s(])(awk|sed|head|tail|tr|cut|sort|uniq|wc|find|xargs|md5sum|sha1sum|sha256sum|killall|pkill|stat|dirname|basename|seq|expr|tee|busybox|umount\s+-l)(?=\s|$|[|;&)])/i

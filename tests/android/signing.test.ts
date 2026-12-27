@@ -31,6 +31,7 @@ test('release requires one signer and the publisher certificate reported by apks
 
 test('development keeps signing files and output separate from publisher paths', () => {
   const signing = launcherSigning('launcher')
+  assert.deepEqual(launcherSigning('package'), signing)
   assert.equal(signing.kind, 'development')
   assert.equal(signing.key, join('keys', 'development', 'gen5w-launcher-app.p12'))
   assert.equal(signing.passwordFile, join('keys', 'development', 'gen5w-launcher-app.pass'))
@@ -44,7 +45,7 @@ function fixture(t: TestContext) {
   function run(script: string, args: string[], password = '') {
     const result = spawnSync(process.execPath, ['--import', 'tsx', resolve('scripts', script), ...args], {
       cwd,
-      env: { ...process.env, GEN5W_KEYSTORE_PASS: password },
+      env: { ...process.env, GEN5W_KEYSTORE_PASS: password, GEN5W_FRAMEWORK_RES: '' },
       encoding: 'utf8',
     })
     assert.equal(result.status, 1, result.stderr)
@@ -70,8 +71,22 @@ test('release never generates a publisher key or falls back to password files', 
   assert.equal(readFileSync(key, 'utf8'), 'test-key')
 })
 
+test('launcher packaging requires the stock Gen5W framework before compilation', (t) => {
+  const { cwd, run } = fixture(t)
+  const build = 'android/build-android.ts'
+  for (const target of ['launcher', 'package']) assert.match(run(build, [target]), /framework-res\.apk/)
+  assert.equal(existsSync(join(cwd, 'keys')), false)
+
+  mkdirSync(join(cwd, 'keys'))
+  writeFileSync(join(cwd, 'keys', 'gen5w-launcher-app.p12'), 'test-key')
+  assert.match(run(build, ['release'], 'test-password'), /framework-res\.apk/)
+})
+
 test('the CLI rejects extra signing targets and local installer overrides', (t) => {
   const { run } = fixture(t)
   assert.match(run('android/build-android.ts', ['launcher', 'release']), /single Android build target/)
-  assert.match(run('studio/package-studio.ts', ['--local-installer']), /verified upstream installer/)
+  assert.match(
+    run('android/build-android.ts', ['package', '--local-installer']),
+    /single Android build target/,
+  )
 })

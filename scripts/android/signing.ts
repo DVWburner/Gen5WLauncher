@@ -9,8 +9,8 @@ export type Signing =
   | { kind: 'development'; key: string; passwordFile: string; output: string }
   | { kind: 'release'; key: string; output: string }
 
-export function launcherSigning(target: 'launcher' | 'release'): Signing {
-  if (target === 'launcher')
+export function launcherSigning(target: 'launcher' | 'package' | 'release'): Signing {
+  if (target !== 'release')
     return {
       kind: 'development',
       key: join(developmentKeys, 'gen5w-launcher-app.p12'),

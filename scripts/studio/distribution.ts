@@ -53,17 +53,8 @@ export function studioArchive(html: Buffer, installer: Uint8Array) {
   files['package-lock.json'] = readFileSync('package-lock.json')
   files['studio/dist/index.html'] = html
   files.LICENSE = readFileSync('LICENSE')
-  for (const file of [
-    'README.md',
-    'studio/shared/model.ts',
-    'scripts/android/android-package.ts',
-    'scripts/android/fetch-installer.ts',
-  ])
-    files[distributionText(file)] = textFile(file)
-  const scripts = {
-    start: distributionText(pkg.scripts.start),
-    installer: distributionText(pkg.scripts.installer),
-  }
+  for (const file of ['README.md', 'studio/shared/model.ts']) files[distributionText(file)] = textFile(file)
+  const scripts = { start: distributionText(pkg.scripts.start) }
   files['package.json'] = Buffer.from(JSON.stringify({ ...pkg, scripts }, null, 2))
   files['dist/' + installerName(pkg.version)] = installer
   return zipSync(files)

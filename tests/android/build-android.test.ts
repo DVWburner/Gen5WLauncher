@@ -5,12 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { unzipSync, zipSync } from 'fflate'
 import { launcherVersion } from '../../scripts/version.ts'
-import {
-  installerName,
-  launcherArchives,
-  shellScript,
-  verifyInstaller,
-} from '../../scripts/android/android-package.ts'
+import { installerName, launcherArchives, shellScript } from '../../scripts/android/android-package.ts'
 
 test('NEMESIS USB wrapper preserves the launcher package and release metadata', () => {
   const version = launcherVersion()
@@ -47,12 +42,11 @@ test('NEMESIS USB wrapper preserves the launcher package and release metadata', 
   }
 })
 
-test('invalid service and mismatched upstream installer cannot ship', () => {
+test('service without classes.dex cannot ship', () => {
   assert.throws(
     () => launcherArchives(launcherVersion(), Buffer.alloc(0), Buffer.from(zipSync({}))),
     /classes.dex/,
   )
-  assert.throws(() => verifyInstaller(Buffer.from('corrupt installer')), /pinned/)
 })
 
 test('KitKat script packaging normalizes Windows text and rejects unsupported commands', (t) => {

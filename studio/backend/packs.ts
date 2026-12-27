@@ -188,9 +188,13 @@ export async function buildPack(root: string, key: string, thumbnail?: Buffer, e
 }
 function installerFile() {
   if (process.env.GEN5W_INSTALLER) return readFileSync(process.env.GEN5W_INSTALLER)
-  const file = join('dist', 'gen5w-launcher-' + metadata.version + '-nemesis.zip')
+  const name = `gen5w-launcher-${metadata.version}-nemesis.zip`
+  const development = join('dist', 'development', name)
+  const file = existsSync(development) ? development : join('dist', name)
   if (!existsSync(file))
-    throw new PackError('Select the Gen5W Launcher NEMESIS USB installer ZIP or run npm run installer first.')
+    throw new PackError(
+      'Choose a Gen5W Launcher USB ZIP or run npm run build:android in the source checkout.',
+    )
   return readFileSync(file)
 }
 async function usbZip(body: Record<string, unknown>) {

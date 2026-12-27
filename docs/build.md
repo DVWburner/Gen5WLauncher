@@ -13,32 +13,23 @@ Studio uses the package version for its version button, AI authoring context, ca
 
 For GitHub tags that start with `v`, the check requires an exact match such as `v0.6.6`. The check leaves the working tree unchanged. It does not create a tag or publish a release.
 
-For a new launcher version, supply the OEM resources and signing key described below and run `npm run release`. This bundles the freshly built installer with Studio. The published installer has its own version and SHA-256 pin. Changing the project version does not change which upstream binary is trusted.
-
-## Get the published installer
-
-Run `npm run installer` to get the original signed [v0.6.5 release](https://github.com/DVWburner/Gen5WLauncher/releases/tag/v0.6.5). The command checks the SHA-256 digest, caches the download under `.build-tools/`, and writes two files.
-
-- `dist/gen5w-launcher-0.6.5-nemesis.zip` contains the USB installer that Studio uses.
-- `dist/gen5w-launcher-0.6.5-nemesis-package.zip` contains the APK, HomeSwitcher service, and NEMESIS scripts.
-
-The command refuses to replace different files at those paths. Move local builds aside before switching to published files.
-
-Run `npm run package` to bundle the verified upstream installer with Studio. This command needs no signing key or Android SDK.
-
 ## Set up the Android build
 
-1. Set `JAVA_HOME` to a JDK with Java 8 compilation support. Use JDK 17 to match the published release.
-2. Install Android SDK Platform 28 and Build Tools 35.0.1. Set `ANDROID_HOME` to the SDK directory.
-3. To reproduce the upstream DEX files, also install Build Tools 28.0.3. Set `GEN5W_D8_VERSION` to `28.0.3` to use its Java compiler for DEX. Keep `GEN5W_BUILD_TOOLS` at `35.0.1` for native Apple Silicon tools. By default the build selects the newest installed version for both.
+1. Set `JAVA_HOME` to JDK 17.
+2. Set `ANDROID_HOME` to an SDK with Build Tools 35.0.x and Android Platform 28 or 19. The build prefers Platform 28 if both are installed.
+3. To select specific installed tool versions, set `GEN5W_BUILD_TOOLS` and optionally `GEN5W_D8_VERSION`. By default the build uses the newest installed Build Tools with D8.
 
-### When you need the Gen5W framework
+### Supply the required Gen5W framework
 
-In [the manifest](../android/app/AndroidManifest.xml), `SS` means split screen. Both the launcher and theme manager request the full display width with `android:disableSS="true"`. On compatible Gen5W systems, this tells the head unit to hide its right-hand split-screen panel. The status bar has a separate setting.
+The [launcher manifest](../android/app/AndroidManifest.xml) sets `android:disableSS="true"` on the launcher and theme manager. On compatible Gen5W systems, this requests the full display width by hiding the right-hand split-screen panel.
 
-The standard Android SDK lacks this attribute. The resource compiler reads its numeric ID from the stock Gen5W `framework-res.apk` when it compiles the manifest. This APK contains Android system resources. The build uses it only at compile time and leaves it out of the installer.
+The standard Android SDK lacks this attribute. The compiler needs the stock Gen5W `framework-res.apk`. The build looks for it in the same order as the [original PowerShell build](https://github.com/DVWburner/Gen5WLauncher/blob/v0.6.5/scripts/build.ps1#L92-L96).
 
-For a new Android version, put a matching copy at `oem/framework-res.apk` or set `GEN5W_FRAMEWORK_RES` to its path. Both development and release builds can reuse the compiled manifest from the verified v0.6.5 installer when the source manifest and compiled resource table still match. Even a version change edits the manifest.
+1. The file named by `GEN5W_FRAMEWORK_RES`.
+2. `oem/framework-res.apk` in the checkout.
+3. `../Gen5WThemer/oem-dump/Gen5W_Theme_Dump/04_apks/framework/framework-res.apk` in a sibling project.
+
+If none of these files exists, `npm run build:android`, `npm run package`, and `npm run release` stop before Android compilation. The framework is only a compiler input. The build leaves it out of the installer and verifies `android:disableSS=true` on both activities in the signed APK.
 
 ## Build a development installer
 
@@ -48,7 +39,15 @@ The first build creates `keys/development/gen5w-launcher-app.p12` and `keys/deve
 
 If you previously generated a development key under `keys/`, move that development key and its matching password file into `keys/development/` to keep your test installations updatable. If the old development build took its password from the environment, save it in the matching `.pass` file with restricted permissions. Leave the publisher's key in its original location.
 
-For unchanged v0.6.5 sources, run `npm run compare:android` to compare the development archives with the published installer. The comparison excludes the APK certificate, signature, and ZIP container metadata.
+The USB installer `gen5w-launcher-<version>-nemesis.zip` contains the other ZIP, `gen5w-launcher-<version>-nemesis-package.zip`, under the name `packages/gen5w.launcher.zip`. Use the outer installer for USB installation.
+
+To compare with another local build, run `npm run compare:android -- path/to/reference-usb.zip`. Use the same SDK and Build Tools for both builds. The comparison excludes the APK signer certificate, signature, and ZIP container metadata.
+
+## Package Studio with a development installer
+
+Run `npm run package` to build both NEMESIS ZIPs and `Gen5WStudio-v<version>-web.zip` in `dist/development/`. Studio embeds the exact USB installer built in this run. Once you have installed the dependencies and Android tools and supplied the stock framework, the build runs offline.
+
+When running Studio from source, run `npm run build:android` before choosing **Include NEMESIS launcher installer**. You can also select a custom installer ZIP. Running Studio and exporting themes alone require no Android build.
 
 ## Build a publisher release
 

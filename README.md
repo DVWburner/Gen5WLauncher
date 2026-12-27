@@ -82,7 +82,7 @@ On compatible Gen5W hybrids, bind a text widget with `"title": "{value}"` and se
 ### Prerequisites
 
 - **Studio** requires [Node.js](https://nodejs.org/) 22.14 or newer, and npm. Install FFmpeg on your `PATH` only if you need video conversion.
-- For **Android launcher builds**, set `JAVA_HOME` to JDK 17 and `ANDROID_HOME` to an Android SDK with Platform 28 and Build Tools 35.0.1. See the [Android build guide](docs/build.md) for OEM resources and signing requirements.
+- For **Android launcher builds**, set `JAVA_HOME` to JDK 17 and `ANDROID_HOME` to an Android SDK with Platform 28 or 19 and Build Tools 35.0.x. Provide the stock Gen5W `framework-res.apk` at `oem/framework-res.apk` or set `GEN5W_FRAMEWORK_RES` to its path. See the [Android build guide](docs/build.md) for signing requirements.
 
 ### Commands
 
@@ -95,7 +95,7 @@ npm start
 
 `npm start` builds the editor and serves it at [http://127.0.0.1:8471](http://127.0.0.1:8471). Press Ctrl+C to stop it. For live updates while editing the source, run `npm run dev` instead and open the URL Vite prints.
 
-To check the code, run the tests, and create a Studio ZIP with the verified upstream installer, run these commands from the same folder.
+To test the code and build all three development ZIPs from local source, set up the Android tools above and run these commands.
 
 ```sh
 npm run typecheck
@@ -103,12 +103,11 @@ npm test
 npm run package
 ```
 
-The ZIP is in `dist/Gen5WStudio-v<version>-web.zip`. The first run downloads the installer. Packaging Studio this way requires no Android SDK or signing key.
+`npm run package` writes both NEMESIS ZIPs and `Gen5WStudio-v<version>-web.zip` to `dist/development/`. Studio bundles the USB installer built in the same run. The development key differs from the publisher’s key, so this installer cannot update a publisher-signed installation in place.
 
 | Command | When to use it |
 | --- | --- |
 | `npm run build` | Build the editor in `studio/dist/` without starting the server. |
-| `npm run installer` | Download and verify the published NEMESIS installer for USB export from a source checkout. |
 | `npm run build:android` | Run the Java host tests, sign the launcher with a development key, and write both NEMESIS archives to `dist/development/`. |
 | `npm run release` | Build the launcher with the publisher's existing key and write both NEMESIS archives and the Studio ZIP to `dist/`. |
 
