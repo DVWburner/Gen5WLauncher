@@ -177,3 +177,53 @@ test('tinted SVG icons retain their viewBox aspect ratios in the canvas', async 
     [100, 50],
   ])
 })
+
+test('USB export keeps theme selections separate from the single preview folder', async ({
+  page,
+  request,
+}) => {
+  const first = await request.post('/api/packs', { data: { name: 'Harbor' } })
+  await request.post('/api/packs', { data: { name: 'Aurora' } })
+  await page.addInitScript((key) => localStorage.setItem('recent', key), (await first.json()).key)
+  await page.goto('/')
+  const open = page.getByRole('button', { name: 'Export', exact: true })
+  const dialog = page.getByRole('dialog')
+  const folders = dialog.getByRole('radio', { name: /Theme folders/ })
+  const preview = dialog.getByRole('radio', { name: /Preview folder/ })
+  const download = dialog.getByRole('button', { name: 'Download USB ZIP' })
+  const exportFiles = async () => {
+    const pending = page.waitForEvent('download')
+    await download.click()
+    const files = unzipSync(readFileSync(await (await pending).path()))
+    await expect(dialog).toBeHidden()
+    return files
+  }
+
+  await open.click()
+  await expect(folders).toBeChecked()
+  await dialog.getByLabel('Harbor').uncheck()
+  await expect(download).toBeDisabled()
+  await dialog.getByLabel('Include NEMESIS launcher installer').check()
+  await expect(download).toBeEnabled()
+  await dialog.getByLabel('Include NEMESIS launcher installer').uncheck()
+  await dialog.getByLabel('Harbor').check()
+  await dialog.getByLabel('Aurora').check()
+  await preview.check()
+  await expect(dialog.getByRole('radio', { name: 'Harbor' })).toBeChecked()
+  await dialog.getByRole('radio', { name: 'Aurora' }).check()
+  await expect(dialog.getByRole('radio', { name: 'Harbor' })).not.toBeChecked()
+  await folders.check()
+  await expect(dialog.getByText('Themes · 2 selected')).toBeVisible()
+  const multi = await exportFiles()
+  expect(multi['Gen5WLauncher/packs/harbor/layout.json']).toBeTruthy()
+  expect(multi['Gen5WLauncher/packs/aurora/layout.json']).toBeTruthy()
+
+  await open.click()
+  await preview.check()
+  await dialog.getByRole('radio', { name: 'Aurora' }).check()
+  const single = await exportFiles()
+  expect(Object.keys(single).filter((name) => name.endsWith('layout.json'))).toEqual([
+    'Gen5WLauncher/pack/layout.json',
+  ])
+  expect(JSON.parse(new TextDecoder().decode(single['Gen5WLauncher/pack/layout.json'])).name).toBe('Aurora')
+})

@@ -208,9 +208,13 @@ async function writeUSB(files: Record<string, Uint8Array>, root: FileSystemDirec
   }
 }
 function Export({ s }: Props) {
-  const [keys, choose] = useState([s.pack!.key])
+  const activeKey = s.pack!.key
+  const [selected, choose] = useState([activeKey])
+  const [previewKey, setPreviewKey] = useState<string>()
+  const preview = previewKey !== undefined
+  const keys = preview ? [previewKey] : selected
   const [installer, include] = useState(false)
-  const [preview, setPreview] = useState(false)
+  const canExport = keys.length > 0 || installer
   const [custom, set] = useState<File>()
   const picker = (
     window as Window & { showDirectoryPicker?: (o: { mode: string }) => Promise<FileSystemDirectoryHandle> }
@@ -284,21 +288,57 @@ function Export({ s }: Props) {
       </div>
       <hr />
       <h3>USB export</h3>
-      {s.entries.map((e) => (
-        <label key={e.key}>
+      <fieldset className="usb-layout">
+        <legend className="sr-only">USB folder layout</legend>
+        <label>
           <input
-            type="checkbox"
-            checked={keys.includes(e.key)}
-            onChange={(ev) => choose(ev.target.checked ? [...keys, e.key] : keys.filter((k) => k !== e.key))}
+            type="radio"
+            name="usb-layout"
+            checked={!preview}
+            onChange={() => setPreviewKey(undefined)}
           />
-          {e.name}
+          <span>
+            <strong>Theme folders</strong>
+            One or more themes
+          </span>
+          <code>Gen5WLauncher/packs/&lt;id&gt;/</code>
         </label>
-      ))}
-      <label>
-        <input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} />
-        Single preview folder (one theme)
-      </label>
-      <label>
+        <label>
+          <input
+            type="radio"
+            name="usb-layout"
+            checked={preview}
+            onChange={() =>
+              setPreviewKey(selected.includes(activeKey) ? activeKey : (selected[0] ?? activeKey))
+            }
+          />
+          <span>
+            <strong>Preview folder</strong>
+            One theme for live preview
+          </span>
+          <code>Gen5WLauncher/pack/</code>
+        </label>
+      </fieldset>
+      <fieldset className="usb-themes">
+        <legend>{preview ? 'Choose one theme' : `Themes · ${keys.length} selected`}</legend>
+        <div>
+          {s.entries.map(({ key, name }) => (
+            <label key={key}>
+              <input
+                type={preview ? 'radio' : 'checkbox'}
+                name="usb-theme"
+                checked={keys.includes(key)}
+                onChange={(ev) => {
+                  if (preview) setPreviewKey(key)
+                  else choose(ev.target.checked ? [...selected, key] : selected.filter((k) => k !== key))
+                }}
+              />
+              {name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <label className="usb-installer">
         <input type="checkbox" checked={installer} onChange={(e) => include(e.target.checked)} />
         Include NEMESIS launcher installer
       </label>
@@ -309,13 +349,16 @@ function Export({ s }: Props) {
         </label>
       )}
       <p>
-        Choose the USB drive root or extract the USB ZIP there. Existing files with matching paths will be
-        replaced.
+        {canExport
+          ? 'Extract or write to the USB drive root. Matching files will be replaced.'
+          : 'Select a theme or include the launcher installer to export.'}
       </p>
-      <div className="row">
-        <button onClick={() => usb()}>Download USB ZIP</button>
+      <div className="row wrap">
+        <button disabled={!canExport} onClick={() => usb()}>
+          Download USB ZIP
+        </button>
         {picker && (
-          <button className="primary" onClick={() => usb(true)}>
+          <button className="primary" disabled={!canExport} onClick={() => usb(true)}>
             Write to folder…
           </button>
         )}
