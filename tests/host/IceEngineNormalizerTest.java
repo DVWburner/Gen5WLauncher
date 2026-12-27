@@ -177,8 +177,13 @@ public final class IceEngineNormalizerTest {
         expect(null, pBad.powerHp);
         expect(null, pBad.torqueLbFt);
 
-        // Individual 0xFF / 0x3FFF LE sentinels rejected without corrupting valid siblings
-        byte[] partialBad = new byte[] { (byte) 0xFF, 0x00, (byte) 0xFF, 0x3F, 0x00, (byte) 0xFF, 0x00, 0x00 };
+        // Mid-rev boundary: 0x3FFF LE (FF 3F = 16383 * 0.25 = 4096 RPM) MUST be accepted (NOT treated as sentinel)
+        byte[] midRev = new byte[] { (byte) 100, 0x00, (byte) 0xFF, 0x3F, 0x00, 0x05, 0x00, 0x00 };
+        IceEngineNormalizer.PowerReading pMid = IceEngineNormalizer.decodePowerTorqueTurboBoost(midRev);
+        expect(Integer.valueOf(4096), pMid.rpm);
+
+        // Individual 0xFF / 0xFFFF LE sentinels rejected without corrupting valid siblings
+        byte[] partialBad = new byte[] { (byte) 0xFF, 0x00, (byte) 0xFF, (byte) 0xFF, 0x00, (byte) 0xFF, 0x00, 0x00 };
         IceEngineNormalizer.PowerReading pPartial = IceEngineNormalizer.decodePowerTorqueTurboBoost(partialBad);
         expect(null, pPartial.rpm);
         expect(null, pPartial.torqueLbFt);
@@ -213,11 +218,14 @@ public final class IceEngineNormalizerTest {
         expectNear(-0.039769, gHigh.gLat, 0.00001);
         expectNear(0.005099, gHigh.gLong, 0.00001);
 
-        // Sentinels & non-offset-binary words (like 0x0008 / 0x0000 / 0xFFFF / 0x7FFF) cleanly rejected
+        // Zero-crossing boundary: 0x8000 = 0.0 G, 0x7FFF = -1 count (-0.000510 G) MUST be valid (NOT rejected!)
+        expectNear(0.0, IceEngineNormalizer.decodeGForceAxis(0x8000), 1e-9);
+        expectNear(-0.000510, IceEngineNormalizer.decodeGForceAxis(0x7FFF), 0.00001);
+
+        // Sentinels & non-offset-binary words (0x0000 / 0x0008 / 0xFFFF / out-of-range) cleanly rejected
         expect(null, IceEngineNormalizer.decodeGForceAxis(0x0000));
         expect(null, IceEngineNormalizer.decodeGForceAxis(0x0008));
         expect(null, IceEngineNormalizer.decodeGForceAxis(0xFFFF));
-        expect(null, IceEngineNormalizer.decodeGForceAxis(0x7FFF));
         expect(null, IceEngineNormalizer.decodeGForceAxis(0x8000 + 10000)); // > 4.0 G
     }
 

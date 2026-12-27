@@ -227,14 +227,14 @@ final class IceTestOverlayDialog extends FrameLayout {
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
-                // Capture 3 live frames ~500ms apart so multi-frame byte deltas are visible in 1 tap
+                // Capture 3 live frames ~600ms apart (> HomeSwitcher 500ms extended poll) for distinct frame deltas
                 final String[] burstPower = new String[3];
                 final String[] burstGForce = new String[3];
                 burstPower[0] = firstSnap.getRaw(IceEngineNormalizer.KEY_RAW_POWER_HEX);
                 burstGForce[0] = firstSnap.getRaw(IceEngineNormalizer.KEY_RAW_GFORCE_HEX);
                 for (int i = 1; i < 3; i++) {
                     try {
-                        Thread.sleep(500L);
+                        Thread.sleep(600L);
                     } catch (InterruptedException ignored) {
                         Thread.currentThread().interrupt();
                         break;

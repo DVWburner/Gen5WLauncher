@@ -442,7 +442,7 @@ public final class IceEngineNormalizer {
      * and NDash idle byte-change mask (0|1|2|3|4|6 varying; 5 & 7 static):
      * - data[0]: indicated torque raw (u8 * 0.2 kgf*m -> lb-ft; 0xFF invalid)
      * - data[2..3]: engine RPM (u16 LE * 0.25 rpm/LSB, matching Hyundai EMS11 SG_ N : 16|16@1+;
-     *   0x0B08 -> 706 rpm cold/warming, 0x0A0C -> 643 rpm warm Normal idle; 0xFFFF/0x3FFF invalid)
+     *   0x0B08 -> 706 rpm cold/warming, 0x0A0C -> 643 rpm warm Normal idle; 0xFFFF invalid)
      * - data[5]: provisional turbo boost raw (u8 * 0.1 bar -> PSI; strictly rejects 0xFF and >45 PSI
      *   such as idle 0x2E so unverified values stay "--" until confirmed under boost)
      * - powerHp: derived from valid torqueLbFt * rpm / 5252.0 (0..1500 hp)
@@ -463,7 +463,7 @@ public final class IceEngineNormalizer {
 
         int rawRpmU16 = ((data[3] & 0xFF) << 8) | (data[2] & 0xFF);
         Integer rpm = null;
-        if (rawRpmU16 != 0xFFFF && rawRpmU16 != 0x3FFF) {
+        if (rawRpmU16 != 0xFFFF) {
             int r = (int) Math.round(rawRpmU16 * 0.25);
             if (r >= 0 && r <= 12000) {
                 rpm = Integer.valueOf(r);
@@ -508,7 +508,7 @@ public final class IceEngineNormalizer {
 
     public static Double decodeGForceAxis(int rawU16) {
         int u = rawU16 & 0xFFFF;
-        if (u == 0x0000 || u == 0xFFFF || u == 0x7FFF) {
+        if (u == 0x0000 || u == 0xFFFF) {
             return null;
         }
         // Bosch/HKMC IMU 16-bit offset-binary centered at 0x8000 (32768 = 0.000 G)

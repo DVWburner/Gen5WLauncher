@@ -217,7 +217,9 @@ public final class TelemetryModel {
         fastOut.add("gear.park");
         for (String fk : new String[] {
                 "pedal.accel", "brake.pressure", "steering.angle",
-                "moving", "wheel_heat", "defogger", "driving.restricted"
+                "moving", "wheel_heat", "defogger", "driving.restricted",
+                "engine.rpm", "engine.boost_psi", "engine.power_hp", "engine.torque_lbft",
+                "engine.g_long", "engine.g_lat", "engine.raw_power_hex", "engine.raw_gforce_hex"
         }) {
             if (extraSnap.contains(fk) && !fastOut.contains(fk)) {
                 fastOut.add(fk);
