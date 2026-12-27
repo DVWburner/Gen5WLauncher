@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { unzipSync } from 'fflate'
 import { readFileSync } from 'node:fs'
 import sharp from 'sharp'
@@ -126,7 +126,86 @@ test('idle edits persist to the local library', async ({ page }) => {
   await expect(page.locator('canvas')).toHaveAttribute('aria-label', 'Theme preview, Night drive')
 })
 
-test('tinted SVG icons retain their viewBox aspect ratios in the canvas', async ({ page, request }) => {
+async function openPreview(page: Page, layout: { name: string }, assets: Record<string, string | Buffer>) {
+  const files = Object.fromEntries(
+    Object.entries({ 'layout.json': JSON.stringify(layout), ...assets }).map(([name, data]) => [
+      name,
+      Buffer.from(data).toString('base64'),
+    ]),
+  )
+  const result = await page.request.post('/api/packs/import', { data: { files } })
+  expect(result.ok()).toBeTruthy()
+  const { key } = await result.json()
+  await page.addInitScript((id) => localStorage.setItem('recent', id), key)
+  await page.goto('/')
+  const canvas = page.locator('canvas[data-preview]')
+  await expect(canvas).toHaveAttribute('aria-label', 'Theme preview, ' + layout.name)
+  return canvas
+}
+
+function swatch(background: string) {
+  return sharp({ create: { width: 16, height: 16, channels: 3, background } })
+    .png()
+    .toBuffer()
+}
+
+test('zero icon tint preserves source colors while opaque black still tints', async ({ page }) => {
+  const layout = {
+    name: 'Icon colors',
+    tokens: { showSystemBar: false },
+    background: { type: 'solid', primaryColor: '#FFFFFFFF' },
+    root: {
+      id: 'root',
+      layout: 'freeform',
+      style: { transparent: true },
+      children: ['#00000000', '#FF000000'].map((iconTint, i) => ({
+        id: 'icon_' + i,
+        kind: 'icon',
+        icon: 'icons/green.png',
+        bounds: [i * 100, 0, 100, 100],
+        style: { transparent: true, iconTint },
+      })),
+    },
+  }
+  const canvas = await openPreview(page, layout, { 'icons/green.png': await swatch('#00ff00') })
+  await expect(canvas).toHaveAttribute('data-loading', 'false')
+  const colors = await canvas.evaluate((c: HTMLCanvasElement) =>
+    [50, 150].map((x) => Array.from(c.getContext('2d')!.getImageData(x, 50, 1, 1).data)),
+  )
+  expect(colors).toEqual([
+    [0, 255, 0, 255],
+    [0, 0, 0, 255],
+  ])
+})
+
+test('animated backgrounds play numbered frames without a manifest', async ({ page }) => {
+  await page.clock.install({ time: 0 })
+  await page.clock.pauseAt(60000)
+  const layout = {
+    name: 'Numbered frames',
+    background: { type: 'animated_frames', framesDir: 'anim/sky', fps: 1, dimColor: '#00000000' },
+    root: { id: 'root', layout: 'freeform', style: { transparent: true }, children: [] },
+  }
+  const canvas = await openPreview(page, layout, {
+    'anim/sky/F_0002.png': await swatch('#00ff00'),
+    'anim/sky/f_0001.png': await swatch('#ff0000'),
+  })
+  const pixel = () =>
+    canvas.evaluate((c: HTMLCanvasElement) =>
+      Array.from(c.getContext('2d')!.getImageData(960, 360, 1, 1).data),
+    )
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(64)
+      return canvas.getAttribute('data-loading')
+    })
+    .toBe('false')
+  expect(await pixel()).toEqual([255, 0, 0, 255])
+  await page.clock.fastForward(1000)
+  expect(await pixel()).toEqual([0, 255, 0, 255])
+})
+
+test('tinted SVG icons retain their viewBox aspect ratios in the canvas', async ({ page }) => {
   const layout = {
     id: 'icon-sizing',
     name: 'Icon sizing',
@@ -145,20 +224,11 @@ test('tinted SVG icons retain their viewBox aspect ratios in the canvas', async 
       })),
     },
   }
-  const files = Object.fromEntries(
-    Object.entries({
-      'layout.json': JSON.stringify(layout),
-      'icons/square.svg': '<svg viewBox="0 0 48 48"><rect width="48" height="48"/></svg>',
-      'icons/wide.svg':
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 24"><rect width="48" height="24"/></svg>',
-    }).map(([name, text]) => [name, Buffer.from(text).toString('base64')]),
-  )
-  const result = await request.post('/api/packs/import', { data: { files } })
-  expect(result.ok()).toBeTruthy()
-  const { key } = await result.json()
-  await page.addInitScript((id) => localStorage.setItem('recent', id), key)
-  await page.goto('/')
-  const canvas = page.locator('canvas[data-preview]')
+  const canvas = await openPreview(page, layout, {
+    'icons/square.svg': '<svg viewBox="0 0 48 48"><rect width="48" height="48"/></svg>',
+    'icons/wide.svg':
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 24"><rect width="48" height="24"/></svg>',
+  })
   await expect(canvas).toHaveAttribute('data-loading', 'false')
   const sizes = await canvas.evaluate((c: HTMLCanvasElement) =>
     [0, 100].map((x) => {
