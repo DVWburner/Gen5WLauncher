@@ -19,7 +19,7 @@ A source build replaces both files in `dist/` with locally signed output. It nev
 2. Install Android SDK Platform 28 and Build Tools 35.0.1. Set `ANDROID_HOME` to the SDK directory.
 3. To reproduce the upstream DEX files, also install Build Tools 28.0.3. Set `GEN5W_D8_VERSION` to `28.0.3` to use its Java compiler for DEX. Keep `GEN5W_BUILD_TOOLS` at `35.0.1` for native Apple Silicon tools. By default the build selects the newest installed version for both.
 4. Run `npm run build:android`. The command runs the host tests, compiles both Java programs, signs the APK, and checks its signature, alignment, and manifest.
-5. For unchanged v0.6.5 sources, run `node --import tsx scripts/compare-android.ts`. This command compares all nested payloads against the published installer. It excludes the APK signer certificate, signature, and ZIP container metadata.
+5. For unchanged v0.6.5 sources, run `npm run compare:android`. This command compares all nested payloads against the published installer. It excludes the APK signer certificate, signature, and ZIP container metadata.
 
 The OEM attribute `android:disableSS` requires the vehicle's Android resource definitions. Supply `oem/framework-res.apk` or set `GEN5W_FRAMEWORK_RES` to its path to compile the manifest. Without that file, the build reuses the compiled manifest from the verified v0.6.5 installer. It checks the source XML digest and compiled resource table first. Changes to either require the OEM file.
 

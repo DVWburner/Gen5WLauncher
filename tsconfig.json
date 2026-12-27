@@ -14,10 +14,11 @@
   },
   "include": [
     "*.config.ts",
-    "server/**/*.ts",
     "scripts/**/*.ts",
     "tests/**/*.ts",
-    "src/**/*.ts",
-    "src/**/*.tsx"
+    "studio/backend/**/*.ts",
+    "studio/shared/**/*.ts",
+    "studio/frontend/**/*.ts",
+    "studio/frontend/**/*.tsx"
   ]
 }

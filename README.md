@@ -93,18 +93,18 @@ Read [the Android build guide](docs/build.md) for the SDK, signing and release i
 | `npm run package` | Bundle a cross-platform Studio under `dist/` with the verified upstream installer. The first run needs network access. |
 | `npm run release` | Rebuild Android locally and bundle that locally signed installer into Studio. |
 
-To compare a desktop export with the new exporter, run `node --import tsx tests/packs-compare.ts desktop.zip original.zip`. For Obsidian Circuit EV replace `original.zip` with `--starter`. Set `DESKTOP_USB_THEME` to the original exported theme directory to compare USB files too. The check supplies the desktop PNG and timestamp, then compares each entry and its order. ZIP compression, live capture times and browser rasterization can change the final bytes.
+To compare a desktop export with the new exporter, run `node --import tsx tests/studio/packs-compare.ts desktop.zip original.zip`. For Obsidian Circuit EV replace `original.zip` with `--starter`. Set `DESKTOP_USB_THEME` to the original exported theme directory to compare USB files too. The check supplies the desktop PNG and timestamp, then compares each entry and its order. ZIP compression, live capture times and browser rasterization can change the final bytes.
 
 ## Repository Layout
-- [`app/`](app/) — Android 4.4.2 (`minSdkVersion 19`) launcher APK source, manifest, Theme Store client, SVG renderer, and default ThemePack
-- [`svc/java/`](svc/java/) — Root Dalvik service (`HomeSwitcher`, failsafe layers, direct OEM Binder bridge, APK sync)
-- [`shared/java/`](shared/java/) — Shared vehicle telemetry key/temperature normalization utilities
-- [`nemesis/`](nemesis/) — Standalone NEMESIS `1.1` package descriptor (`NEMESIS.data.in`) and KitKat lifecycle scripts (`preinstall.sh`, `postinstall.sh`, `preuninstall.sh`, `home-switcher.sh`)
-- [`src/`](src/) and [`server/`](server/) contain the React editor and local Fastify API.
-- [`scripts/build-android.ts`](scripts/build-android.ts) builds and signs the launcher, checks KitKat scripts and creates NEMESIS archives.
-- [`tests/host/`](tests/host/) — Host JVM test suite for Theme Store TLS, JSON parsing, temperature normalization, and zip security
+- [`android/app/`](android/app/) — Android 4.4.2 (`minSdkVersion 19`) launcher APK source, manifest, Theme Store client, SVG renderer, and default ThemePack
+- [`android/service/java/`](android/service/java/) — Root Dalvik service (`HomeSwitcher`, failsafe layers, direct OEM Binder bridge, APK sync)
+- [`android/shared/java/`](android/shared/java/) — Shared vehicle telemetry key/temperature normalization utilities
+- [`android/nemesis/`](android/nemesis/) — Standalone NEMESIS `1.1` package descriptor (`NEMESIS.data.in`) and KitKat lifecycle scripts (`preinstall.sh`, `postinstall.sh`, `preuninstall.sh`, `home-switcher.sh`)
+- [`studio/frontend/`](studio/frontend/) and [`studio/backend/`](studio/backend/) contain the React editor and local Fastify API.
+- [`scripts/android/build-android.ts`](scripts/android/build-android.ts) builds and signs the launcher, checks KitKat scripts and creates NEMESIS archives.
+- [`tests/android/host/`](tests/android/host/) — Host JVM test suite for Theme Store TLS, JSON parsing, temperature normalization, and zip security
 - [`docs/`](docs/) — Theme Store API documentation
-- [`usb-recon/`](usb-recon/) — Read-only on-car diagnostic USB recon script
+- [`tools/usb-recon/`](tools/usb-recon/) — Read-only on-car diagnostic USB recon script
 
 ---
 

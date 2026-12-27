@@ -1,0 +1,167 @@
+import { test, expect } from '@playwright/test'
+import { unzipSync } from 'fflate'
+import { readFileSync } from 'node:fs'
+import sharp from 'sharp'
+test('edit a layer, undo and redo, save, reload and export a theme for the launcher', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (err) => errors.push(err.message))
+  await page.goto('/')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await expect(page.locator('canvas')).toBeVisible()
+  await button('New').click()
+  await page.getByLabel('Theme name').fill('Ocean Glass')
+  await button('Create theme').click()
+  await expect(page.locator('canvas')).toHaveAttribute('aria-label', /Ocean Glass/)
+  await button('Add').click()
+  await button('text').click()
+  await page.getByLabel('Title', { exact: true }).fill('Weather')
+  await page.getByTitle('Undo', { exact: true }).click()
+  await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Text')
+  await page.getByTitle('Redo', { exact: true }).click()
+  await page.getByTitle('Save locally').click()
+  await expect(page.getByRole('status')).toHaveText('Saved locally')
+  await page.reload()
+  await expect(
+    page
+      .getByTitle('canvas_root')
+      .or(page.getByText('Weather', { exact: true }))
+      .first(),
+  ).toBeVisible()
+  await button('Export').click()
+  const get = async (name: string) => {
+    const pending = page.waitForEvent('download')
+    await button(name).click()
+    return unzipSync(readFileSync(await (await pending).path()))
+  }
+  const files = await get('ThemePack ZIP')
+  const layout = JSON.parse(new TextDecoder().decode(files['layout.json']))
+  expect(layout.name).toBe('Ocean Glass')
+  expect(layout.root.children.at(-1).title).toBe('Weather')
+  expect(await sharp(files['thumbnail.png']).metadata()).toMatchObject({ width: 960, height: 360 })
+  await button('Export').click()
+  const usb = await get('Download USB ZIP')
+  expect(usb['Gen5WLauncher/packs/' + layout.id + '/layout.json']).toBeTruthy()
+  expect(errors).toEqual([])
+})
+test('import a folder and update simulated sensor values', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('canvas')).toBeVisible()
+  await page.getByText('Open', { exact: true }).click()
+  await page.locator('[webkitdirectory]').setInputFiles('android/app/assets/packs/default')
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await page.getByTitle('Simulate vehicle data').click()
+  await page.getByPlaceholder('hv.soc', { exact: true }).fill('45')
+  await page.getByLabel('Close', { exact: true }).click()
+  await page.getByTitle('Full preview').click()
+  await expect(page.locator('aside')).toHaveCount(0)
+})
+test('open a downloaded ThemePack and export it with the canvas thumbnail', async ({ page }, info) => {
+  const zip = process.env.THEME_FIXTURE
+  test.skip(!zip, 'Set THEME_FIXTURE to test a local ThemePack ZIP.')
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.goto('/')
+  await expect(page.locator('canvas')).toBeVisible()
+  await page.getByText('Open', { exact: true }).click()
+  await page.locator('input[accept=".zip"]').setInputFiles(zip!)
+  await expect(page.getByRole('dialog')).toBeHidden()
+  const original = unzipSync(readFileSync(zip!))
+  const parse = (b: Uint8Array) => JSON.parse(new TextDecoder().decode(b))
+  const layout = parse(original['layout.json'])
+  await expect(page.locator('canvas')).toHaveAttribute('aria-label', 'Theme preview, ' + layout.name)
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: info.outputPath('editor.png') })
+  await page.getByText('Export', { exact: true }).click()
+  const pending = page.waitForEvent('download')
+  await page.getByText('ThemePack ZIP', { exact: true }).click()
+  const dl = await pending
+  await dl.saveAs(info.outputPath('release.zip'))
+  const output = unzipSync(readFileSync(await dl.path()))
+  expect(parse(output['layout.json']).root.id).toBe(layout.root.id)
+  expect(parse(output['manifest.json']).theme.name).toBe(layout.name)
+  expect(errors).toEqual([])
+})
+test('rename a nested widget without changing its parent, then break it into editable children', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const root = page.getByLabel('Id', { exact: true })
+  await expect(root).toBeVisible()
+  const original = await root.inputValue()
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await page.getByRole('button', { name: 'tile', exact: true }).click()
+  await root.fill('music')
+  await root.press('End')
+  await root.pressSequentially('_button')
+  await expect(root).toHaveValue('music_button')
+  await page.getByText('Organize layer').click()
+  await page.getByRole('button', { name: 'Break apart' }).click()
+  await page.getByTitle('Edit layout.json').click()
+  const { root: tree } = JSON.parse(await page.getByLabel('Document').inputValue())
+  expect(tree.id).toBe(original)
+  expect(tree.children.at(-1)).toMatchObject({ id: 'music_button', type: 'panel' })
+})
+
+test('idle edits persist to the local library', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('canvas')).toBeVisible()
+  await page.getByRole('button', { name: 'Theme', exact: true }).click()
+  const name = page.getByLabel('Name', { exact: true })
+  const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/api/packs/'))
+  await name.fill('Night drive')
+  expect((await saved).status()).toBe(200)
+  await page.reload()
+  await expect(page.locator('canvas')).toHaveAttribute('aria-label', 'Theme preview, Night drive')
+})
+
+test('tinted SVG icons retain their viewBox aspect ratios in the canvas', async ({ page, request }) => {
+  const layout = {
+    id: 'icon-sizing',
+    name: 'Icon sizing',
+    tokens: { showSystemBar: false },
+    background: { type: 'solid', primaryColor: '#FF000000' },
+    root: {
+      id: 'root',
+      layout: 'freeform',
+      style: { transparent: true },
+      children: ['square', 'wide'].map((id, i) => ({
+        id,
+        kind: 'icon',
+        icon: 'icons/' + id + '.svg',
+        bounds: [i * 100, 0, 100, 100],
+        style: { transparent: true, iconTint: '#FFFFFFFF' },
+      })),
+    },
+  }
+  const files = Object.fromEntries(
+    Object.entries({
+      'layout.json': JSON.stringify(layout),
+      'icons/square.svg': '<svg viewBox="0 0 48 48"><rect width="48" height="48"/></svg>',
+      'icons/wide.svg':
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 24"><rect width="48" height="24"/></svg>',
+    }).map(([name, text]) => [name, Buffer.from(text).toString('base64')]),
+  )
+  const result = await request.post('/api/packs/import', { data: { files } })
+  expect(result.ok()).toBeTruthy()
+  const { key } = await result.json()
+  await page.addInitScript((id) => localStorage.setItem('recent', id), key)
+  await page.goto('/')
+  const canvas = page.locator('canvas[data-preview]')
+  await expect(canvas).toHaveAttribute('data-loading', 'false')
+  const sizes = await canvas.evaluate((c: HTMLCanvasElement) =>
+    [0, 100].map((x) => {
+      const pixels = c.getContext('2d')!.getImageData(x, 0, 100, 100).data
+      let w = 0,
+        h = 0
+      for (let i = 0; i < 100; i++) {
+        if (pixels[(50 * 100 + i) * 4] > 128) w++
+        if (pixels[(i * 100 + 50) * 4] > 128) h++
+      }
+      return [w, h]
+    }),
+  )
+  expect(sizes).toEqual([
+    [100, 100],
+    [100, 50],
+  ])
+})
