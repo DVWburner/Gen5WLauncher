@@ -24,7 +24,14 @@ function distributionText(text: string) {
   return text
 }
 
-export function studioArchive(html: Buffer, installer: Buffer) {
+export function studioPackage(version: string, installer: Uint8Array) {
+  return {
+    name: `Gen5WStudio-v${version}-web.zip`,
+    data: studioArchive(readFileSync('studio/dist/index.html'), installer),
+  }
+}
+
+export function studioArchive(html: Buffer, installer: Uint8Array) {
   const files: Zippable = {}
   function textFile(file: string) {
     return Buffer.from(distributionText(readFileSync(file, 'utf8')))

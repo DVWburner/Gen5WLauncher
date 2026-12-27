@@ -16,12 +16,12 @@
     "test": "node --import tsx --test tests/*/*.test.ts",
     "test:browser": "npm run build && playwright test",
     "package": "npm run build && node --import tsx scripts/studio/package-studio.ts",
-    "build:android": "node --import tsx scripts/android/build-android.ts",
+    "build:android": "node --import tsx scripts/android/build-android.ts launcher",
     "installer": "node --import tsx scripts/android/fetch-installer.ts",
     "test:host": "node --import tsx scripts/android/build-android.ts host",
     "build:map": "node --import tsx scripts/android/build-android.ts map",
     "build:sensor": "node --import tsx scripts/android/build-android.ts sensor",
-    "release": "npm run build:android && npm run package -- --local-installer",
+    "release": "npm run build && node --import tsx scripts/android/build-android.ts release",
     "compare:android": "node --import tsx scripts/android/compare-android.ts"
   },
   "dependencies": {

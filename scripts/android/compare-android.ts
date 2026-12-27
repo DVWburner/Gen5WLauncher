@@ -2,6 +2,7 @@ import { strict as assert } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { unzipSync } from 'fflate'
+import { developmentDist } from './signing.ts'
 import { launcherVersion } from '../version.ts'
 import { digest, installerName, officialInstaller, packageName } from './android-package.ts'
 
@@ -19,7 +20,7 @@ function compare(name: string, release: Uint8Array, built: Uint8Array) {
 
 const version = launcherVersion()
 const name = installerName(version)
-const local = readFileSync(join('dist', name))
+const local = readFileSync(join(developmentDist, name))
 const release = await officialInstaller()
 assert.notEqual(
   digest(local),
@@ -29,6 +30,6 @@ assert.notEqual(
 compare(name, release, local)
 assert.deepEqual(
   Buffer.from(unzipSync(local)['packages/gen5w.launcher.zip']),
-  readFileSync(join('dist', packageName(version))),
+  readFileSync(join(developmentDist, packageName(version))),
 )
 console.log('All launcher payload files match upstream, excluding the APK signer certificate and signature.')

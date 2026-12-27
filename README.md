@@ -93,7 +93,8 @@ Read [the Android build guide](docs/build.md) for the SDK, signing and release i
 | `npx playwright install chromium` | Install the browser for integration tests. |
 | `npm run test:browser` | Build the editor and test it in a temporary library. Set `THEME_FIXTURE` to an absolute ZIP path to include your own theme. |
 | `npm run package` | Bundle a cross-platform Studio under `dist/` with the verified upstream installer. The first run needs network access. |
-| `npm run release` | Rebuild Android locally and bundle that locally signed installer into Studio. |
+| `npm run build:android` | Sign with a development key and write both NEMESIS archives to `dist/development/`. |
+| `npm run release` | Sign with the existing publisher key, verify the APK certificate, and bundle the installer into Studio. |
 
 To compare a desktop export with the new exporter, run `node --import tsx tests/studio/packs-compare.ts desktop.zip original.zip`. For Obsidian Circuit EV replace `original.zip` with `--starter`. Set `DESKTOP_USB_THEME` to the original exported theme directory to compare USB files too. The check supplies the desktop PNG and timestamp, then compares each entry and its order. ZIP compression, live capture times and browser rasterization can change the final bytes.
 

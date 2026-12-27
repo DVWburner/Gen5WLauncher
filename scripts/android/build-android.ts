@@ -10,9 +10,11 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { delimiter, join, resolve } from 'node:path'
+import { delimiter, dirname, join, resolve } from 'node:path'
 import { unzipSync, zipSync } from 'fflate'
 import { SaxesParser } from 'saxes'
+import { studioPackage } from '../studio/distribution.ts'
+import { launcherSigning, verifyPublisher, type Signing } from './signing.ts'
 import { launcherVersion } from '../version.ts'
 import {
   digest,
@@ -176,9 +178,9 @@ function buildDiagnostic(target: keyof typeof diagnostics, work: string) {
   emit(output, archive)
 }
 
-function emit(name: string, data: Uint8Array) {
-  mkdirSync('dist', { recursive: true })
-  const path = join('dist', name)
+function emit(name: string, data: Uint8Array, output = 'dist') {
+  mkdirSync(output, { recursive: true })
+  const path = join(output, name)
   const temp = join(work, name)
   writeFileSync(temp, data)
   renameSync(temp, path)
@@ -234,40 +236,39 @@ async function packageResources(tools: string, work: string) {
   return { apk, generated }
 }
 
-function signApk(tools: string, work: string, apk: string) {
+function signApk(tools: string, work: string, apk: string, signing: Signing) {
   const aligned = join(work, 'aligned.apk')
   const signed = join(work, 'Gen5WLauncher.apk')
   run(join(tools, 'zipalign'), '-f', '4', apk, aligned)
-  const key = join('keys', 'gen5w-launcher-app.p12')
-  const passwordPath = join('keys', 'gen5w-launcher-app.pass')
-  mkdirSync('keys', { recursive: true, mode: 0o700 })
-  if (!process.env.GEN5W_KEYSTORE_PASS) {
-    if (!existsSync(key) && !existsSync(passwordPath))
-      writeFileSync(passwordPath, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' })
-    if (!existsSync(passwordPath)) throw new Error('Set GEN5W_KEYSTORE_PASS for the existing keystore.')
-    process.env.GEN5W_KEYSTORE_PASS = sourceText(passwordPath).trim()
-  }
-  if (!existsSync(key)) {
-    run(
-      javaTool('keytool'),
-      '-genkeypair',
-      '-keystore',
-      key,
-      '-storetype',
-      'PKCS12',
-      '-storepass:env',
-      'GEN5W_KEYSTORE_PASS',
-      '-alias',
-      'gen5wlauncher',
-      '-keyalg',
-      'RSA',
-      '-keysize',
-      '2048',
-      '-validity',
-      '10000',
-      '-dname',
-      'CN=Gen5W Launcher',
-    )
+  const { key } = signing
+  if (signing.kind === 'development') {
+    const { passwordFile } = signing
+    mkdirSync(dirname(key), { recursive: true, mode: 0o700 })
+    if (!existsSync(passwordFile)) {
+      if (existsSync(key)) throw new Error(`Restore ${passwordFile} for the existing development keystore.`)
+      writeFileSync(passwordFile, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' })
+    }
+    if (!existsSync(key))
+      run(
+        javaTool('keytool'),
+        '-genkeypair',
+        '-keystore',
+        key,
+        '-storetype',
+        'PKCS12',
+        '-storepass:file',
+        passwordFile,
+        '-alias',
+        'gen5wlauncher',
+        '-keyalg',
+        'RSA',
+        '-keysize',
+        '2048',
+        '-validity',
+        '10000',
+        '-dname',
+        'CN=Gen5W Launcher',
+      )
   }
   const signer = join(tools, 'lib/apksigner.jar')
   run(
@@ -278,7 +279,7 @@ function signApk(tools: string, work: string, apk: string) {
     '--ks',
     key,
     '--ks-pass',
-    'env:GEN5W_KEYSTORE_PASS',
+    signing.kind === 'development' ? 'file:' + signing.passwordFile : 'env:GEN5W_KEYSTORE_PASS',
     '--min-sdk-version',
     '19',
     '--v1-signing-enabled',
@@ -289,7 +290,13 @@ function signApk(tools: string, work: string, apk: string) {
     signed,
     aligned,
   )
-  run(javaTool('java'), '-jar', signer, 'verify', '--verbose', '--min-sdk-version', '19', signed)
+  const report = execFileSync(
+    javaTool('java'),
+    ['-jar', signer, 'verify', '--print-certs', '--verbose', '--min-sdk-version', '19', signed],
+    { encoding: 'utf8' },
+  )
+  process.stdout.write(report)
+  if (signing.kind === 'release') verifyPublisher(report)
   run(join(tools, 'zipalign'), '-c', '4', signed)
   const tree = execFileSync(join(tools, 'aapt'), ['dump', 'xmltree', signed, 'AndroidManifest.xml'], {
     encoding: 'utf8',
@@ -306,7 +313,7 @@ function signApk(tools: string, work: string, apk: string) {
   return readFileSync(signed)
 }
 
-async function buildLauncher(version: string, work: string) {
+async function buildLauncher(version: string, work: string, signing: Signing) {
   const tools = androidTools()
   const { apk, generated } = await packageResources(tools, work)
   const shared = join(work, 'shared')
@@ -319,22 +326,27 @@ async function buildLauncher(version: string, work: string) {
   compile(classes, [...sources('android/app/java'), ...sources(generated)], [android, shared])
   dex(tools, work, work, classes, shared)
   run(javaTool('jar'), 'uf', apk, '-C', work, 'classes.dex')
-  const { inner, usb } = launcherArchives(version, signApk(tools, work, apk), readFileSync(jar))
-  emit(packageName(version), inner)
-  emit(installerName(version), usb)
+  const signed = signApk(tools, work, apk, signing)
+  const { inner, usb } = launcherArchives(version, signed, readFileSync(jar))
+  const studio = signing.kind === 'release' ? studioPackage(version, usb) : undefined
+  emit(packageName(version), inner, signing.output)
+  emit(installerName(version), usb, signing.output)
+  if (studio) emit(studio.name, studio.data)
 }
 
 const target = process.argv[2] ?? 'launcher'
+if (process.argv.length > 3) throw new Error('Expected a single Android build target.')
 mkdirSync('build', { recursive: true })
 const work = mkdtempSync(join('build', 'android-'))
 try {
   if (target === 'map' || target === 'sensor') buildDiagnostic(target, work)
-  else if (target === 'host' || target === 'launcher') {
+  else if (target === 'host' || target === 'launcher' || target === 'release') {
+    const signing = target === 'host' ? undefined : launcherSigning(target)
     const version = launcherVersion()
     verifySources()
     hostTests(join(work, 'host'))
-    if (target === 'launcher') await buildLauncher(version, work)
-  } else throw new Error('Expected launcher, host, map or sensor')
+    if (signing) await buildLauncher(version, work, signing)
+  } else throw new Error('Expected launcher, release, host, map or sensor')
 } finally {
   rmSync(work, { recursive: true, force: true })
 }
