@@ -58,7 +58,6 @@ export function studioArchive(html: Buffer, installer: Buffer) {
     installer: distributionText(pkg.scripts.installer),
   }
   files['package.json'] = Buffer.from(JSON.stringify({ ...pkg, scripts }, null, 2))
-  files['Start-Gen5WStudio.sh'] = [readFileSync('Start-Gen5WStudio.sh'), { os: 3, attrs: 0o100755 << 16 }]
   files['dist/' + installerName(pkg.version)] = installer
   return zipSync(files)
 }

@@ -13,14 +13,14 @@
 
 ## Run Studio on Windows, Linux or macOS
 
-Install Node.js 22.14 or newer. In the project directory run the following commands.
+Install Node.js 22.14 or newer. Run these commands from the repository root or the extracted Studio folder.
 
 ```sh
 npm ci
 npm start
 ```
 
-On Linux and macOS, `./Start-Gen5WStudio.sh` installs dependencies when needed and starts the same server. Open [Gen5W Studio](http://127.0.0.1:8471) in a browser. Stop the server with Ctrl+C. During development, use `npm run dev` and open the Vite address.
+Open [Gen5W Studio](http://127.0.0.1:8471) in a browser. Stop the server with Ctrl+C. For development in a source checkout, use `npm run dev` and open the Vite address.
 
 ### Edit a theme
 
