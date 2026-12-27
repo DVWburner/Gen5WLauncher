@@ -505,11 +505,11 @@ final class DirectCarServiceBridge {
         }
 
         if (wantIceHscan) {
-            pollIceHscanAndBcm(out);
+            pollIceHscanAndBcm(out, nowMs);
         }
     }
 
-    private void pollIceHscanAndBcm(Map<String, String> out) {
+    private void pollIceHscanAndBcm(Map<String, String> out, long nowMs) {
         String fuelLvl = IceEngineNormalizer.normalizeFuelLevel(
                 callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getFuelLevel", true));
         if (fuelLvl != null) out.put(IceEngineNormalizer.KEY_FUEL_LEVEL, fuelLvl);
@@ -526,13 +526,22 @@ final class DirectCarServiceBridge {
                 callUnsignedByteNoArg(SVC_HSCAN, IFACE_HSCAN, "getLowFuelWarn", true));
         if (lowFuel != null) out.put(IceEngineNormalizer.KEY_FUEL_LOW_WARN, lowFuel);
 
-        String avgEcon = IceEngineNormalizer.normalizeAvgFuelEconomy(
-                callNumericNoArgAsFloat(SVC_HSCAN, IFACE_HSCAN, "getAvgFuel", true));
-        if (avgEcon != null) out.put(IceEngineNormalizer.KEY_FUEL_AVG_ECONOMY, avgEcon);
-
-        String avgUnit = IceEngineNormalizer.normalizeAvgFcuUnit(
-                callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getAvgFCU", true));
-        if (avgUnit != null) out.put(IceEngineNormalizer.KEY_FUEL_AVG_ECONOMY_UNIT, avgUnit);
+        boolean carIsMiles = "mi".equals(out.get("distance.unit"));
+        byte ecoArg = carIsMiles ? (byte) 1 : (byte) 0; // TM_HSCANAdapter$ECO_TYPE: 0=KM_L, 1=US_MPG
+        Float avgFuel = callNumericNoArgAsFloat(SVC_HSCAN, IFACE_HSCAN, "getAvgFuel", true);
+        Integer avgFcu = callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getAvgFCU", true);
+        Float curEcon = null;
+        Double econ10s = null;
+        if (avgFuel == null || Float.isNaN(avgFuel.floatValue()) || avgFuel.floatValue() <= 0f) {
+            curEcon = callFloatArgByte(SVC_HSCAN, IFACE_HSCAN, "getCurrentFuelEconomy", ecoArg, true);
+            if (curEcon == null || Float.isNaN(curEcon.floatValue()) || curEcon.floatValue() <= 0f) {
+                econ10s = callDoubleArgByte(SVC_HSCAN, IFACE_HSCAN, "get10sFuelEconomy", ecoArg, true);
+            }
+        }
+        IceEngineNormalizer.FuelEconomyReading econ = IceEngineNormalizer.resolveFuelEconomy(
+                avgFuel, avgFcu, curEcon, econ10s, carIsMiles);
+        if (econ.value != null) out.put(IceEngineNormalizer.KEY_FUEL_AVG_ECONOMY, econ.value);
+        if (econ.unit != null) out.put(IceEngineNormalizer.KEY_FUEL_AVG_ECONOMY_UNIT, econ.unit);
 
         String gearPos = IceEngineNormalizer.normalizeGearPosition(
                 callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getGearPosition", true));
@@ -546,8 +555,10 @@ final class DirectCarServiceBridge {
                 callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getActiveMILOnStatus", true));
         if (mil != null) out.put(IceEngineNormalizer.KEY_MIL, mil);
 
-        String engRun = IceEngineNormalizer.normalizeEngineRunning(
-                callBoolNoArg(SVC_BCM, IFACE_BCM, "getEngineStatus", false));
+        Boolean hscanStart = callBoolNoArg(SVC_HSCAN, IFACE_HSCAN, "getVehicleStartStatus", true);
+        Boolean bcmEng = callBoolNoArg(SVC_BCM, IFACE_BCM, "getEngineStatus", false);
+        Integer liveRpm = iceFastState.getFreshRpm(nowMs);
+        String engRun = IceEngineNormalizer.resolveEngineRunning(hscanStart, bcmEng, liveRpm);
         if (engRun != null) out.put(IceEngineNormalizer.KEY_RUNNING, engRun);
     }
 
@@ -2644,6 +2655,33 @@ final class DirectCarServiceBridge {
                 return Float.valueOf(reply.readFloat());
             }
             return Float.valueOf((float) reply.readInt());
+        } catch (Throwable t) {
+            invalidateBinderIfDead(svc, b);
+            return null;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    private Double callDoubleArgByte(String svc, String iface, String method, byte arg, boolean useHcan) {
+        IBinder b = getBinder(svc);
+        TxEntry tx = resolveTx(iface, method, useHcan, byte.class);
+        if (b == null || tx == null) return null;
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(iface);
+            data.writeByte(arg);
+            b.transact(tx.code, data, reply, 0);
+            reply.readException();
+            if (tx.returnType == double.class) {
+                return Double.valueOf(reply.readDouble());
+            }
+            if (tx.returnType == float.class) {
+                return Double.valueOf((double) reply.readFloat());
+            }
+            return Double.valueOf((double) reply.readInt());
         } catch (Throwable t) {
             invalidateBinderIfDead(svc, b);
             return null;

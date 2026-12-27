@@ -60,6 +60,14 @@ public final class IceEngineNormalizerTest {
         expectNear(76.1, Double.valueOf(photo.oilTempC.doubleValue() * 9.0 / 5.0 + 32.0), 1e-6);
         expectNear(110.3, Double.valueOf(photo.coolantTempC.doubleValue() * 9.0 / 5.0 + 32.0), 1e-6);
 
+        // Verified against owner's real 0.6.5-ice-test snapshot: THERMAL A5 BC -> 83.75 C (182.75 F), 93.0 C (199.4 F)
+        IceEngineNormalizer.ThermalReading snap = IceEngineNormalizer.decodeOilCoolantTemperature(
+                new byte[] { (byte) 0xA5, (byte) 0xBC });
+        expectNear(83.75, snap.oilTempC, 1e-6);
+        expectNear(93.00, snap.coolantTempC, 1e-6);
+        expectNear(182.75, Double.valueOf(snap.oilTempC.doubleValue() * 9.0 / 5.0 + 32.0), 1e-6);
+        expectNear(199.40, Double.valueOf(snap.coolantTempC.doubleValue() * 9.0 / 5.0 + 32.0), 1e-6);
+
         // Sentinel & bounds rejection: 0x00, 0xFF, short/null payloads, >150 C
         expect(null, IceEngineNormalizer.decodeOilTempC(0x00));
         expect(null, IceEngineNormalizer.decodeOilTempC(0xFF));
@@ -85,16 +93,18 @@ public final class IceEngineNormalizerTest {
         // Initial packet at t = 18_474 ms
         thermal.update(new byte[] { (byte) 132, (byte) 151 }, 18_474L);
         byte[] powerIdle = new byte[] {
-                0x02, 0x00, 0x0D, 0x54, // b[0]=2 (~2.9 lb-ft), b[2..3]=3412 -> 853 RPM
+                0x02, 0x00, 0x54, 0x0D, // b[0]=2 (~2.9 lb-ft), b[2..3] LE = 0x0D54 (3412) -> 853 RPM
                 0x00, 0x00, 0x00, 0x00  // b[5]=0 -> 0.0 PSI
         };
         fast.updatePower(powerIdle, 18_474L);
+        expect(Integer.valueOf(853), fast.getFreshRpm(18_500L));
 
         // 39+ seconds quiet idle gap (matching NDash tail_ms=39085):
         // thermal MUST STILL HOLD last valid reading; fast 5Hz RPM MUST expire cleanly!
         Map<String, String> outAfter40s = new LinkedHashMap<String, String>();
         fast.emit(outAfter40s, 58_500L);
         thermal.emit(outAfter40s);
+        expect(null, fast.getFreshRpm(58_500L));
         expect(null, outAfter40s.get(IceEngineNormalizer.KEY_RPM));
         expect("59", outAfter40s.get(IceEngineNormalizer.KEY_OIL_TEMP));
         expect("65.25", outAfter40s.get(IceEngineNormalizer.KEY_COOLANT_TEMP));
@@ -118,16 +128,38 @@ public final class IceEngineNormalizerTest {
     }
 
     private static void testPowerTorqueTurboBoostDecode() {
-        // Idle sample: torque b[0]=4 (5.8 lb-ft), RPM b[2..3]=0x0D54 (3412 * 0.25 = 853 RPM), boost b[5]=0 (0.0 PSI)
-        byte[] idle = new byte[] { 0x04, 0x00, 0x0D, 0x54, 0x00, 0x00, 0x00, 0x00 };
+        // Real US Elantra N Capture 1 (cold/warming idle): 0B 0B 08 0B 6A 2E 4C 8B
+        // b[2..3] LE = 0x0B08 (2824) * 0.25 = 706 RPM; b[0]=11 -> 15.9 lb-ft -> 2.1 hp; b[5]=0x2E rejected (>45 PSI)
+        byte[] capture1 = new byte[] {
+                0x0B, 0x0B, 0x08, 0x0B, 0x6A, 0x2E, 0x4C, (byte) 0x8B
+        };
+        IceEngineNormalizer.PowerReading pCap1 = IceEngineNormalizer.decodePowerTorqueTurboBoost(capture1);
+        expect(Integer.valueOf(706), pCap1.rpm);
+        expectNear(15.91, pCap1.torqueLbFt, 0.05);
+        expectNear(2.14, pCap1.powerHp, 0.05);
+        expect(null, pCap1.boostPsi);
+
+        // Real US Elantra N Capture 2 (warm Normal idle): 0A 0B 0C 0A 6A 2E 4C 8B
+        // b[2..3] LE = 0x0A0C (2572) * 0.25 = 643 RPM; b[0]=10 -> 14.5 lb-ft -> 1.8 hp; b[5]=0x2E rejected
+        byte[] capture2 = new byte[] {
+                0x0A, 0x0B, 0x0C, 0x0A, 0x6A, 0x2E, 0x4C, (byte) 0x8B
+        };
+        IceEngineNormalizer.PowerReading pCap2 = IceEngineNormalizer.decodePowerTorqueTurboBoost(capture2);
+        expect(Integer.valueOf(643), pCap2.rpm);
+        expectNear(14.47, pCap2.torqueLbFt, 0.05);
+        expectNear(1.77, pCap2.powerHp, 0.05);
+        expect(null, pCap2.boostPsi);
+
+        // NDash idle sample: torque b[0]=4 (5.8 lb-ft), RPM b[2..3] LE = 0x0D54 (3412 * 0.25 = 853 RPM), boost b[5]=0
+        byte[] idle = new byte[] { 0x04, 0x00, 0x54, 0x0D, 0x00, 0x00, 0x00, 0x00 };
         IceEngineNormalizer.PowerReading pIdle = IceEngineNormalizer.decodePowerTorqueTurboBoost(idle);
         expect(Integer.valueOf(853), pIdle.rpm);
         expectNear(5.786, pIdle.torqueLbFt, 0.05);
         expectNear(0.94, pIdle.powerHp, 0.05);
         expectNear(0.0, pIdle.boostPsi, 1e-6);
 
-        // Under load: torque b[0]=166 (~240 lb-ft), RPM b[2..3]=0x4A38 (19000 * 0.25 = 4750 RPM), boost b[5]=10 (1.0 bar = 14.5 PSI)
-        byte[] load = new byte[] { (byte) 166, 0x00, 0x4A, 0x38, 0x00, 0x0A, 0x00, 0x00 };
+        // Under load: torque b[0]=166 (~240 lb-ft), RPM b[2..3] LE = 0x4A38 (19000 * 0.25 = 4750 RPM), boost b[5]=10 (14.5 PSI)
+        byte[] load = new byte[] { (byte) 166, 0x00, 0x38, 0x4A, 0x00, 0x0A, 0x00, 0x00 };
         IceEngineNormalizer.PowerReading pLoad = IceEngineNormalizer.decodePowerTorqueTurboBoost(load);
         expect(Integer.valueOf(4750), pLoad.rpm);
         expectNear(240.1, pLoad.torqueLbFt, 0.2);
@@ -145,8 +177,8 @@ public final class IceEngineNormalizerTest {
         expect(null, pBad.powerHp);
         expect(null, pBad.torqueLbFt);
 
-        // Individual 0xFF / 0x3FFF sentinels rejected without corrupting valid siblings
-        byte[] partialBad = new byte[] { (byte) 0xFF, 0x00, 0x3F, (byte) 0xFF, 0x00, (byte) 0xFF, 0x00, 0x00 };
+        // Individual 0xFF / 0x3FFF LE sentinels rejected without corrupting valid siblings
+        byte[] partialBad = new byte[] { (byte) 0xFF, 0x00, (byte) 0xFF, 0x3F, 0x00, (byte) 0xFF, 0x00, 0x00 };
         IceEngineNormalizer.PowerReading pPartial = IceEngineNormalizer.decodePowerTorqueTurboBoost(partialBad);
         expect(null, pPartial.rpm);
         expect(null, pPartial.torqueLbFt);
@@ -155,29 +187,38 @@ public final class IceEngineNormalizerTest {
     }
 
     private static void testGForceDecode() {
-        // Two's complement signed 16-bit matching NDash exact idle values:
-        // lat = -106 counts (0xFF96) -> -0.054045 G; long = -17 counts (0xFFEF) -> -0.008668 G
-        byte[] neg = new byte[] { 0x00, 0x00, (byte) 0xFF, (byte) 0x96, (byte) 0xFF, (byte) 0xEF, 0x00, 0x00 };
-        IceEngineNormalizer.GForceReading gNeg = IceEngineNormalizer.decodeGForce(neg);
-        expectNear(-0.054045, gNeg.gLat, 0.00001);
-        expectNear(-0.008668, gNeg.gLong, 0.00001);
+        // Real US Elantra N Capture 1: 7E AC 00 09 80 0C 41 AB
+        // b[0..1] = 0x7EAC (-340 counts -> -0.17335 G lat); b[4..5] = 0x800C (+12 counts -> +0.00612 G long)
+        byte[] cap1 = new byte[] { 0x7E, (byte) 0xAC, 0x00, 0x09, (byte) 0x80, 0x0C, 0x41, (byte) 0xAB };
+        IceEngineNormalizer.GForceReading gCap1 = IceEngineNormalizer.decodeGForce(cap1);
+        expectNear(-0.17335, gCap1.gLat, 0.0001);
+        expectNear(0.00612, gCap1.gLong, 0.0001);
 
-        // Positive crossing zero: lat = -78 (0xFFB2), long = +10 (0x000A) -> +0.005099 G
-        byte[] pos = new byte[] { 0x00, 0x00, (byte) 0xFF, (byte) 0xB2, 0x00, 0x0A, 0x00, 0x00 };
-        IceEngineNormalizer.GForceReading gPos = IceEngineNormalizer.decodeGForce(pos);
-        expectNear(-0.039769, gPos.gLat, 0.00001);
-        expectNear(0.005099, gPos.gLong, 0.00001);
+        // Real US Elantra N Capture 2: 7E AC 00 08 7F E0 41 AB
+        // b[0..1] = 0x7EAC (-340 counts -> -0.17335 G lat); b[4..5] = 0x7FE0 (-32 counts -> -0.01632 G long)
+        byte[] cap2 = new byte[] { 0x7E, (byte) 0xAC, 0x00, 0x08, 0x7F, (byte) 0xE0, 0x41, (byte) 0xAB };
+        IceEngineNormalizer.GForceReading gCap2 = IceEngineNormalizer.decodeGForce(cap2);
+        expectNear(-0.17335, gCap2.gLat, 0.0001);
+        expectNear(-0.01632, gCap2.gLong, 0.0001);
 
-        // Offset-binary centered at 0x8000: lat = 0x8000 - 106 = 0x7F96, long = 0x8000 + 10 = 0x800A
-        byte[] off = new byte[] { 0x00, 0x00, 0x7F, (byte) 0x96, (byte) 0x80, 0x0A, 0x00, 0x00 };
-        IceEngineNormalizer.GForceReading gOff = IceEngineNormalizer.decodeGForce(off);
-        expectNear(-0.054045, gOff.gLat, 0.00001);
-        expectNear(0.005099, gOff.gLong, 0.00001);
+        // NDash idle exact extremes: lat = 0x7F96 (-106 -> -0.054045 G), long = 0x7FEF (-17 -> -0.008668 G)
+        byte[] ndashLow = new byte[] { 0x7F, (byte) 0x96, 0x00, 0x09, 0x7F, (byte) 0xEF, 0x41, (byte) 0xAB };
+        IceEngineNormalizer.GForceReading gLow = IceEngineNormalizer.decodeGForce(ndashLow);
+        expectNear(-0.054045, gLow.gLat, 0.00001);
+        expectNear(-0.008668, gLow.gLong, 0.00001);
 
-        // Sentinels & out-of-range rejected
+        // NDash idle positive crossing: lat = 0x7FB2 (-78 -> -0.039769 G), long = 0x800A (+10 -> +0.005099 G)
+        byte[] ndashHigh = new byte[] { 0x7F, (byte) 0xB2, 0x00, 0x08, (byte) 0x80, 0x0A, 0x41, (byte) 0xAB };
+        IceEngineNormalizer.GForceReading gHigh = IceEngineNormalizer.decodeGForce(ndashHigh);
+        expectNear(-0.039769, gHigh.gLat, 0.00001);
+        expectNear(0.005099, gHigh.gLong, 0.00001);
+
+        // Sentinels & non-offset-binary words (like 0x0008 / 0x0000 / 0xFFFF / 0x7FFF) cleanly rejected
+        expect(null, IceEngineNormalizer.decodeGForceAxis(0x0000));
+        expect(null, IceEngineNormalizer.decodeGForceAxis(0x0008));
         expect(null, IceEngineNormalizer.decodeGForceAxis(0xFFFF));
         expect(null, IceEngineNormalizer.decodeGForceAxis(0x7FFF));
-        expect(null, IceEngineNormalizer.decodeGForceAxis(10000)); // > 5.0 G
+        expect(null, IceEngineNormalizer.decodeGForceAxis(0x8000 + 10000)); // > 4.0 G
     }
 
     private static void testHscanAndBcmNormalizers() {
@@ -226,6 +267,37 @@ public final class IceEngineNormalizerTest {
         expect("1", IceEngineNormalizer.normalizeEngineRunning(Boolean.TRUE));
         expect("0", IceEngineNormalizer.normalizeEngineRunning(Boolean.FALSE));
         expect(null, IceEngineNormalizer.normalizeEngineRunning(null));
+
+        // resolveEngineRunning: live RPM > 200 overrides false BCMServiceV2.getEngineStatus()
+        expect("1", IceEngineNormalizer.resolveEngineRunning(Boolean.FALSE, Boolean.FALSE, Integer.valueOf(643)));
+        expect("1", IceEngineNormalizer.resolveEngineRunning(Boolean.TRUE, Boolean.FALSE, null));
+        expect("1", IceEngineNormalizer.resolveEngineRunning(null, Boolean.TRUE, null));
+        expect("0", IceEngineNormalizer.resolveEngineRunning(Boolean.FALSE, Boolean.FALSE, Integer.valueOf(0)));
+        expect("0", IceEngineNormalizer.resolveEngineRunning(Boolean.FALSE, Boolean.FALSE, null));
+        expect(null, IceEngineNormalizer.resolveEngineRunning(null, null, null));
+
+        // resolveFuelEconomy: US mi car with avgFuel=0.0 & avgFcu=0 must not show "0.0 km/L"
+        IceEngineNormalizer.FuelEconomyReading eZeroUs = IceEngineNormalizer.resolveFuelEconomy(
+                Float.valueOf(0.0f), Integer.valueOf(0), Float.valueOf(0.0f), Double.valueOf(0.0), true);
+        expect("0.0", eZeroUs.value);
+        expect("MPG", eZeroUs.unit);
+
+        // Fallback to getCurrentFuelEconomy / get10sFuelEconomy when avgFuel == 0.0
+        IceEngineNormalizer.FuelEconomyReading eCur = IceEngineNormalizer.resolveFuelEconomy(
+                Float.valueOf(0.0f), Integer.valueOf(0), Float.valueOf(24.6f), Double.valueOf(0.0), true);
+        expect("24.6", eCur.value);
+        expect("MPG", eCur.unit);
+
+        IceEngineNormalizer.FuelEconomyReading e10s = IceEngineNormalizer.resolveFuelEconomy(
+                Float.valueOf(0.0f), Integer.valueOf(0), Float.valueOf(0.0f), Double.valueOf(27.3), true);
+        expect("27.3", e10s.value);
+        expect("MPG", e10s.unit);
+
+        // Metric car with positive avgFuel and avgFcu=0 keeps km/L
+        IceEngineNormalizer.FuelEconomyReading eMetric = IceEngineNormalizer.resolveFuelEconomy(
+                Float.valueOf(12.4f), Integer.valueOf(0), null, null, false);
+        expect("12.4", eMetric.value);
+        expect("km/L", eMetric.unit);
 
         expect("1", IceEngineNormalizer.normalizeOilStatus(Integer.valueOf(1)));
         expect(null, IceEngineNormalizer.normalizeOilStatus(Integer.valueOf(0xFF)));

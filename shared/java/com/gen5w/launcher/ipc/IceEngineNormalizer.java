@@ -13,12 +13,14 @@ import java.util.Set;
  * Pure-Java ICE / Gas / N-Series engine telemetry decoder and normalizer (zero Android deps).
  *
  * Verified against live US Elantra N (wp_daudioplus_cn7npe_us, Android 4.4.2, FW 20260903)
- * and HKMC Gen5W framework smali (INModeListener, ITM_HSCANService, IBCMService):
+ * captures (0.6.5-ice-test + NDash v9) and HKMC Gen5W framework smali (INModeListener, ITM_HSCANService, IBCMService):
  * - onOilCoolantTemperature(byte[2]): event-driven (10-40s quiet idle gaps -> hold last valid);
- *   oil_c = u8 * 0.75 - 40.0, coolant_c = u8 * 0.75 - 48.0.
- * - onGForceDataReceived(byte[8]): 5 Hz; 0.005 m/s^2 per LSB (= 0.0005098581 G/LSB).
- * - onPowerTorqueTurboBoostReceived(byte[8]): 5 Hz; provisional byte offsets with strict
- *   sentinel/range validation + raw hex diagnostic emission for 1-shot vehicle verification.
+ *   oil_c = u8 * 0.75 - 40.0, coolant_c = u8 * 0.75 - 48.0. Confirmed on A5 BC -> 83.75 C / 93.0 C.
+ * - onGForceDataReceived(byte[8]): 5 Hz; 0.005 m/s^2 per LSB (= 0.0005098581 G/LSB), 16-bit BE
+ *   offset-binary centered at 0x8000: b[0..1] = lateral G, b[4..5] = longitudinal G.
+ * - onPowerTorqueTurboBoostReceived(byte[8]): 5 Hz; b[0] = torque raw (u8 * 0.2 kgf*m -> lb-ft),
+ *   b[2..3] = engine RPM (u16 LE * 0.25 rpm/LSB, matching EMS11 SG_ N : 16|16@1+), power derived from
+ *   torque * rpm / 5252; b[5] boost strictly range-checked (idle 0x2E rejected pending load capture).
  */
 public final class IceEngineNormalizer {
     public static final double OIL_TEMP_SCALE_C = 0.75;
@@ -206,6 +208,16 @@ public final class IceEngineNormalizer {
         }
     }
 
+    public static final class FuelEconomyReading {
+        public final String value;
+        public final String unit;
+
+        public FuelEconomyReading(String value, String unit) {
+            this.value = value;
+            this.unit = unit;
+        }
+    }
+
     /**
      * Event-driven thermal hold state for onOilCoolantTemperature(byte[2]).
      * Holds the last valid oil and coolant temperatures across 10-40s+ quiet idle gaps
@@ -345,6 +357,13 @@ public final class IceEngineNormalizer {
             }
         }
 
+        public synchronized Integer getFreshRpm(long nowMs) {
+            if (lastPower != null && isFresh(lastPowerAtMs, nowMs, FAST_STREAM_STALE_MS)) {
+                return lastPower.rpm;
+            }
+            return null;
+        }
+
         public synchronized int getPowerCount() {
             return powerCount;
         }
@@ -419,12 +438,14 @@ public final class IceEngineNormalizer {
 
     /**
      * Decodes {@code onPowerTorqueTurboBoostReceived(byte[8])}.
-     * Provisional HKMC 8-byte layout constrained by live Elantra N idle changing offsets (0|1|2|3|4|6; 5 & 7 static):
+     * Verified against live US Elantra N captures (0B 0B 08 0B 6A 2E 4C 8B cold, 0A 0B 0C 0A 6A 2E 4C 8B warm)
+     * and NDash idle byte-change mask (0|1|2|3|4|6 varying; 5 & 7 static):
      * - data[0]: indicated torque raw (u8 * 0.2 kgf*m -> lb-ft; 0xFF invalid)
-     * - data[2..3]: engine RPM (u16 BE * 0.25 rpm/LSB; 0xFFFF/0x3FFF invalid, 0..12000 rpm)
-     * - data[5]: turbo boost raw (u8 * 0.1 bar -> PSI; 0xFF invalid, 0..45 PSI)
+     * - data[2..3]: engine RPM (u16 LE * 0.25 rpm/LSB, matching Hyundai EMS11 SG_ N : 16|16@1+;
+     *   0x0B08 -> 706 rpm cold/warming, 0x0A0C -> 643 rpm warm Normal idle; 0xFFFF/0x3FFF invalid)
+     * - data[5]: provisional turbo boost raw (u8 * 0.1 bar -> PSI; strictly rejects 0xFF and >45 PSI
+     *   such as idle 0x2E so unverified values stay "--" until confirmed under boost)
      * - powerHp: derived from valid torqueLbFt * rpm / 5252.0 (0..1500 hp)
-     * Raw 8-byte hex is also emitted via {@link #KEY_RAW_POWER_HEX} in ICE Test mode for 1-shot confirmation.
      */
     public static PowerReading decodePowerTorqueTurboBoost(byte[] data) {
         if (data == null || data.length < 8 || isAllFF(data, 8)) {
@@ -440,7 +461,7 @@ public final class IceEngineNormalizer {
             }
         }
 
-        int rawRpmU16 = ((data[2] & 0xFF) << 8) | (data[3] & 0xFF);
+        int rawRpmU16 = ((data[3] & 0xFF) << 8) | (data[2] & 0xFF);
         Integer rpm = null;
         if (rawRpmU16 != 0xFFFF && rawRpmU16 != 0x3FFF) {
             int r = (int) Math.round(rawRpmU16 * 0.25);
@@ -471,33 +492,27 @@ public final class IceEngineNormalizer {
 
     /**
      * Decodes {@code onGForceDataReceived(byte[8])}.
-     * Scale 0.005 m/s^2 per LSB (= 0.0005098581 G/LSB) verified against live Elantra N log.
-     * Changing offsets 1|3|4|5 at idle:
-     * - data[2..3]: lateral G (16-bit BE; byte 3 varies while high byte 2 stays constant for -0.054..-0.040 G)
-     * - data[4..5]: longitudinal G (16-bit BE; crosses 0 from -0.009 to +0.005 G so both bytes 4 & 5 vary)
+     * Verified against live US Elantra N captures (7E AC 00 09 80 0C 41 AB, 7E AC 00 08 7F E0 41 AB)
+     * and NDash idle byte-change mask (1|3|4|5) with scale 0.005 m/s^2 per LSB (= 0.0005098581 G/LSB):
+     * - data[0..1]: lateral G (16-bit BE, 0x8000 offset-binary; 0x7EAC -> -0.173 G; NDash 0x7F96..0x7FB2 -> b[1] varies)
+     * - data[4..5]: longitudinal G (16-bit BE, 0x8000 offset-binary; 0x800C -> +0.006 G, 0x7FE0 -> -0.016 G; crosses 0x8000 -> b[4..5] vary)
      */
     public static GForceReading decodeGForce(byte[] data) {
         if (data == null || data.length < 8 || isAllFF(data, 8)) {
             return new GForceReading(null, null);
         }
-        int rawLat = ((data[2] & 0xFF) << 8) | (data[3] & 0xFF);
+        int rawLat = ((data[0] & 0xFF) << 8) | (data[1] & 0xFF);
         int rawLong = ((data[4] & 0xFF) << 8) | (data[5] & 0xFF);
         return new GForceReading(decodeGForceAxis(rawLong), decodeGForceAxis(rawLat));
     }
 
     public static Double decodeGForceAxis(int rawU16) {
         int u = rawU16 & 0xFFFF;
-        if (u == 0xFFFF || u == 0x7FFF) {
+        if (u == 0x0000 || u == 0xFFFF || u == 0x7FFF) {
             return null;
         }
-        int counts;
-        if (u >= 0x6000 && u <= 0x9FFF) {
-            // Offset-binary centered at 0x8000 (32768)
-            counts = u - 0x8000;
-        } else {
-            // Two's complement signed 16-bit centered at 0
-            counts = (short) u;
-        }
+        // Bosch/HKMC IMU 16-bit offset-binary centered at 0x8000 (32768 = 0.000 G)
+        int counts = u - 0x8000;
         double g = counts * GFORCE_LSB_G;
         if (Double.isNaN(g) || Double.isInfinite(g) || Math.abs(g) > 4.0) {
             return null;
@@ -553,6 +568,48 @@ public final class IceEngineNormalizer {
     }
 
     /**
+     * Resolves ICE fuel economy and unit across HSCAN getters, falling back to
+     * {@code getCurrentFuelEconomy(ecoType)} / {@code get10sFuelEconomy(ecoType)} when
+     * {@code getAvgFuel()} is 0.0 or unavailable, and avoiding a misleading default "km/L"
+     * label when {@code getAvgFuel()==0.0} and {@code getAvgFCU()==0} on a US miles car.
+     */
+    public static FuelEconomyReading resolveFuelEconomy(
+            Float avgFuel,
+            Integer avgFcu,
+            Float currentEcon,
+            Double econ10s,
+            boolean carIsMiles) {
+        String defaultUnit = carIsMiles ? "MPG" : "km/L";
+        String fcuUnit = normalizeAvgFcuUnit(avgFcu);
+
+        if (isPositiveEconomy(avgFuel)) {
+            return new FuelEconomyReading(
+                    formatOneDecimal(avgFuel.doubleValue()),
+                    fcuUnit != null ? fcuUnit : defaultUnit);
+        }
+        if (isPositiveEconomy(currentEcon)) {
+            return new FuelEconomyReading(formatOneDecimal(currentEcon.doubleValue()), defaultUnit);
+        }
+        if (econ10s != null && !Double.isNaN(econ10s.doubleValue())
+                && !Double.isInfinite(econ10s.doubleValue())
+                && econ10s.doubleValue() > 0.0 && econ10s.doubleValue() < 255.0) {
+            return new FuelEconomyReading(formatOneDecimal(econ10s.doubleValue()), defaultUnit);
+        }
+        String zeroAvg = normalizeAvgFuelEconomy(avgFuel);
+        if (zeroAvg != null) {
+            String unit = (avgFcu != null && avgFcu.intValue() != 0 && fcuUnit != null) ? fcuUnit : defaultUnit;
+            return new FuelEconomyReading(zeroAvg, unit);
+        }
+        return new FuelEconomyReading(null, (avgFcu != null && avgFcu.intValue() != 0) ? fcuUnit : null);
+    }
+
+    private static boolean isPositiveEconomy(Float raw) {
+        if (raw == null) return false;
+        float v = raw.floatValue();
+        return !Float.isNaN(v) && !Float.isInfinite(v) && v > 0f && v < 255f;
+    }
+
+    /**
      * Maps {@code ITM_HSCANService.getAvgFCU()} / {@code TM_HSCANAdapter$ECO_TYPE}:
      * 0 = km/L, 1 = US MPG, 2 = UK MPG, 3 = L/100km.
      */
@@ -596,6 +653,26 @@ public final class IceEngineNormalizer {
     public static String normalizeEngineRunning(Boolean raw) {
         if (raw == null) return null;
         return raw.booleanValue() ? "1" : "0";
+    }
+
+    /**
+     * Resolves engine running state cleanly across live NMode RPM, HSCAN {@code getVehicleStartStatus()},
+     * and BCM {@code getEngineStatus()} (which returns false on newer Gen5W BCMServiceV2 firmware).
+     */
+    public static String resolveEngineRunning(Boolean hscanVehicleStart, Boolean bcmEngineStatus, Integer liveRpm) {
+        if (liveRpm != null && liveRpm.intValue() > 200) {
+            return "1";
+        }
+        if (Boolean.TRUE.equals(hscanVehicleStart) || Boolean.TRUE.equals(bcmEngineStatus)) {
+            return "1";
+        }
+        if (liveRpm != null && liveRpm.intValue() == 0) {
+            return "0";
+        }
+        if (hscanVehicleStart != null) {
+            return hscanVehicleStart.booleanValue() ? "1" : "0";
+        }
+        return normalizeEngineRunning(bcmEngineStatus);
     }
 
     public static String normalizeOilStatus(Integer raw) {

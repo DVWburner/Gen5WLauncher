@@ -61,7 +61,7 @@ final class IceTestOverlayDialog extends FrameLayout {
     private final TextView footerHexView;
     private final TextView saveSnapshotBtn;
 
-    private TelemetryModel.Snapshot lastSnapshot = TelemetryModel.Snapshot.EMPTY;
+    private volatile TelemetryModel.Snapshot lastSnapshot = TelemetryModel.Snapshot.EMPTY;
     private volatile boolean saveInFlight = false;
 
     IceTestOverlayDialog(Context context, SafeClickSoundPlayer sound, String appVersionName, Actions actions) {
@@ -216,15 +216,37 @@ final class IceTestOverlayDialog extends FrameLayout {
         if (saveInFlight) {
             return;
         }
-        final String snapshotText = buildSnapshotText(lastSnapshot);
-        copyToClipboard(snapshotText);
         saveInFlight = true;
         saveSnapshotBtn.setEnabled(false);
         saveSnapshotBtn.setAlpha(0.55f);
+        saveSnapshotBtn.setText("Capturing 3-Sample Burst...");
+
+        final Context appCtx = getContext().getApplicationContext();
+        final TelemetryModel.Snapshot firstSnap = lastSnapshot;
 
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
+                // Capture 3 live frames ~500ms apart so multi-frame byte deltas are visible in 1 tap
+                final String[] burstPower = new String[3];
+                final String[] burstGForce = new String[3];
+                burstPower[0] = firstSnap.getRaw(IceEngineNormalizer.KEY_RAW_POWER_HEX);
+                burstGForce[0] = firstSnap.getRaw(IceEngineNormalizer.KEY_RAW_GFORCE_HEX);
+                for (int i = 1; i < 3; i++) {
+                    try {
+                        Thread.sleep(500L);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                    TelemetryModel.Snapshot cur = lastSnapshot;
+                    burstPower[i] = cur.getRaw(IceEngineNormalizer.KEY_RAW_POWER_HEX);
+                    burstGForce[i] = cur.getRaw(IceEngineNormalizer.KEY_RAW_GFORCE_HEX);
+                }
+
+                final TelemetryModel.Snapshot finalSnap = lastSnapshot;
+                final String snapshotText = buildSnapshotText(finalSnap, burstPower, burstGForce);
+
                 File savedFile = null;
                 String errMsg = null;
                 try {
@@ -249,19 +271,21 @@ final class IceTestOverlayDialog extends FrameLayout {
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
+                        copyToClipboard(appCtx, snapshotText);
                         saveInFlight = false;
                         saveSnapshotBtn.setEnabled(true);
                         saveSnapshotBtn.setAlpha(1.0f);
+                        saveSnapshotBtn.setText("Copy / Save 1-Shot Snapshot to USB");
                         if (fSaved != null) {
-                            Toast.makeText(getContext(),
-                                    "Saved " + fSaved.getAbsolutePath() + " (also copied)",
+                            Toast.makeText(appCtx,
+                                    "Saved " + fSaved.getAbsolutePath() + " (3-sample burst, also copied)",
                                     Toast.LENGTH_LONG).show();
                         } else if (fErr != null && !fErr.isEmpty()) {
-                            Toast.makeText(getContext(),
+                            Toast.makeText(appCtx,
                                     "USB write failed (" + fErr + ") — snapshot copied to clipboard",
                                     Toast.LENGTH_LONG).show();
                         } else {
-                            Toast.makeText(getContext(),
+                            Toast.makeText(appCtx,
                                     "No writable USB drive detected — snapshot copied to clipboard",
                                     Toast.LENGTH_LONG).show();
                         }
@@ -273,7 +297,7 @@ final class IceTestOverlayDialog extends FrameLayout {
         t.start();
     }
 
-    private String buildSnapshotText(TelemetryModel.Snapshot s) {
+    private String buildSnapshotText(TelemetryModel.Snapshot s, String[] burstPower, String[] burstGForce) {
         boolean carIsC = TemperatureNormalizer.resolveCarCelsius(s.getRaw("climate.temp_unit"), false);
         boolean carMiles = DistanceUnitNormalizer.resolveCarMiles(s.getRaw("distance.unit"), true);
         String ts = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
@@ -312,12 +336,21 @@ final class IceTestOverlayDialog extends FrameLayout {
         sb.append("raw_power_hex=").append(s.getRaw(IceEngineNormalizer.KEY_RAW_POWER_HEX)).append('\n');
         sb.append("raw_thermal_hex=").append(s.getRaw(IceEngineNormalizer.KEY_RAW_THERMAL_HEX)).append('\n');
         sb.append("raw_gforce_hex=").append(s.getRaw(IceEngineNormalizer.KEY_RAW_GFORCE_HEX)).append('\n');
+        if (burstPower != null && burstGForce != null) {
+            sb.append('\n');
+            for (int i = 0; i < burstPower.length && i < burstGForce.length; i++) {
+                String p = burstPower[i] != null ? burstPower[i] : "--";
+                String g = burstGForce[i] != null ? burstGForce[i] : "--";
+                sb.append("burst_").append(i + 1).append("_power_hex=").append(p).append('\n');
+                sb.append("burst_").append(i + 1).append("_gforce_hex=").append(g).append('\n');
+            }
+        }
         return sb.toString();
     }
 
-    private void copyToClipboard(String text) {
+    private static void copyToClipboard(Context ctx, String text) {
         try {
-            ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
                 cm.setPrimaryClip(ClipData.newPlainText("Gen5W ICE Snapshot", text));
             }

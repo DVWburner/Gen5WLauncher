@@ -6,10 +6,14 @@ Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Version = "0.6.5-ice-test"
+$Version = "0.6.5.2"
 $ArtifactPrefix = "gen5w-launcher"
 $NemesisPkgId = "gen5w.launcher"
-$IsPrereleaseTestBuild = $Version.Contains("-")
+if ($Version -notmatch '^\d+(\.\d+)+$') {
+    throw "NEMESIS package-version must be pure dotted numeric (e.g. 0.6.5.2), got '$Version'"
+}
+# 4-part dotted version (e.g. 0.6.5.2) is a NEMESIS-compatible test/hotfix build (does not require Studio version bump)
+$IsPrereleaseTestBuild = (($Version -split '\.').Count -gt 3)
 
 # Cross-check version consistency across AndroidManifest.xml, HomeSwitcher.java (and Studio for release builds)
 $ManifestRaw = [System.IO.File]::ReadAllText((Join-Path $Root "app\AndroidManifest.xml"), [System.Text.Encoding]::UTF8)
@@ -336,8 +340,12 @@ Invoke-Checked $Javac (@(
     "-d", $SharedClasses
 ) + $SharedSrc) "Compile shared IPC & normalization utilities"
 
-# 2. Ensure dedicated APK signing keystore exists in gitignored keys/
+# 2. Ensure dedicated APK signing keystore exists (prefer main repo release keystore for seamless upgrade)
 $AppKeystore = Join-Path $KeysDir "gen5w-launcher-app.p12"
+$MainRepoKeystore = "F:\Antigravity Projects\Gen5WLauncher\keys\gen5w-launcher-app.p12"
+if (!(Test-Path $AppKeystore) -and (Test-Path $MainRepoKeystore)) {
+    Copy-Item $MainRepoKeystore $AppKeystore -Force
+}
 if (!(Test-Path $AppKeystore)) {
     Invoke-Checked $Keytool @(
         "-genkeypair",
