@@ -25,3 +25,8 @@ jobs:
       - run: npm run test:host
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
+      - name: Check SVG rendering in Firefox
+        if: runner.os == 'Linux'
+        run: |
+          npx playwright install --with-deps firefox
+          npx playwright test --browser=firefox -g "tinted SVG"

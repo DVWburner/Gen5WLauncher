@@ -13,7 +13,23 @@ type GifDecoder = {
   close: () => void
   tracks: { selectedTrack: { frameCount: number } }
 }
+const maxIconSize = 512
 let serial = 0
+
+function previewSvg(svg: string) {
+  if (!/<svg[^>]+xmlns\s*=/.test(svg)) svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')
+  const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
+  if (!(root instanceof SVGSVGElement) || (root.hasAttribute('width') && root.hasAttribute('height')))
+    return svg
+
+  // Firefox can rasterize a viewBox-only SVG into a 2:1 viewport before canvas tinting.
+  const { width, height } = root.viewBox.baseVal
+  if (!(width > 0 && height > 0)) return svg
+  const scale = maxIconSize / Math.max(width, height)
+  root.setAttribute('width', String(Math.max(1, Math.round(width * scale))))
+  root.setAttribute('height', String(Math.max(1, Math.round(height * scale))))
+  return new XMLSerializer().serializeToString(root)
+}
 
 export class Media {
   private images = new Map<string, HTMLImageElement>()
@@ -55,9 +71,7 @@ export class Media {
       this.fetch(path)
         .then((r) => r.text())
         .then((svg) => {
-          if (!/<svg[^>]+xmlns\s*=/.test(svg))
-            svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')
-          img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+          img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(previewSvg(svg))
         })
         .catch(() => {})
     } else img.src = this.asset(path)
@@ -166,7 +180,7 @@ export class Media {
     let canvas = this.tinted.get(key)
     if (!canvas) {
       canvas = document.createElement('canvas')
-      const ratio = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight))
+      const ratio = Math.min(1, maxIconSize / Math.max(img.naturalWidth, img.naturalHeight))
       canvas.width = Math.max(1, img.naturalWidth * ratio)
       canvas.height = Math.max(1, img.naturalHeight * ratio)
       const ctx = canvas.getContext('2d')!

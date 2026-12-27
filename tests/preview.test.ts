@@ -142,3 +142,41 @@ test('the starter climate status labels fit inside their shortcut buttons', () =
     assert.ok(status.y + status.h <= status.parent!.y + status.parent!.h + 1e-6, id)
   }
 })
+
+test('dock columns center fixed icon and label groups in the available space', () => {
+  const [, dock, icon, label] = render({
+    id: 'root',
+    layout: 'flex_row',
+    children: [
+      {
+        id: 'dock',
+        layout: 'flex_col',
+        height: 124,
+        gapPx: 8,
+        style: { verticalAlign: 'center' },
+        children: [
+          { id: 'icon', kind: 'icon', height: 42 },
+          { id: 'label', kind: 'text', height: 30 },
+        ],
+      },
+    ],
+  })
+  assert.equal(dock.y, (720 - 124) / 2)
+  assert.equal(icon.y - dock.y, 22)
+  assert.equal(label.y - icon.y - icon.h, 8)
+  assert.equal(dock.y + dock.h - label.y - label.h, 22)
+})
+
+test('explicit panel alignment overrides style without double-counting weighted space', () => {
+  const root: LayoutNode = {
+    id: 'container',
+    layout: 'flex_col',
+    verticalAlign: 'bottom',
+    style: { verticalAlign: 'center' },
+    paddingPx: [10],
+    children: [{ id: 'button', height: 60, marginPx: [4, 5] }],
+  }
+  assert.equal(render(root)[1].y, 645)
+  root.children!.unshift({ id: 'space', flexWeight: 1 })
+  assert.equal(render(root)[2].y, 645)
+})

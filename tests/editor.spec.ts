@@ -113,3 +113,55 @@ test('idle edits persist to the local library', async ({ page }) => {
   await page.reload()
   await expect(page.locator('canvas')).toHaveAttribute('aria-label', 'Theme preview, Night drive')
 })
+
+test('tinted SVG icons retain their viewBox aspect ratios in the canvas', async ({ page, request }) => {
+  const layout = {
+    id: 'icon-sizing',
+    name: 'Icon sizing',
+    tokens: { showSystemBar: false },
+    background: { type: 'solid', primaryColor: '#FF000000' },
+    root: {
+      id: 'root',
+      layout: 'freeform',
+      style: { transparent: true },
+      children: ['square', 'wide'].map((id, i) => ({
+        id,
+        kind: 'icon',
+        icon: 'icons/' + id + '.svg',
+        bounds: [i * 100, 0, 100, 100],
+        style: { transparent: true, iconTint: '#FFFFFFFF' },
+      })),
+    },
+  }
+  const files = Object.fromEntries(
+    Object.entries({
+      'layout.json': JSON.stringify(layout),
+      'icons/square.svg': '<svg viewBox="0 0 48 48"><rect width="48" height="48"/></svg>',
+      'icons/wide.svg':
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 24"><rect width="48" height="24"/></svg>',
+    }).map(([name, text]) => [name, Buffer.from(text).toString('base64')]),
+  )
+  const result = await request.post('/api/packs/import', { data: { files } })
+  expect(result.ok()).toBeTruthy()
+  const { key } = await result.json()
+  await page.addInitScript((id) => localStorage.setItem('recent', id), key)
+  await page.goto('/')
+  const canvas = page.locator('canvas[data-preview]')
+  await expect(canvas).toHaveAttribute('data-loading', 'false')
+  const sizes = await canvas.evaluate((c: HTMLCanvasElement) =>
+    [0, 100].map((x) => {
+      const pixels = c.getContext('2d')!.getImageData(x, 0, 100, 100).data
+      let w = 0,
+        h = 0
+      for (let i = 0; i < 100; i++) {
+        if (pixels[(50 * 100 + i) * 4] > 128) w++
+        if (pixels[(i * 100 + 50) * 4] > 128) h++
+      }
+      return [w, h]
+    }),
+  )
+  expect(sizes).toEqual([
+    [100, 100],
+    [100, 50],
+  ])
+})

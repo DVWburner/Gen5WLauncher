@@ -139,16 +139,22 @@ export function layout(
       return { child, before, after, start, end, weight, size, cross, auto }
     })
     const shrink = autoSize > 0 ? clamp(1 + remaining / autoSize, 0, 1) : 1
-    let pos = row ? x : y
+    const horizontal = node.horizontalAlign ?? node.style?.textAlign
+    const vertical = node.verticalAlign ?? node.style?.verticalAlign
+    const mainAlign = row ? horizontal : vertical
+    const spare = total > 0 ? 0 : Math.max(0, remaining)
+    let pos =
+      (row ? x : y) +
+      (mainAlign === 'center' ? spare / 2 : mainAlign === (row ? 'right' : 'bottom') ? spare : 0)
     for (const { child, before, after, start, end, weight, size, cross, auto } of children) {
       const length = weight ? (Math.max(0, remaining) * weight) / total : size * (auto ? shrink : 1)
       const limit = row ? h : w,
         available = limit - start - end
       const width = Math.max(8, Math.min(available, cross || available))
-      const align = cross && (row ? child.verticalAlign : child.horizontalAlign)
+      const align = cross && (row ? (child.verticalAlign ?? 'center') : (child.horizontalAlign ?? horizontal))
       const offset =
         align === 'center'
-          ? (limit - width) / 2
+          ? start + (available - width) / 2
           : align === (row ? 'bottom' : 'right')
             ? limit - width - end
             : start
