@@ -546,6 +546,12 @@ public final class LayoutEngine {
             if ("hv.battery_temp_min".equals(k)) {
                 return useCarCelsius(s) ? -20.0 : 0.0;
             }
+            if ("engine.oil_temp".equals(k) || "engine.coolant_temp".equals(k)) {
+                return useCarCelsius(s) ? 0.0 : 32.0;
+            }
+            if ("engine.g_long".equals(k) || "engine.g_lat".equals(k)) {
+                return -1.5;
+            }
             if ("outside_temp".equals(k) || "outside_temp_f".equals(k)) {
                 return useCarCelsius(s) ? -30.0 : -20.0;
             }
@@ -561,6 +567,19 @@ public final class LayoutEngine {
             if ("hv.battery_temp_min".equals(k)) {
                 return useCarCelsius(s) ? 60.0 : 140.0;
             }
+            if ("engine.oil_temp".equals(k) || "engine.coolant_temp".equals(k)) {
+                return useCarCelsius(s) ? 150.0 : 300.0;
+            }
+            if ("engine.rpm".equals(k)) return 8000.0;
+            if ("engine.boost_psi".equals(k)) return 25.0;
+            if ("engine.power_hp".equals(k)) return 350.0;
+            if ("engine.torque_lbft".equals(k)) return 350.0;
+            if ("engine.g_long".equals(k) || "engine.g_lat".equals(k)) return 1.5;
+            if ("fuel.level".equals(k)) return 100.0;
+            if ("fuel.disp_level".equals(k)) return 13.0;
+            if ("fuel.range".equals(k)) return shouldUseMph(key, unit, s) ? 450.0 : 720.0;
+            if ("fuel.avg_economy".equals(k)) return 60.0;
+            if ("engine.running".equals(k) || "engine.mil".equals(k) || "fuel.low_warn".equals(k)) return 1.0;
             if ("outside_temp".equals(k) || "outside_temp_f".equals(k)) {
                 return useCarCelsius(s) ? 50.0 : 120.0;
             }
@@ -675,7 +694,10 @@ public final class LayoutEngine {
             }
             try {
                 float val = Float.parseFloat(raw);
-                if ("hv.battery_temp_min".equals(k) && shouldPackTempUseFahrenheit(s)) {
+                if (("hv.battery_temp_min".equals(k)
+                        || "engine.oil_temp".equals(k)
+                        || "engine.coolant_temp".equals(k))
+                        && shouldPackTempUseFahrenheit(s)) {
                     val = val * 9f / 5f + 32f;
                 } else if ("climate.driver_temp".equals(k) || "climate.passenger_temp".equals(k)) {
                     val = TemperatureNormalizer.convertClimateTemp(val, s.getRaw("climate.temp_unit"), useCarCelsius(s) ? "C" : "F");
@@ -683,7 +705,8 @@ public final class LayoutEngine {
                     val = val * 0.621371f;
                 } else if ("odometer".equals(k) && (ruleMode ? shouldUseMphForRule(key, s) : shouldUseMph(key, u, s))) {
                     val = val * 0.621371f;
-                } else if ("hv.range".equals(k) && (ruleMode ? shouldUseMphForRule(key, s) : shouldUseMph(key, u, s))) {
+                } else if (("hv.range".equals(k) || "fuel.range".equals(k))
+                        && (ruleMode ? shouldUseMphForRule(key, s) : shouldUseMph(key, u, s))) {
                     val = val * 0.621371f;
                 }
                 return val;
@@ -708,6 +731,88 @@ public final class LayoutEngine {
                 float v = parseTelemetryNumeric(rawKey, u, s, Float.NaN);
                 if (Float.isNaN(v)) return "--" + suff;
                 return Math.round(v) + suff;
+            }
+            if ("engine.oil_temp".equals(k) || "engine.coolant_temp".equals(k)) {
+                boolean carIsC = useCarCelsius(s);
+                String suff = TemperatureNormalizer.normalizeTempUnitSuffix(unitOverride, carIsC);
+                String raw = s.getRaw(k);
+                if ("--".equals(raw)) return "--" + suff;
+                float v = parseTelemetryNumeric(rawKey, u, s, Float.NaN);
+                if (Float.isNaN(v)) return "--" + suff;
+                return TemperatureNormalizer.formatCompact(v) + suff;
+            }
+            if ("engine.rpm".equals(k)) {
+                String raw = s.getRaw(k);
+                String suff = " " + (u.isEmpty() ? "rpm" : u);
+                if ("--".equals(raw)) return "--" + suff;
+                float v = parseTelemetryNumeric(rawKey, u, s, Float.NaN);
+                return Float.isNaN(v) ? (raw + suff) : (Math.round(v) + suff);
+            }
+            if ("engine.boost_psi".equals(k)) {
+                String raw = s.getRaw(k);
+                String suff = " " + (u.isEmpty() ? "psi" : u);
+                if ("--".equals(raw)) return "--" + suff;
+                float v = parseTelemetryNumeric(rawKey, u, s, Float.NaN);
+                return Float.isNaN(v) ? (raw + suff) : (String.format(Locale.US, "%.1f", v) + suff);
+            }
+            if ("engine.power_hp".equals(k)) {
+                String raw = s.getRaw(k);
+                String suff = " " + (u.isEmpty() ? "hp" : u);
+                if ("--".equals(raw)) return "--" + suff;
+                float v = parseTelemetryNumeric(rawKey, u, s, Float.NaN);
+                return Float.isNaN(v) ? (raw + suff) : (Math.round(v) + suff);
+            }
+            if ("engine.torque_lbft".equals(k)) {
+                String raw = s.getRaw(k);
+                String suff = " " + (u.isEmpty() ? "lb-ft" : u);
+                if ("--".equals(raw)) return "--" + suff;
+                float v = parseTelemetryNumeric(rawKey, u, s, Float.NaN);
+                return Float.isNaN(v) ? (raw + suff) : (Math.round(v) + suff);
+            }
+            if ("engine.g_long".equals(k) || "engine.g_lat".equals(k)) {
+                String raw = s.getRaw(k);
+                String suff = " " + (u.isEmpty() ? "G" : u);
+                if ("--".equals(raw)) return "--" + suff;
+                float v = parseTelemetryNumeric(rawKey, u, s, Float.NaN);
+                return Float.isNaN(v) ? (raw + suff) : (String.format(Locale.US, "%.2f", v) + suff);
+            }
+            if ("engine.running".equals(k)) {
+                return fmtBinaryFlag(s.getRaw(k), "RUNNING", "OFF");
+            }
+            if ("engine.mil".equals(k)) {
+                return fmtBinaryFlag(s.getRaw(k), "CHECK ENG", "OK");
+            }
+            if ("fuel.level".equals(k)) {
+                return fmtUnit(s.getRaw(k), u.isEmpty() ? "%" : u);
+            }
+            if ("fuel.disp_level".equals(k)) {
+                String raw = s.getRaw(k);
+                if ("--".equals(raw)) return "--";
+                return u.isEmpty() ? stripTrailingZero(raw) : (stripTrailingZero(raw) + u);
+            }
+            if ("fuel.range".equals(k)) {
+                boolean useMi = shouldUseMph(rawKey, u, s);
+                String suff = DistanceUnitNormalizer.normalizeDistanceUnitSuffix(u, useMi);
+                String raw = s.getRaw(k);
+                if ("--".equals(raw)) return "--" + suff;
+                float v = parseTelemetryNumeric(rawKey, u, s, Float.NaN);
+                return Float.isNaN(v) ? (raw + suff) : (Math.round(v) + suff);
+            }
+            if ("fuel.avg_economy".equals(k)) {
+                String raw = s.getRaw(k);
+                if ("--".equals(raw)) return "--";
+                String unitTok = !u.isEmpty() ? u : s.getRaw("fuel.avg_economy_unit");
+                if ("--".equals(unitTok) || unitTok.isEmpty()) {
+                    return stripTrailingZero(raw);
+                }
+                return stripTrailingZero(raw) + " " + unitTok;
+            }
+            if ("fuel.low_warn".equals(k)) {
+                return fmtBinaryFlag(s.getRaw(k), "LOW", "OK");
+            }
+            if ("gear.position".equals(k)) {
+                String raw = s.getRaw(k);
+                return "--".equals(raw) ? "--" : raw;
             }
             if ("outside_temp_f".equals(k) || "outside_temp".equals(k)) {
                 boolean carIsC = useCarCelsius(s);

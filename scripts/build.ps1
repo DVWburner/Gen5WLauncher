@@ -6,11 +6,12 @@ Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Version = "0.6.5"
+$Version = "0.6.5-ice-test"
 $ArtifactPrefix = "gen5w-launcher"
 $NemesisPkgId = "gen5w.launcher"
+$IsPrereleaseTestBuild = $Version.Contains("-")
 
-# Cross-check version consistency across AndroidManifest.xml, HomeSwitcher.java, Gen5WStudio.csproj, and PresetCatalog.cs
+# Cross-check version consistency across AndroidManifest.xml, HomeSwitcher.java (and Studio for release builds)
 $ManifestRaw = [System.IO.File]::ReadAllText((Join-Path $Root "app\AndroidManifest.xml"), [System.Text.Encoding]::UTF8)
 if ($ManifestRaw -notmatch 'android:versionName="([^"]+)"' -or $Matches[1] -ne $Version) {
     throw "Version mismatch: app/AndroidManifest.xml versionName != '$Version'"
@@ -24,17 +25,19 @@ if ($HomeSwitcherRaw -notmatch 'EXPECTED_APP_VERSION_CODE\s*=\s*(\d+)\s*;' -or (
     throw "VersionCode mismatch: HomeSwitcher.EXPECTED_APP_VERSION_CODE != AndroidManifest.xml versionCode ($ManifestVersionCode)"
 }
 
-$CsprojRaw = [System.IO.File]::ReadAllText((Join-Path $Root "studio\Gen5WStudio\Gen5WStudio.csproj"), [System.Text.Encoding]::UTF8)
-if ($CsprojRaw -notmatch '<Version>([^<]+)</Version>' -or $Matches[1].Trim() -ne $Version) {
-    throw "Version mismatch: studio/Gen5WStudio/Gen5WStudio.csproj <Version> != '$Version'"
-}
-$MacCsprojRaw = [System.IO.File]::ReadAllText((Join-Path $Root "studio\Gen5WStudio.Mac\Gen5WStudio.Mac.csproj"), [System.Text.Encoding]::UTF8)
-if ($MacCsprojRaw -notmatch '<Version>([^<]+)</Version>' -or $Matches[1].Trim() -ne $Version) {
-    throw "Version mismatch: studio/Gen5WStudio.Mac/Gen5WStudio.Mac.csproj <Version> != '$Version'"
-}
-$PresetCatRaw = [System.IO.File]::ReadAllText((Join-Path $Root "studio\Gen5WStudio\Services\PresetCatalog.cs"), [System.Text.Encoding]::UTF8)
-if ($PresetCatRaw -notmatch 'StudioVersion\s*=\s*"([^"]+)"' -or $Matches[1] -ne $Version) {
-    throw "Version mismatch: studio/Gen5WStudio/Services/PresetCatalog.cs StudioVersion != '$Version'"
+if (-not $IsPrereleaseTestBuild) {
+    $CsprojRaw = [System.IO.File]::ReadAllText((Join-Path $Root "studio\Gen5WStudio\Gen5WStudio.csproj"), [System.Text.Encoding]::UTF8)
+    if ($CsprojRaw -notmatch '<Version>([^<]+)</Version>' -or $Matches[1].Trim() -ne $Version) {
+        throw "Version mismatch: studio/Gen5WStudio/Gen5WStudio.csproj <Version> != '$Version'"
+    }
+    $MacCsprojRaw = [System.IO.File]::ReadAllText((Join-Path $Root "studio\Gen5WStudio.Mac\Gen5WStudio.Mac.csproj"), [System.Text.Encoding]::UTF8)
+    if ($MacCsprojRaw -notmatch '<Version>([^<]+)</Version>' -or $Matches[1].Trim() -ne $Version) {
+        throw "Version mismatch: studio/Gen5WStudio.Mac/Gen5WStudio.Mac.csproj <Version> != '$Version'"
+    }
+    $PresetCatRaw = [System.IO.File]::ReadAllText((Join-Path $Root "studio\Gen5WStudio\Services\PresetCatalog.cs"), [System.Text.Encoding]::UTF8)
+    if ($PresetCatRaw -notmatch 'StudioVersion\s*=\s*"([^"]+)"' -or $Matches[1] -ne $Version) {
+        throw "Version mismatch: studio/Gen5WStudio/Services/PresetCatalog.cs StudioVersion != '$Version'"
+    }
 }
 
 # Enforce zero compile-time or runtime HMG-API dependency across all Java sources
@@ -59,12 +62,16 @@ function Resolve-ExistingPath([string[]]$Candidates, [string]$Label) {
 }
 
 $WorkspaceParent = Split-Path -Parent $Root
+$MainRepoTools = "F:\Antigravity Projects\Gen5WLauncher\.build-tools"
 $SiblingThemerTools = Join-Path $WorkspaceParent "Gen5WThemer\.build-tools"
+$MainThemerTools = "F:\Antigravity Projects\Gen5WThemer\.build-tools"
 
 $JdkBin = Resolve-ExistingPath @(
     $(if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME "bin" } else { $null }),
     (Join-Path $Root ".build-tools\jdk\jdk-11.0.21+9\bin"),
-    (Join-Path $SiblingThemerTools "jdk\jdk-11.0.21+9\bin")
+    (Join-Path $MainRepoTools "jdk\jdk-11.0.21+9\bin"),
+    (Join-Path $SiblingThemerTools "jdk\jdk-11.0.21+9\bin"),
+    (Join-Path $MainThemerTools "jdk\jdk-11.0.21+9\bin")
 ) "JDK bin directory"
 
 $Jar = Join-Path $JdkBin "jar.exe"
@@ -75,24 +82,65 @@ $Keytool = Join-Path $JdkBin "keytool.exe"
 $AndroidJar = Resolve-ExistingPath @(
     $(if ($env:ANDROID_HOME) { Join-Path $env:ANDROID_HOME "platforms\android-28\android.jar" } else { $null }),
     (Join-Path $Root ".build-tools\android-sdk\platforms\android-28\android.jar"),
-    (Join-Path $SiblingThemerTools "android-sdk\platforms\android-28\android.jar")
+    (Join-Path $MainRepoTools "android-sdk\platforms\android-28\android.jar"),
+    (Join-Path $SiblingThemerTools "android-sdk\platforms\android-28\android.jar"),
+    (Join-Path $MainThemerTools "android-sdk\platforms\android-28\android.jar"),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Android\Sdk\platforms\android-28\android.jar" } else { $null })
 ) "android-28 android.jar"
 
 $Bt = Resolve-ExistingPath @(
     $(if ($env:ANDROID_HOME) { Join-Path $env:ANDROID_HOME "build-tools\28.0.3" } else { $null }),
     (Join-Path $Root ".build-tools\android-sdk\build-tools\28.0.3"),
-    (Join-Path $SiblingThemerTools "android-sdk\build-tools\28.0.3")
+    (Join-Path $MainRepoTools "android-sdk\build-tools\28.0.3"),
+    (Join-Path $SiblingThemerTools "android-sdk\build-tools\28.0.3"),
+    (Join-Path $MainThemerTools "android-sdk\build-tools\28.0.3")
 ) "Android build-tools 28.0.3"
 
+function Resolve-ModernD8Jar([string[]]$BuildToolsRoots) {
+    $candidates = @()
+    foreach ($btRoot in $BuildToolsRoots) {
+        if (-not $btRoot -or -not (Test-Path $btRoot)) { continue }
+        foreach ($dir in (Get-ChildItem -Path $btRoot -Directory -ErrorAction SilentlyContinue)) {
+            if ($dir.Name -match '^(\d+)\.(\d+)\.(\d+)$') {
+                $ver = [version]$dir.Name
+                # Skip build-tools 28.0.3 D8 v1.0.35 (upstream DEX header SHA-1 bug: hashes endOfFile - 84)
+                if ($ver.Major -ge 29) {
+                    $d8 = Join-Path $dir.FullName "lib\d8.jar"
+                    if (Test-Path $d8) {
+                        $candidates += [pscustomobject]@{
+                            Version = $ver
+                            Name    = $dir.Name
+                            JarPath = (Resolve-Path $d8).Path
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if ($candidates.Count -eq 0) { return $null }
+    return ($candidates | Sort-Object Version -Descending | Select-Object -First 1)
+}
+
+$ModernD8 = Resolve-ModernD8Jar @(
+    $(if ($env:ANDROID_HOME) { Join-Path $env:ANDROID_HOME "build-tools" } else { $null }),
+    (Join-Path $Root ".build-tools\android-sdk\build-tools"),
+    (Join-Path $MainRepoTools "android-sdk\build-tools"),
+    (Join-Path $SiblingThemerTools "android-sdk\build-tools"),
+    (Join-Path $MainThemerTools "android-sdk\build-tools"),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Android\Sdk\build-tools" } else { $null })
+)
+$DxJar = Join-Path $Bt "lib\dx.jar"
+
 $Aapt = Join-Path $Bt "aapt.exe"
-$D8Jar = Join-Path $Bt "lib\d8.jar"
 $ZipAlign = Join-Path $Bt "zipalign.exe"
 $ApkSignerJar = Join-Path $Bt "lib\apksigner.jar"
 
 $FrameworkRes = Resolve-ExistingPath @(
     $env:GEN5W_FRAMEWORK_RES,
     (Join-Path $Root "oem\framework-res.apk"),
-    (Join-Path $WorkspaceParent "Gen5WThemer\oem-dump\Gen5W_Theme_Dump\04_apks\framework\framework-res.apk")
+    "F:\Antigravity Projects\Gen5WLauncher\oem\framework-res.apk",
+    (Join-Path $WorkspaceParent "Gen5WThemer\oem-dump\Gen5W_Theme_Dump\04_apks\framework\framework-res.apk"),
+    "F:\Antigravity Projects\Gen5WThemer\oem-dump\Gen5W_Theme_Dump\04_apks\framework\framework-res.apk"
 ) "stock Gen5W framework-res.apk (provides android:disableSS)"
 
 $BuildDir = Join-Path $Root "build"
@@ -104,6 +152,97 @@ New-Item -ItemType Directory -Force -Path $BuildDir, $DistDir, $KeysDir | Out-Nu
 
 # Keep dist/ clean: remove older launcher archives before writing fresh ones
 Get-ChildItem $DistDir -Filter "$ArtifactPrefix-*.zip" -ErrorAction SilentlyContinue | Remove-Item -Force
+
+function Invoke-DexKitKat([string]$InputJar, [string]$OutputTarget, [string]$StepName) {
+    if ($null -ne $ModernD8) {
+        Write-Host "[$StepName] (D8 build-tools $($ModernD8.Name))" -ForegroundColor Cyan
+        & $Java -Xmx1024M -cp $ModernD8.JarPath com.android.tools.r8.D8 --release --min-api 19 --lib $AndroidJar --output $OutputTarget $InputJar
+        if ($LASTEXITCODE -ne 0) { throw "$StepName failed with exit code $LASTEXITCODE" }
+    } else {
+        Write-Host "[$StepName] (DX fallback 28.0.3; skipping buggy D8 v1.0.35)" -ForegroundColor Cyan
+        $rawDex = if ($OutputTarget.EndsWith(".jar")) { Join-Path $BuildDir "dx-tmp.dex" } else { Join-Path $OutputTarget "classes.dex" }
+        & $Java -Xmx1024M -jar $DxJar --dex --min-sdk-version=19 "--output=$rawDex" $InputJar
+        if ($LASTEXITCODE -ne 0) { throw "$StepName failed with exit code $LASTEXITCODE" }
+        if ($OutputTarget.EndsWith(".jar")) {
+            $jfs = [System.IO.File]::Open($OutputTarget, [System.IO.FileMode]::Create)
+            $jzip = New-Object System.IO.Compression.ZipArchive($jfs, [System.IO.Compression.ZipArchiveMode]::Create)
+            try {
+                $je = $jzip.CreateEntry("classes.dex", [System.IO.Compression.CompressionLevel]::Optimal)
+                $jes = $je.Open()
+                $jis = [System.IO.File]::OpenRead($rawDex)
+                try { $jis.CopyTo($jes) } finally { $jis.Dispose(); $jes.Dispose() }
+            } finally {
+                $jzip.Dispose()
+                $jfs.Dispose()
+            }
+        }
+    }
+}
+
+function Assert-ValidDex035InArchive([string]$ArchivePath, [string]$Label) {
+    if (-not ([System.Management.Automation.PSTypeName]'Gen5WBuildDexAdler32').Type) {
+        Add-Type -TypeDefinition @"
+public static class Gen5WBuildDexAdler32 {
+    public static uint Compute(byte[] data, int offset, int length) {
+        const uint MOD_ADLER = 65521;
+        uint a = 1;
+        uint b = 0;
+        int end = offset + length;
+        for (int i = offset; i < end; i++) {
+            a = (a + data[i]) % MOD_ADLER;
+            b = (b + a) % MOD_ADLER;
+        }
+        return (b << 16) | a;
+    }
+}
+"@
+    }
+    $dexBytes = $null
+    $za = [System.IO.Compression.ZipFile]::OpenRead($ArchivePath)
+    try {
+        $entry = $za.GetEntry("classes.dex")
+        if ($null -eq $entry) { throw "$Label missing classes.dex" }
+        $es = $entry.Open()
+        $ms = New-Object System.IO.MemoryStream
+        try {
+            $es.CopyTo($ms)
+            $dexBytes = $ms.ToArray()
+        } finally {
+            $ms.Dispose()
+            $es.Dispose()
+        }
+    } finally {
+        $za.Dispose()
+    }
+    if ($dexBytes.Length -lt 112) { throw "$Label DEX header truncated" }
+    $expectedMagic = [byte[]](0x64, 0x65, 0x78, 0x0A, 0x30, 0x33, 0x35, 0x00)
+    for ($i = 0; $i -lt 8; $i++) {
+        if ($dexBytes[$i] -ne $expectedMagic[$i]) { throw "$Label DEX magic is not dex\n035\0" }
+    }
+    $storedAdler = [System.BitConverter]::ToUInt32($dexBytes, 8)
+    $calcAdler = [Gen5WBuildDexAdler32]::Compute($dexBytes, 12, $dexBytes.Length - 12)
+    if ($storedAdler -ne $calcAdler) {
+        throw ("$Label DEX Adler-32 mismatch: stored=0x{0:x8} computed=0x{1:x8}" -f $storedAdler, $calcAdler)
+    }
+    $declaredSize = [System.BitConverter]::ToUInt32($dexBytes, 32)
+    $headerSize = [System.BitConverter]::ToUInt32($dexBytes, 36)
+    $endianTag = [System.BitConverter]::ToUInt32($dexBytes, 40)
+    if ($declaredSize -ne [uint32]$dexBytes.Length) { throw "$Label DEX file_size mismatch" }
+    if ($headerSize -ne 112) { throw "$Label DEX header_size != 112" }
+    if ($endianTag -ne [uint32]0x12345678) { throw "$Label DEX endian_tag != 0x12345678" }
+    $sha1 = [System.Security.Cryptography.SHA1]::Create()
+    try {
+        $calcShaBytes = $sha1.ComputeHash($dexBytes, 32, $dexBytes.Length - 32)
+    } finally {
+        $sha1.Dispose()
+    }
+    $storedShaHex = ([System.BitConverter]::ToString($dexBytes, 12, 20) -replace '-', '').ToLowerInvariant()
+    $calcShaHex = ([System.BitConverter]::ToString($calcShaBytes) -replace '-', '').ToLowerInvariant()
+    if ($storedShaHex -ne $calcShaHex) {
+        throw "$Label DEX SHA-1 mismatch: stored=$storedShaHex computed=$calcShaHex"
+    }
+    Write-Host ("ok  $Label DEX035 verified: size=$($dexBytes.Length) adler32=0x{0:x8} sha1=$calcShaHex" -f $calcAdler)
+}
 
 function Invoke-Checked([string]$Exe, [string[]]$ArgList, [string]$StepName) {
     Write-Host "[$StepName]" -ForegroundColor Cyan
@@ -235,13 +374,7 @@ Invoke-Checked $Javac (@(
 $SvcInputJar = Join-Path $BuildDir "svc-input.jar"
 Invoke-Checked $Jar @("cf", $SvcInputJar, "-C", $SvcClasses, ".", "-C", $SharedClasses, ".") "Bundle HomeSwitcher classes into jar"
 $OutSvcJar = Join-Path $NemesisSvcDir "home-switcher.jar"
-Invoke-Checked $Java @(
-    "-Xmx1024M", "-jar", $D8Jar,
-    "--release", "--min-api", "19",
-    "--lib", $AndroidJar,
-    "--output", $OutSvcJar,
-    $SvcInputJar
-) "Dex HomeSwitcher -> svc/home-switcher.jar"
+Invoke-DexKitKat $SvcInputJar $OutSvcJar "Dex HomeSwitcher -> svc/home-switcher.jar"
 
 # 5. Build Gen5WLauncher APK (app/Gen5WLauncher.apk)
 $AppWork = Join-Path $BuildDir "app"
@@ -271,13 +404,7 @@ Invoke-Checked $Javac (@(
 
 $AppInputJar = Join-Path $AppWork "app-input.jar"
 Invoke-Checked $Jar @("cf", $AppInputJar, "-C", $AppClasses, ".", "-C", $SharedClasses, ".") "Bundle Gen5WLauncher classes into jar"
-Invoke-Checked $Java @(
-    "-Xmx1024M", "-jar", $D8Jar,
-    "--release", "--min-api", "19",
-    "--lib", $AndroidJar,
-    "--output", $AppDex,
-    $AppInputJar
-) "Dex Gen5WLauncher APK -> classes.dex"
+Invoke-DexKitKat $AppInputJar $AppDex "Dex Gen5WLauncher APK -> classes.dex"
 
 $UnsignedApk = Join-Path $AppWork "unsigned.apk"
 $AlignedApk = Join-Path $AppWork "aligned.apk"
@@ -341,9 +468,14 @@ Write-Utf8Lf (Join-Path $NemesisStickStage "README.txt") $ReadmeOut
 $NemesisZip = Join-Path $DistDir "$ArtifactPrefix-$Version-nemesis.zip"
 Create-ForwardSlashZip $NemesisStickStage $NemesisZip
 
-$StudioInstallerAsset = Join-Path $Root "studio\Gen5WStudio\Assets\gen5w-launcher-nemesis.zip"
-New-Item -ItemType Directory -Force -Path (Split-Path -Parent $StudioInstallerAsset) | Out-Null
-Copy-Item $NemesisZip $StudioInstallerAsset -Force
+$DistApk = Join-Path $DistDir "Gen5WLauncher-$Version.apk"
+Copy-Item $OutApk $DistApk -Force
+
+if (-not $IsPrereleaseTestBuild) {
+    $StudioInstallerAsset = Join-Path $Root "studio\Gen5WStudio\Assets\gen5w-launcher-nemesis.zip"
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $StudioInstallerAsset) | Out-Null
+    Copy-Item $NemesisZip $StudioInstallerAsset -Force
+}
 
 # 8. Local Verification Assertions
 Write-Host "[Verify Artifacts]" -ForegroundColor Cyan
@@ -369,13 +501,8 @@ Write-Host "ok  APK manifest: disableSS=true (0x0101040f), CATEGORY_HOME, CATEGO
 
 Invoke-Checked $Java @("-Xmx512M", "-jar", $ApkSignerJar, "verify", "--verbose", "--min-sdk-version", "19", $OutApk) "Verify APK v1 signature"
 
-$svcArchive = [System.IO.Compression.ZipFile]::OpenRead($OutSvcJar)
-try {
-    if ($null -eq $svcArchive.GetEntry("classes.dex")) { throw "svc/home-switcher.jar missing classes.dex" }
-    Write-Host "ok  home-switcher.jar: classes.dex present"
-} finally {
-    $svcArchive.Dispose()
-}
+Assert-ValidDex035InArchive $OutSvcJar "svc/home-switcher.jar"
+Assert-ValidDex035InArchive $OutApk "app/Gen5WLauncher.apk"
 
 $InnerMeta = [System.IO.File]::ReadAllText((Join-Path $NemesisStage "NEMESIS.data"), [System.Text.Encoding]::UTF8)
 foreach ($reqLine in @(
@@ -440,6 +567,7 @@ $HostTestSrcs = @(
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\AppSearchMatcher.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\DriverProfileNormalizer.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\HybridEconomy.java"),
+    (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\IceEngineNormalizer.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\VisibilityRuleEvaluator.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\UtilityModeSpec.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\WindowCommandSpec.java"),
@@ -458,7 +586,9 @@ Invoke-Checked $Javac (@(
 Invoke-Checked $Java @("-cp", $HostTestDir, "ThemeStoreHostTest") "Run ThemeStoreHostTest"
 Invoke-Checked $Java @("-cp", $HostTestDir, "com.gen5w.launcher.ipc.HybridEconomyTest") "Run HybridEconomyTest"
 Invoke-Checked $Java @("-cp", $HostTestDir, "VisibilityRuleEvaluatorTest") "Run VisibilityRuleEvaluatorTest"
+Invoke-Checked $Java @("-cp", $HostTestDir, "com.gen5w.launcher.ipc.IceEngineNormalizerTest") "Run IceEngineNormalizerTest"
 
 Write-Host "`nBUILD SUCCEEDED" -ForegroundColor Green
 Write-Host "  NEMESIS Package ZIP : $NemesisPkgZip"
 Write-Host "  NEMESIS USB ZIP     : $NemesisZip"
+Write-Host "  Standalone APK      : $DistApk"

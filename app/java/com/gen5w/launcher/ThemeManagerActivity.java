@@ -35,6 +35,7 @@ import android.widget.Toast;
 
 import com.gen5w.launcher.audio.SafeClickSoundPlayer;
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
+import com.gen5w.launcher.ipc.IceEngineNormalizer;
 import com.gen5w.launcher.ipc.SwitcherClient;
 import com.gen5w.launcher.ipc.TelemetryModel;
 import com.gen5w.launcher.model.ThemePack;
@@ -47,6 +48,7 @@ import com.gen5w.launcher.store.ThemeStoreClient;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -120,6 +122,7 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
     private int installedReloadSeq = 0;
 
     private SwitcherOverlayDialog switcherDialog;
+    private IceTestOverlayDialog iceTestDialog;
     private StockButtonsOverlay stockButtonsOverlay;
     private ThemedSettingsLabOverlay themedSettingsLab;
     private SwitcherClient.Status latestSwitcherStatus = new SwitcherClient.Status();
@@ -217,6 +220,7 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
     protected void onPause() {
         resumed = false;
         mainHandler.removeCallbacks(switcherTicker);
+        closeIceTestOverlay();
         telemetry.stop();
         super.onPause();
     }
@@ -226,6 +230,7 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
         downloadCancelRequested = true;
         activeDownloadSeq++;
         mainHandler.removeCallbacksAndMessages(null);
+        closeIceTestOverlay();
         telemetry.setListener(null);
         telemetry.stop();
         soundPlayer.release();
@@ -235,6 +240,10 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
 
     @Override
     public void onBackPressed() {
+        if (iceTestDialog != null && iceTestDialog.getVisibility() == View.VISIBLE) {
+            closeIceTestOverlay();
+            return;
+        }
         if (themedSettingsLab != null && themedSettingsLab.getVisibility() == View.VISIBLE) {
             themedSettingsLab.setVisibility(View.GONE);
             return;
@@ -259,6 +268,9 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
     public void onTelemetryUpdated(TelemetryModel.Snapshot snapshot) {
         if (switcherDialog != null && switcherDialog.getVisibility() == View.VISIBLE) {
             switcherDialog.update(latestSwitcherStatus, snapshot);
+        }
+        if (iceTestDialog != null && iceTestDialog.getVisibility() == View.VISIBLE) {
+            iceTestDialog.update(snapshot);
         }
     }
 
@@ -322,6 +334,19 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
         bar.addView(tabs, tabsLp);
 
         // Utility buttons
+        TextView iceTestBtn = makeHeaderBtn("ICE Test", 0xFF3B1D0A, 0xFFFB923C);
+        iceTestBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                soundPlayer.playClick(v);
+                openIceTestOverlay();
+            }
+        });
+        LinearLayout.LayoutParams itlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        itlp.rightMargin = 10;
+        bar.addView(iceTestBtn, itlp);
+
         TextView resetHomeBtn = makeHeaderBtn("Reset Default Home", 0xFF422006, 0xFFF59E0B);
         resetHomeBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1902,6 +1927,39 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
     // -------------------------------------------------------------------------
     // Failsafe / Home Launcher Controls
     // -------------------------------------------------------------------------
+
+    private void openIceTestOverlay() {
+        if (iceTestDialog == null) {
+            iceTestDialog = new IceTestOverlayDialog(this, soundPlayer, currentAppVersion, new IceTestOverlayDialog.Actions() {
+                @Override
+                public void onCloseRequested() {
+                    closeIceTestOverlay();
+                }
+            });
+            rootFrame.addView(iceTestDialog, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        iceTestDialog.setVisibility(View.VISIBLE);
+        iceTestDialog.bringToFront();
+        telemetry.setExtraKeys(IceEngineNormalizer.allDiagnosticKeys());
+        telemetry.start();
+        telemetry.requestImmediateRefresh();
+        iceTestDialog.update(telemetry.getLatest());
+    }
+
+    private void closeIceTestOverlay() {
+        boolean wasOpen = iceTestDialog != null && iceTestDialog.getVisibility() == View.VISIBLE;
+        if (iceTestDialog != null) {
+            iceTestDialog.setVisibility(View.GONE);
+        }
+        if (wasOpen) {
+            telemetry.setExtraKeys(Collections.<String>emptyList());
+            SwitcherClient.setVehicleKeysAsync(Collections.<String>emptyList());
+            if (switcherDialog == null || switcherDialog.getVisibility() != View.VISIBLE) {
+                telemetry.stop();
+            }
+        }
+    }
 
     private void openSwitcherOverlay() {
         if (switcherDialog == null) {

@@ -8,6 +8,7 @@ import android.os.SystemClock;
 import android.util.Base64;
 
 import com.gen5w.launcher.ipc.HybridEconomy;
+import com.gen5w.launcher.ipc.IceEngineNormalizer;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
 import com.gen5w.launcher.ipc.VehicleQueryClient;
 
@@ -62,7 +63,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class HomeSwitcher {
     static final String SOCKET_NAME = "gen5w_launcher_ctl";
     private static final String CUSTOM_PKG = "com.gen5w.launcher";
-    private static final int EXPECTED_APP_VERSION_CODE = 33;
+    private static final int EXPECTED_APP_VERSION_CODE = 34;
     private static final int MAX_IPC_LINE_BYTES = 16384;
     private static final long LOOP_TICK_MS = 2_000L;
     private static final long BOOT_GRACE_MS = 10_000L;
@@ -284,7 +285,7 @@ public final class HomeSwitcher {
                 synchronized (conditioningTickLock) {
                     conditioningTickLock.notifyAll();
                 }
-                directCar.stopHeldConditioningOnShutdown();
+                directCar.releaseOnShutdown();
                 boolean disabled = isModDisabled();
                 synchronized (HomeSwitcher.this) {
                     if (disabled) {
@@ -765,6 +766,7 @@ public final class HomeSwitcher {
             }
         }
         boolean changed;
+        boolean stillNeedsNMode;
         synchronized (vehiclePollLock) {
             changed = !extraVehicleKeys.equals(validKeys);
             if (changed) {
@@ -774,6 +776,10 @@ public final class HomeSwitcher {
                     vehiclePollLock.notifyAll();
                 }
             }
+            stillNeedsNMode = IceEngineNormalizer.isNModeRequested(extraVehicleKeys);
+        }
+        if (!stillNeedsNMode) {
+            directCar.unregisterNModeListenerIfRegistered();
         }
         JSONObject j = new JSONObject();
         j.put("ok", true);
@@ -1187,6 +1193,7 @@ public final class HomeSwitcher {
                 while (running) {
                     long checkNow = SystemClock.elapsedRealtime();
                     if (lastVehicleDemandMs <= 0L || (checkNow - lastVehicleDemandMs) > VEHICLE_DEMAND_WINDOW_MS) {
+                        directCar.onTelemetryDemandIdle();
                         synchronized (vehiclePollLock) {
                             if (!running) {
                                 break;
@@ -1223,6 +1230,7 @@ public final class HomeSwitcher {
                             if (extFresh != null) {
                                 // A different theme can request only a subset of the previous sample.
                                 HybridEconomy.clear(directExtValues);
+                                IceEngineNormalizer.clearIceKeys(directExtValues);
                                 directExtValues.putAll(extFresh);
                             }
                             publishMergedVehicleLocked();
