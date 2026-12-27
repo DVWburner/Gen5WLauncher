@@ -1,0 +1,26 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { buildNode, copyNode, insert, move, reveal, validate, walk } from '../src/tree.ts'
+import stock from '../app/assets/packs/default/layout.json' with { type: 'json' }
+import type { Theme } from '../src/model.ts'
+test('moving a layer between pages reveals it and cannot introduce cycles', () => {
+  const tree = buildNode('pager')
+  const [a, b] = tree.children!
+  const card = buildNode('Now playing')
+  insert(a, card)
+  const before = walk(tree).length
+  move(tree, card.id, b.id)
+  assert.equal(walk(tree).length, before)
+  assert.equal(reveal(tree, card.id)[tree.id], 1)
+  move(tree, b.id, card.id)
+  assert.equal(tree.children?.length, 2)
+  const clone = copyNode(card)
+  insert(b, clone)
+  assert.equal(new Set(walk(tree).map((n) => n.id)).size, walk(tree).length)
+})
+test('stock IDs are unique and duplicate IDs are rejected', () => {
+  const theme = structuredClone(stock) as Theme
+  validate(theme)
+  theme.root.children![0].id = theme.root.id
+  assert.throws(() => validate(theme), /unique/)
+})

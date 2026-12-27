@@ -1,0 +1,4897 @@
+{
+  "studioVersion": "0.6.5",
+  "visibilityPresets": [
+    {
+      "display": "Always Visible (No Rule)",
+      "expression": ""
+    },
+    {
+      "display": "Only When Parked",
+      "expression": "gear.park"
+    },
+    {
+      "display": "Only While Driving (Not Parked)",
+      "expression": "!gear.park"
+    },
+    {
+      "display": "Only When Moving",
+      "expression": "moving"
+    },
+    {
+      "display": "Speed \u2265 30 mph",
+      "expression": "speed_mph \u003E= 30"
+    },
+    {
+      "display": "Speed \u2265 50 km/h",
+      "expression": "speed_kmh \u003E= 50"
+    },
+    {
+      "display": "Only While Charging",
+      "expression": "charging"
+    },
+    {
+      "display": "Not Charging",
+      "expression": "!charging"
+    },
+    {
+      "display": "Any Door Open",
+      "expression": "door.any_open"
+    },
+    {
+      "display": "Doors Unlocked",
+      "expression": "!door.lock_state"
+    },
+    {
+      "display": "Trunk / Liftgate Open",
+      "expression": "trunk.open"
+    },
+    {
+      "display": "Media Playing",
+      "expression": "media.playing"
+    },
+    {
+      "display": "Low Battery (\u003C 20%)",
+      "expression": "hv.soc \u003C 20"
+    },
+    {
+      "display": "Climate On",
+      "expression": "climate.on"
+    },
+    {
+      "display": "Utility Mode Active",
+      "expression": "hv.utility_mode"
+    }
+  ],
+  "themeCategories": [
+    "EV \u0026 Telemetry",
+    "Minimal",
+    "OEM\u002B",
+    "Sports / Performance",
+    "Animated",
+    "Anime / Gaming",
+    "Nature",
+    "Dark / AMOLED",
+    "Utility",
+    "Other"
+  ],
+  "actionPresets": [
+    {
+      "display": "(Custom / None)",
+      "actionType": "none",
+      "cmd": "",
+      "defaultIcon": "icons/apps.svg",
+      "defaultTitle": "Custom Tile",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  EV, HYBRID \u0026 DRIVING  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "EV \u0026 Energy (Auto EV / HEV / PHEV)",
+      "actionType": "preset",
+      "cmd": "ev",
+      "defaultIcon": "icons/ev.svg",
+      "defaultTitle": "EV \u0026 Energy",
+      "defaultSubtitle": "Battery, Charging \u0026 Range",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "EV Menu (EV3 Main)",
+      "actionType": "preset",
+      "cmd": "ev3_main",
+      "defaultIcon": "icons/ev.svg",
+      "defaultTitle": "EV Menu",
+      "defaultSubtitle": "Battery \u0026 Energy",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "EV Menu (EV3 Ignition)",
+      "actionType": "preset",
+      "cmd": "ev3_ign",
+      "defaultIcon": "icons/ev.svg",
+      "defaultTitle": "EV Ignition",
+      "defaultSubtitle": "Battery \u0026 Energy",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "EV Legacy Menu",
+      "actionType": "preset",
+      "cmd": "ev1_ign",
+      "defaultIcon": "icons/ev.svg",
+      "defaultTitle": "EV Legacy",
+      "defaultSubtitle": "Energy Monitor",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Driving Info \u0026 Efficiency (Eco)",
+      "actionType": "preset",
+      "cmd": "driving_info",
+      "defaultIcon": "icons/ev.svg",
+      "defaultTitle": "Driving Info",
+      "defaultSubtitle": "Trip \u0026 Efficiency",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Hybrid / HEV Info (Direct)",
+      "actionType": "preset",
+      "cmd": "hev_ign",
+      "defaultIcon": "icons/ev.svg",
+      "defaultTitle": "Hybrid Info",
+      "defaultSubtitle": "HEV Energy Monitor",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Plug-in Hybrid / PHEV Info (Direct)",
+      "actionType": "preset",
+      "cmd": "phev_ign",
+      "defaultIcon": "icons/ev.svg",
+      "defaultTitle": "PHEV Info",
+      "defaultSubtitle": "PHEV Energy Monitor",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Hyundai N Mode",
+      "actionType": "preset",
+      "cmd": "n_mode",
+      "defaultIcon": "icons/ev.svg",
+      "defaultTitle": "N Mode",
+      "defaultSubtitle": "Performance Gauges",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  CLIMATE, SEATS \u0026 AIR  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "Climate Control (Auto Fallback)",
+      "actionType": "launch_climate",
+      "cmd": "",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Climate",
+      "defaultSubtitle": "HVAC, Seats \u0026 Defog",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Climate Control (NewClimateControl)",
+      "actionType": "preset",
+      "cmd": "climate_new_ctrl",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Climate",
+      "defaultSubtitle": "Full Climate Screen",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Climate Control (InteriorClimateNew)",
+      "actionType": "preset",
+      "cmd": "climate_interior_new",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Interior Climate",
+      "defaultSubtitle": "Climate Screen",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Climate Control (InteriorClimate Classic)",
+      "actionType": "preset",
+      "cmd": "climate_interior",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Interior Climate",
+      "defaultSubtitle": "Classic Climate",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Climate Overlay (Broadcast Entry 0)",
+      "actionType": "preset",
+      "cmd": "climate_req",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Climate Bar",
+      "defaultSubtitle": "Quick Climate",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Climate Overlay (Broadcast Entry 1)",
+      "actionType": "preset",
+      "cmd": "climate_req1",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Climate Overlay",
+      "defaultSubtitle": "Quick Climate",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Seat Heat \u0026 Vent Popup",
+      "actionType": "preset",
+      "cmd": "seat_popup",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Seat Heat \u0026 Vent",
+      "defaultSubtitle": "Quick Seat Popup",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Front Seats \u0026 Steering Wheel Heat/Vent",
+      "actionType": "preset",
+      "cmd": "seat_front",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Seats \u0026 Steering",
+      "defaultSubtitle": "Heat \u0026 Ventilation",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Front Seats Heat/Vent (Broadcast Popup)",
+      "actionType": "preset",
+      "cmd": "seat_front_bcast",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Front Seats",
+      "defaultSubtitle": "Quick Heat \u0026 Vent",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Rear Seat Heat \u0026 Ventilation",
+      "actionType": "preset",
+      "cmd": "seat_rear",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Rear Seats",
+      "defaultSubtitle": "Heat \u0026 Ventilation",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Rear Climate Control (Broadcast)",
+      "actionType": "preset",
+      "cmd": "rear_climate",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Rear Climate",
+      "defaultSubtitle": "Rear HVAC",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Rear Climate Control (Direct Activity)",
+      "actionType": "preset",
+      "cmd": "climate_rear_act",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Rear Climate",
+      "defaultSubtitle": "Rear HVAC",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Smart Pure Air",
+      "actionType": "preset",
+      "cmd": "smart_pure_air",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Pure Air",
+      "defaultSubtitle": "Cabin Air Ionizer",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  PHONE \u0026 PROJECTION  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "CarPlay / Android Auto (Smart Auto)",
+      "actionType": "preset",
+      "cmd": "projection",
+      "defaultIcon": "icons/projection.svg",
+      "defaultTitle": "CarPlay / AA",
+      "defaultSubtitle": "Phone Projection",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Apple CarPlay",
+      "actionType": "preset",
+      "cmd": "carplay",
+      "defaultIcon": "icons/projection.svg",
+      "defaultTitle": "Apple CarPlay",
+      "defaultSubtitle": "iPhone Projection",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Android Auto",
+      "actionType": "preset",
+      "cmd": "android_auto",
+      "defaultIcon": "icons/projection.svg",
+      "defaultTitle": "Android Auto",
+      "defaultSubtitle": "Google Projection",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Phone Projection Connections",
+      "actionType": "preset",
+      "cmd": "device_connections",
+      "defaultIcon": "icons/projection.svg",
+      "defaultTitle": "Connections",
+      "defaultSubtitle": "CarPlay \u0026 AA Setup",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Phone Projection Popup",
+      "actionType": "preset",
+      "cmd": "micom_proj_popup",
+      "defaultIcon": "icons/projection.svg",
+      "defaultTitle": "Projection",
+      "defaultSubtitle": "Quick Popup",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Bluetooth Phone",
+      "actionType": "preset",
+      "cmd": "phone",
+      "defaultIcon": "icons/projection.svg",
+      "defaultTitle": "Phone",
+      "defaultSubtitle": "Bluetooth Hands-Free",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Bluetooth Phone Shortcut (Service)",
+      "actionType": "preset",
+      "cmd": "bt_shortcut",
+      "defaultIcon": "icons/projection.svg",
+      "defaultTitle": "Phone",
+      "defaultSubtitle": "Hands-Free Call",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Voice Dialer",
+      "actionType": "preset",
+      "cmd": "voice_dialer",
+      "defaultIcon": "icons/projection.svg",
+      "defaultTitle": "Voice Dialer",
+      "defaultSubtitle": "Hands-Free Calling",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Baidu CarLife",
+      "actionType": "preset",
+      "cmd": "carlife",
+      "defaultIcon": "icons/projection.svg",
+      "defaultTitle": "CarLife",
+      "defaultSubtitle": "Baidu Projection",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "MirrorLink",
+      "actionType": "preset",
+      "cmd": "mirrorlink",
+      "defaultIcon": "icons/projection.svg",
+      "defaultTitle": "MirrorLink",
+      "defaultSubtitle": "Phone Mirroring",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  NAVIGATION, CAMERA \u0026 SAFETY  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "Navigation",
+      "actionType": "preset",
+      "cmd": "navi",
+      "defaultIcon": "icons/navi.svg",
+      "defaultTitle": "Navigation",
+      "defaultSubtitle": "Map \u0026 Route Guidance",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Live Map",
+      "actionType": "preset",
+      "cmd": "map",
+      "defaultIcon": "icons/navi.svg",
+      "defaultTitle": "Map",
+      "defaultSubtitle": "Live Navigation Map",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Navigation Current Position",
+      "actionType": "preset",
+      "cmd": "navi_curpos",
+      "defaultIcon": "icons/navi.svg",
+      "defaultTitle": "Current Location",
+      "defaultSubtitle": "Map Cursor",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Navigation Menu",
+      "actionType": "preset",
+      "cmd": "navi_menu",
+      "defaultIcon": "icons/navi.svg",
+      "defaultTitle": "Navi Menu",
+      "defaultSubtitle": "Search \u0026 Destinations",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Rear View Camera",
+      "actionType": "preset",
+      "cmd": "drvm",
+      "defaultIcon": "icons/stock.svg",
+      "defaultTitle": "Rear Camera",
+      "defaultSubtitle": "Rear View Monitor",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Built-in Dashcam (DVRS)",
+      "actionType": "preset",
+      "cmd": "dvrs_act",
+      "defaultIcon": "icons/stock.svg",
+      "defaultTitle": "Dashcam",
+      "defaultSubtitle": "Drive Recorder",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Built-in Dashcam (DVRS Broadcast)",
+      "actionType": "preset",
+      "cmd": "dvrs_bcast",
+      "defaultIcon": "icons/stock.svg",
+      "defaultTitle": "Dashcam",
+      "defaultSubtitle": "Quick Recorder",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "BlueLink / Kia Connect",
+      "actionType": "preset",
+      "cmd": "bluelink",
+      "defaultIcon": "icons/power.svg",
+      "defaultTitle": "Connected Services",
+      "defaultSubtitle": "BlueLink / Kia Connect",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "BlueLink / Kia Connect Settings",
+      "actionType": "preset",
+      "cmd": "bluelink_settings",
+      "defaultIcon": "icons/settings.svg",
+      "defaultTitle": "Connect Settings",
+      "defaultSubtitle": "Modem \u0026 Services",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Maintenance \u0026 Service Intervals",
+      "actionType": "preset",
+      "cmd": "maintenance",
+      "defaultIcon": "icons/settings.svg",
+      "defaultTitle": "Maintenance",
+      "defaultSubtitle": "Service Schedule",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Car-to-Home Smart Control (IoT)",
+      "actionType": "preset",
+      "cmd": "iot_act",
+      "defaultIcon": "icons/home.svg",
+      "defaultTitle": "Car to Home",
+      "defaultSubtitle": "Smart Home IoT",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Car-to-Home Smart Control (Broadcast)",
+      "actionType": "preset",
+      "cmd": "iot_bcast",
+      "defaultIcon": "icons/home.svg",
+      "defaultTitle": "Car to Home",
+      "defaultSubtitle": "Quick IoT",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "In-Car Payment (CarPay)",
+      "actionType": "preset",
+      "cmd": "carpay",
+      "defaultIcon": "icons/power.svg",
+      "defaultTitle": "In-Car Payment",
+      "defaultSubtitle": "CarPay Wallet",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Valet Mode",
+      "actionType": "preset",
+      "cmd": "valet_mode",
+      "defaultIcon": "icons/power.svg",
+      "defaultTitle": "Valet Mode",
+      "defaultSubtitle": "Security Lockout",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "System Notifications",
+      "actionType": "preset",
+      "cmd": "notifications",
+      "defaultIcon": "icons/home.svg",
+      "defaultTitle": "Notifications",
+      "defaultSubtitle": "Vehicle Alerts",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  RADIO, AUDIO \u0026 MEDIA  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "Now Playing: Play / Pause",
+      "actionType": "preset",
+      "cmd": "media_play_pause",
+      "defaultIcon": "icons/play.svg",
+      "defaultTitle": "Play / Pause",
+      "defaultSubtitle": "{value}",
+      "defaultSensorKey": "media.playing",
+      "isHeader": false
+    },
+    {
+      "display": "Now Playing: Next Track / Preset",
+      "actionType": "preset",
+      "cmd": "media_next",
+      "defaultIcon": "icons/skip_next.svg",
+      "defaultTitle": "Next",
+      "defaultSubtitle": "Skip Forward",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Now Playing: Previous Track / Preset",
+      "actionType": "preset",
+      "cmd": "media_prev",
+      "defaultIcon": "icons/skip_prev.svg",
+      "defaultTitle": "Previous",
+      "defaultSubtitle": "Skip Back",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Now Playing: Open Active Player",
+      "actionType": "preset",
+      "cmd": "media_open",
+      "defaultIcon": "icons/disc.svg",
+      "defaultTitle": "Now Playing",
+      "defaultSubtitle": "{media.source}",
+      "defaultSensorKey": "media.title",
+      "isHeader": false
+    },
+    {
+      "display": "Radio / SiriusXM (Auto Region)",
+      "actionType": "preset",
+      "cmd": "radio",
+      "defaultIcon": "icons/radio.svg",
+      "defaultTitle": "Radio / SXM",
+      "defaultSubtitle": "FM \u2022 AM \u2022 SiriusXM",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Radio NA / SiriusXM (Direct)",
+      "actionType": "preset",
+      "cmd": "radio_na",
+      "defaultIcon": "icons/radio.svg",
+      "defaultTitle": "Radio / SXM",
+      "defaultSubtitle": "North America",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Radio DAB / DRM (Direct)",
+      "actionType": "preset",
+      "cmd": "radio_drm",
+      "defaultIcon": "icons/radio.svg",
+      "defaultTitle": "Radio DAB",
+      "defaultSubtitle": "Digital Radio",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Radio Global FM / AM (Direct)",
+      "actionType": "preset",
+      "cmd": "radio_ge",
+      "defaultIcon": "icons/radio.svg",
+      "defaultTitle": "Radio FM/AM",
+      "defaultSubtitle": "Broadcast Radio",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Media Sources",
+      "actionType": "preset",
+      "cmd": "mediagate",
+      "defaultIcon": "icons/media.svg",
+      "defaultTitle": "Media",
+      "defaultSubtitle": "Media \u0026 Sources",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Media Source Shortcut",
+      "actionType": "preset",
+      "cmd": "mediagate_shortcut",
+      "defaultIcon": "icons/media.svg",
+      "defaultTitle": "Next Media",
+      "defaultSubtitle": "Media Shortcut",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Bluetooth Audio",
+      "actionType": "preset",
+      "cmd": "bt_audio",
+      "defaultIcon": "icons/media.svg",
+      "defaultTitle": "BT Audio",
+      "defaultSubtitle": "Bluetooth Music",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "USB Music",
+      "actionType": "preset",
+      "cmd": "usb_music",
+      "defaultIcon": "icons/media.svg",
+      "defaultTitle": "USB Music",
+      "defaultSubtitle": "Audio Player",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "USB Video",
+      "actionType": "preset",
+      "cmd": "usb_video",
+      "defaultIcon": "icons/media.svg",
+      "defaultTitle": "USB Video",
+      "defaultSubtitle": "Video Player",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Sounds of Nature",
+      "actionType": "preset",
+      "cmd": "nature_sound",
+      "defaultIcon": "icons/radio.svg",
+      "defaultTitle": "Sounds of Nature",
+      "defaultSubtitle": "Ambient Soundscapes",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "HD Radio Data",
+      "actionType": "preset",
+      "cmd": "hd_data",
+      "defaultIcon": "icons/radio.svg",
+      "defaultTitle": "HD Data",
+      "defaultSubtitle": "Traffic \u0026 Info",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Weather Doppler Radar",
+      "actionType": "preset",
+      "cmd": "doppler_radar",
+      "defaultIcon": "icons/navi.svg",
+      "defaultTitle": "Weather Radar",
+      "defaultSubtitle": "HD Radio Radar",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "SoundHound Music Search",
+      "actionType": "preset",
+      "cmd": "soundhound",
+      "defaultIcon": "icons/media.svg",
+      "defaultTitle": "SoundHound",
+      "defaultSubtitle": "Identify Playing Song",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Voice Memo Recorder",
+      "actionType": "preset",
+      "cmd": "voice_memo",
+      "defaultIcon": "icons/media.svg",
+      "defaultTitle": "Voice Memo",
+      "defaultSubtitle": "Audio Recorder",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Quiet Mode",
+      "actionType": "preset",
+      "cmd": "quiet_mode",
+      "defaultIcon": "icons/radio.svg",
+      "defaultTitle": "Quiet Mode",
+      "defaultSubtitle": "Rear Audio Focus",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Passenger Talk Intercom",
+      "actionType": "preset",
+      "cmd": "passenger_talk",
+      "defaultIcon": "icons/radio.svg",
+      "defaultTitle": "Passenger Talk",
+      "defaultSubtitle": "Cabin Intercom",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Driver Watch Monitor",
+      "actionType": "preset",
+      "cmd": "driver_watch",
+      "defaultIcon": "icons/stock.svg",
+      "defaultTitle": "Driver Watch",
+      "defaultSubtitle": "Driver Attention",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Online / Streaming Media",
+      "actionType": "preset",
+      "cmd": "global_mode_bc",
+      "defaultIcon": "icons/media.svg",
+      "defaultTitle": "Streaming Media",
+      "defaultSubtitle": "Online Audio",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "DMB Digital TV",
+      "actionType": "preset",
+      "cmd": "dmb",
+      "defaultIcon": "icons/media.svg",
+      "defaultTitle": "DMB TV",
+      "defaultSubtitle": "Digital Broadcast",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  SETTINGS \u0026 PREFERENCES  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "System Setup (All Settings)",
+      "actionType": "preset",
+      "cmd": "setup",
+      "defaultIcon": "icons/settings.svg",
+      "defaultTitle": "Setup",
+      "defaultSubtitle": "Head Unit Settings",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Vehicle Settings (ADAS, Doors, Lights)",
+      "actionType": "preset",
+      "cmd": "vehicle_settings",
+      "defaultIcon": "icons/settings.svg",
+      "defaultTitle": "Vehicle Setup",
+      "defaultSubtitle": "ADAS, Lights, Doors",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Seat Position \u0026 Steering Memory",
+      "actionType": "preset",
+      "cmd": "seat_settings",
+      "defaultIcon": "icons/settings.svg",
+      "defaultTitle": "Seat Memory",
+      "defaultSubtitle": "Position \u0026 Steering",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Sound \u0026 Audio Settings",
+      "actionType": "preset",
+      "cmd": "sound_settings",
+      "defaultIcon": "icons/settings.svg",
+      "defaultTitle": "Sound Settings",
+      "defaultSubtitle": "EQ, Balance \u0026 Alerts",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Display \u0026 Screen Settings",
+      "actionType": "preset",
+      "cmd": "display_settings",
+      "defaultIcon": "icons/settings.svg",
+      "defaultTitle": "Display Settings",
+      "defaultSubtitle": "Brightness \u0026 Screen",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Screen Saver / Standby Clock",
+      "actionType": "preset",
+      "cmd": "screen_saver",
+      "defaultIcon": "icons/home.svg",
+      "defaultTitle": "Screen Saver",
+      "defaultSubtitle": "Standby Display",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Steering Wheel \u0026 Button Settings",
+      "actionType": "preset",
+      "cmd": "button_settings",
+      "defaultIcon": "icons/settings.svg",
+      "defaultTitle": "Button Setup",
+      "defaultSubtitle": "Star \u0026 Steering Keys",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "General System Settings",
+      "actionType": "preset",
+      "cmd": "general_settings",
+      "defaultIcon": "icons/settings.svg",
+      "defaultTitle": "General Settings",
+      "defaultSubtitle": "Date, Units \u0026 Info",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Storage \u0026 Memory Info",
+      "actionType": "preset",
+      "cmd": "storage_settings",
+      "defaultIcon": "icons/settings.svg",
+      "defaultTitle": "Storage",
+      "defaultSubtitle": "Memory Usage",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Bluetooth Settings",
+      "actionType": "preset",
+      "cmd": "bt_settings",
+      "defaultIcon": "icons/settings.svg",
+      "defaultTitle": "BT Settings",
+      "defaultSubtitle": "Pair \u0026 Manage Devices",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Wi-Fi / Network Settings",
+      "actionType": "preset",
+      "cmd": "wifi_settings",
+      "defaultIcon": "icons/settings.svg",
+      "defaultTitle": "Wi-Fi Settings",
+      "defaultSubtitle": "Network Connections",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "User Profile Switcher",
+      "actionType": "preset",
+      "cmd": "user_profile",
+      "defaultIcon": "icons/home.svg",
+      "defaultTitle": "User Profile",
+      "defaultSubtitle": "Driver Profiles",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Stock Screen Theme Settings",
+      "actionType": "preset",
+      "cmd": "theme_settings",
+      "defaultIcon": "icons/home.svg",
+      "defaultTitle": "OEM Themes",
+      "defaultSubtitle": "Stock Screen Style",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Interior Mood Lamp (SML)",
+      "actionType": "preset",
+      "cmd": "sml_check",
+      "defaultIcon": "icons/power.svg",
+      "defaultTitle": "Mood Lamp",
+      "defaultSubtitle": "Ambient Lighting",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "My Menu",
+      "actionType": "preset",
+      "cmd": "my_menu",
+      "defaultIcon": "icons/apps.svg",
+      "defaultTitle": "My Menu",
+      "defaultSubtitle": "Custom Shortcuts",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Owner\u0027s Web Manual",
+      "actionType": "preset",
+      "cmd": "manual",
+      "defaultIcon": "icons/apps.svg",
+      "defaultTitle": "Manual",
+      "defaultSubtitle": "Owner Guide",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Driving Tips Guide",
+      "actionType": "preset",
+      "cmd": "driving_tip_only",
+      "defaultIcon": "icons/apps.svg",
+      "defaultTitle": "Driving Tips",
+      "defaultSubtitle": "System Tips",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  LAUNCHER, THEME STORE \u0026 MODS  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "Launch App (Search by Name / ID / Package)",
+      "actionType": "launch_search",
+      "cmd": "Battery Watchdog",
+      "defaultIcon": "icons/apps.svg",
+      "defaultTitle": "Custom App",
+      "defaultSubtitle": "Search Installed App",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Custom App Slot (Pick on Car)",
+      "actionType": "launch_search",
+      "cmd": "slot:1",
+      "defaultIcon": "icons/apps.svg",
+      "defaultTitle": "Custom Slot 1",
+      "defaultSubtitle": "Tap to Bind App",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "All Apps Drawer (Stock \u002B Installed)",
+      "actionType": "open_drawer",
+      "cmd": "",
+      "defaultIcon": "icons/apps.svg",
+      "defaultTitle": "All Apps",
+      "defaultSubtitle": "Stock Menu \u0026 Installed",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Theme Store (Online)",
+      "actionType": "open_theme_store",
+      "cmd": "",
+      "defaultIcon": "icons/store.svg",
+      "defaultTitle": "Theme Store",
+      "defaultSubtitle": "Browse \u0026 Download Themes",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Installed Themes \u0026 USB Importer",
+      "actionType": "open_themes",
+      "cmd": "",
+      "defaultIcon": "icons/home.svg",
+      "defaultTitle": "Themes",
+      "defaultSubtitle": "Import \u0026 Switch Themes",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "HMG-API Manager",
+      "actionType": "preset",
+      "cmd": "hmgapi",
+      "defaultIcon": "icons/power.svg",
+      "defaultTitle": "HMG-API",
+      "defaultSubtitle": "Mods \u0026 Vehicle Bus",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "NEMESIS Manager",
+      "actionType": "preset",
+      "cmd": "nemesis",
+      "defaultIcon": "icons/store.svg",
+      "defaultTitle": "NEMESIS",
+      "defaultSubtitle": "Mod Installer",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Stock Hyundai / Kia Home Screen",
+      "actionType": "launch_stock",
+      "cmd": "",
+      "defaultIcon": "icons/stock.svg",
+      "defaultTitle": "Stock Home",
+      "defaultSubtitle": "Original Car Home",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Stock All Menus Screen",
+      "actionType": "preset",
+      "cmd": "stock_apps_menu",
+      "defaultIcon": "icons/apps.svg",
+      "defaultTitle": "Stock Menus",
+      "defaultSubtitle": "Original Menu Grid",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Edit Stock Home Icons",
+      "actionType": "preset",
+      "cmd": "edit_stock_home",
+      "defaultIcon": "icons/settings.svg",
+      "defaultTitle": "Edit Stock Home",
+      "defaultSubtitle": "Reorder OEM Icons",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Launcher Failsafe \u0026 Switcher Status",
+      "actionType": "open_switcher",
+      "cmd": "",
+      "defaultIcon": "icons/power.svg",
+      "defaultTitle": "Failsafe",
+      "defaultSubtitle": "5-Layer Protection",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Stock Buttons Diagnostic Tester",
+      "actionType": "open_stock_tester",
+      "cmd": "",
+      "defaultIcon": "icons/apps.svg",
+      "defaultTitle": "Button Tester",
+      "defaultSubtitle": "Test OEM Shortcuts",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Toggle Top System Status Bar",
+      "actionType": "toggle_bar",
+      "cmd": "",
+      "defaultIcon": "icons/home.svg",
+      "defaultTitle": "Top Bar",
+      "defaultSubtitle": "Toggle Fullscreen",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Cycle Click Sound Effect",
+      "actionType": "cycle_sound",
+      "cmd": "",
+      "defaultIcon": "icons/radio.svg",
+      "defaultTitle": "Click Audio",
+      "defaultSubtitle": "System / Soft / Off",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Cycle Backdrop Preview Effect",
+      "actionType": "toggle_bg",
+      "cmd": "",
+      "defaultIcon": "icons/home.svg",
+      "defaultTitle": "Backdrop Fx",
+      "defaultSubtitle": "Preview Modes",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Jump To Page",
+      "actionType": "goto_page",
+      "cmd": "next",
+      "defaultIcon": "icons/home.svg",
+      "defaultTitle": "Next Page",
+      "defaultSubtitle": "Workspace Switch",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  LIVE CAR CONTROLS \u2014 POPUP CONSOLE \u0026 DOORS / LOCKS  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "Live Car Controls (Popup Console)",
+      "actionType": "open_car_controls",
+      "cmd": "",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Car Controls",
+      "defaultSubtitle": "AC, Doors, Trunk \u0026 Windows",
+      "defaultSensorKey": "",
+      "isHeader": false
+    },
+    {
+      "display": "Lock All Doors",
+      "actionType": "car_cmd",
+      "cmd": "door_lock",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Lock Doors",
+      "defaultSubtitle": "Central Door Lock",
+      "defaultSensorKey": "door.lock_state",
+      "isHeader": false
+    },
+    {
+      "display": "Unlock All Doors",
+      "actionType": "car_cmd",
+      "cmd": "door_unlock",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Unlock Doors",
+      "defaultSubtitle": "Central Door Unlock",
+      "defaultSensorKey": "door.lock_state",
+      "isHeader": false
+    },
+    {
+      "display": "Toggle Door Locks",
+      "actionType": "car_cmd",
+      "cmd": "door_lock_toggle",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Locks",
+      "defaultSubtitle": "Lock / Unlock Doors",
+      "defaultSensorKey": "door.lock_state",
+      "isHeader": false
+    },
+    {
+      "display": "Open All Doors (Parked)",
+      "actionType": "car_cmd",
+      "cmd": "door_open_all",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Open Doors",
+      "defaultSubtitle": "Release Door Latches",
+      "defaultSensorKey": "door.any_open",
+      "isHeader": false
+    },
+    {
+      "display": "Close All Doors",
+      "actionType": "car_cmd",
+      "cmd": "door_close_all",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Close Doors",
+      "defaultSubtitle": "Close Power Doors",
+      "defaultSensorKey": "door.any_open",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  LIVE CAR CONTROLS \u2014 TRUNK / LIFTGATE \u0026 CHARGE PORT  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "Open Trunk / Liftgate (Park Only)",
+      "actionType": "car_cmd",
+      "cmd": "trunk_open",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Open Trunk",
+      "defaultSubtitle": "Open Power Liftgate",
+      "defaultSensorKey": "trunk.open",
+      "isHeader": false
+    },
+    {
+      "display": "Close Trunk / Liftgate (Park Only)",
+      "actionType": "car_cmd",
+      "cmd": "trunk_close",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Close Trunk",
+      "defaultSubtitle": "Close Power Liftgate",
+      "defaultSensorKey": "trunk.open",
+      "isHeader": false
+    },
+    {
+      "display": "Toggle Trunk / Liftgate (Park Only)",
+      "actionType": "car_cmd",
+      "cmd": "trunk_toggle",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Trunk / Hatch",
+      "defaultSubtitle": "Open / Close Liftgate",
+      "defaultSensorKey": "trunk.open",
+      "isHeader": false
+    },
+    {
+      "display": "Set Trunk Opening Height \u2014 Level 1",
+      "actionType": "car_cmd",
+      "cmd": "trunk_height_set:1",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Trunk Lv1",
+      "defaultSubtitle": "Lowest Liftgate Height",
+      "defaultSensorKey": "trunk.open",
+      "isHeader": false
+    },
+    {
+      "display": "Set Trunk Opening Height \u2014 Level 2",
+      "actionType": "car_cmd",
+      "cmd": "trunk_height_set:2",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Trunk Lv2",
+      "defaultSubtitle": "Medium-Low Liftgate",
+      "defaultSensorKey": "trunk.open",
+      "isHeader": false
+    },
+    {
+      "display": "Set Trunk Opening Height \u2014 Level 3",
+      "actionType": "car_cmd",
+      "cmd": "trunk_height_set:3",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Trunk Lv3",
+      "defaultSubtitle": "Medium-High Liftgate",
+      "defaultSensorKey": "trunk.open",
+      "isHeader": false
+    },
+    {
+      "display": "Set Trunk Opening Height \u2014 Full Open",
+      "actionType": "car_cmd",
+      "cmd": "trunk_height_set:4",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Trunk Full",
+      "defaultSubtitle": "Full Liftgate Height",
+      "defaultSensorKey": "trunk.open",
+      "isHeader": false
+    },
+    {
+      "display": "Set Trunk Opening Speed \u2014 Normal",
+      "actionType": "car_cmd",
+      "cmd": "trunk_speed_set:1",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Trunk Normal",
+      "defaultSubtitle": "Normal Liftgate Speed",
+      "defaultSensorKey": "trunk.open",
+      "isHeader": false
+    },
+    {
+      "display": "Set Trunk Opening Speed \u2014 Fast",
+      "actionType": "car_cmd",
+      "cmd": "trunk_speed_set:2",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Trunk Fast",
+      "defaultSubtitle": "Fast Liftgate Speed",
+      "defaultSensorKey": "trunk.open",
+      "isHeader": false
+    },
+    {
+      "display": "Open Charge Port Door (Park Only)",
+      "actionType": "car_cmd",
+      "cmd": "charge_door_open",
+      "defaultIcon": "icons/ev.svg",
+      "defaultTitle": "Open Charge",
+      "defaultSubtitle": "Open Charge Port in Park",
+      "defaultSensorKey": "charge_door.open",
+      "isHeader": false
+    },
+    {
+      "display": "Close Charge Port Door (Park Only)",
+      "actionType": "car_cmd",
+      "cmd": "charge_door_close",
+      "defaultIcon": "icons/ev.svg",
+      "defaultTitle": "Close Charge",
+      "defaultSubtitle": "Close Charge Port in Park",
+      "defaultSensorKey": "charge_door.open",
+      "isHeader": false
+    },
+    {
+      "display": "Toggle Charge Port Door (Park Only)",
+      "actionType": "car_cmd",
+      "cmd": "charge_door_toggle",
+      "defaultIcon": "icons/ev.svg",
+      "defaultTitle": "Charge Door",
+      "defaultSubtitle": "Toggle Charge Flap",
+      "defaultSensorKey": "charge_door.open",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  LIVE CAR CONTROLS \u2014 POWER WINDOWS \u0026 SUNROOF  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "Open All Windows (Full Down)",
+      "actionType": "car_cmd",
+      "cmd": "window_all_open",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Windows Down",
+      "defaultSubtitle": "Roll Down All 4 Windows",
+      "defaultSensorKey": "window.fl",
+      "isHeader": false
+    },
+    {
+      "display": "Open All Windows 50% (Half)",
+      "actionType": "car_cmd",
+      "cmd": "window_all_half",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Windows 50%",
+      "defaultSubtitle": "Half-Open All 4 Windows",
+      "defaultSensorKey": "window.fl",
+      "isHeader": false
+    },
+    {
+      "display": "Vent All Windows (25%)",
+      "actionType": "car_cmd",
+      "cmd": "window_all_vent",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Vent Windows",
+      "defaultSubtitle": "Crack All 4 Windows",
+      "defaultSensorKey": "window.fl",
+      "isHeader": false
+    },
+    {
+      "display": "Close All Windows (Full Up)",
+      "actionType": "car_cmd",
+      "cmd": "window_all_close",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Windows Up",
+      "defaultSubtitle": "Roll Up All 4 Windows",
+      "defaultSensorKey": "window.fl",
+      "isHeader": false
+    },
+    {
+      "display": "Driver Window Full Down (FL)",
+      "actionType": "car_cmd",
+      "cmd": "window_fl_open",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "FL Down",
+      "defaultSubtitle": "Open Driver Window",
+      "defaultSensorKey": "window.fl",
+      "isHeader": false
+    },
+    {
+      "display": "Driver Window Full Up (FL)",
+      "actionType": "car_cmd",
+      "cmd": "window_fl_close",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "FL Up",
+      "defaultSubtitle": "Close Driver Window",
+      "defaultSensorKey": "window.fl",
+      "isHeader": false
+    },
+    {
+      "display": "Passenger Window Full Down (FR)",
+      "actionType": "car_cmd",
+      "cmd": "window_fr_open",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "FR Down",
+      "defaultSubtitle": "Open Front-Right Window",
+      "defaultSensorKey": "window.fr",
+      "isHeader": false
+    },
+    {
+      "display": "Passenger Window Full Up (FR)",
+      "actionType": "car_cmd",
+      "cmd": "window_fr_close",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "FR Up",
+      "defaultSubtitle": "Close Front-Right Window",
+      "defaultSensorKey": "window.fr",
+      "isHeader": false
+    },
+    {
+      "display": "Rear-Left Window Full Down (RL)",
+      "actionType": "car_cmd",
+      "cmd": "window_rl_open",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "RL Down",
+      "defaultSubtitle": "Open Rear-Left Window",
+      "defaultSensorKey": "window.rl",
+      "isHeader": false
+    },
+    {
+      "display": "Rear-Left Window Full Up (RL)",
+      "actionType": "car_cmd",
+      "cmd": "window_rl_close",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "RL Up",
+      "defaultSubtitle": "Close Rear-Left Window",
+      "defaultSensorKey": "window.rl",
+      "isHeader": false
+    },
+    {
+      "display": "Rear-Right Window Full Down (RR)",
+      "actionType": "car_cmd",
+      "cmd": "window_rr_open",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "RR Down",
+      "defaultSubtitle": "Open Rear-Right Window",
+      "defaultSensorKey": "window.rr",
+      "isHeader": false
+    },
+    {
+      "display": "Rear-Right Window Full Up (RR)",
+      "actionType": "car_cmd",
+      "cmd": "window_rr_close",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "RR Up",
+      "defaultSubtitle": "Close Rear-Right Window",
+      "defaultSensorKey": "window.rr",
+      "isHeader": false
+    },
+    {
+      "display": "Open Sunroof",
+      "actionType": "car_cmd",
+      "cmd": "sunroof_open",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Roof Open",
+      "defaultSubtitle": "Open Sunroof Glass",
+      "defaultSensorKey": "sunroof.open",
+      "isHeader": false
+    },
+    {
+      "display": "Close Sunroof",
+      "actionType": "car_cmd",
+      "cmd": "sunroof_close",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Roof Close",
+      "defaultSubtitle": "Close Sunroof Glass",
+      "defaultSensorKey": "sunroof.open",
+      "isHeader": false
+    },
+    {
+      "display": "Open Sunroof Shade",
+      "actionType": "car_cmd",
+      "cmd": "sunshade_open",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Shade Open",
+      "defaultSubtitle": "Open Sunroof Blind",
+      "defaultSensorKey": "sunroof.open",
+      "isHeader": false
+    },
+    {
+      "display": "Close Sunroof Shade",
+      "actionType": "car_cmd",
+      "cmd": "sunshade_close",
+      "defaultIcon": "icons/car.svg",
+      "defaultTitle": "Shade Close",
+      "defaultSubtitle": "Close Sunroof Blind",
+      "defaultSensorKey": "sunroof.open",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  LIVE CAR CONTROLS \u2014 CLIMATE POWER, MODES \u0026 DEFROST  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "Climate Power Toggle (On / Off)",
+      "actionType": "car_cmd",
+      "cmd": "climate_toggle",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Climate",
+      "defaultSubtitle": "Toggle HVAC Power",
+      "defaultSensorKey": "climate.on",
+      "isHeader": false
+    },
+    {
+      "display": "Climate Power ON",
+      "actionType": "car_cmd",
+      "cmd": "climate_on",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "HVAC ON",
+      "defaultSubtitle": "Turn Climate System On",
+      "defaultSensorKey": "climate.on",
+      "isHeader": false
+    },
+    {
+      "display": "Climate Power OFF",
+      "actionType": "car_cmd",
+      "cmd": "climate_off",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "HVAC OFF",
+      "defaultSubtitle": "Turn Climate System Off",
+      "defaultSensorKey": "climate.on",
+      "isHeader": false
+    },
+    {
+      "display": "Climate AUTO Mode Toggle",
+      "actionType": "car_cmd",
+      "cmd": "climate_auto_toggle",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "AUTO",
+      "defaultSubtitle": "Toggle Auto Climate",
+      "defaultSensorKey": "climate.auto",
+      "isHeader": false
+    },
+    {
+      "display": "Set Climate AUTO ON",
+      "actionType": "car_cmd",
+      "cmd": "climate_auto_on",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "AUTO ON",
+      "defaultSubtitle": "Enable Automatic Climate",
+      "defaultSensorKey": "climate.auto",
+      "isHeader": false
+    },
+    {
+      "display": "Set Climate AUTO OFF",
+      "actionType": "car_cmd",
+      "cmd": "climate_auto_off",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "AUTO OFF",
+      "defaultSubtitle": "Disable Automatic Climate",
+      "defaultSensorKey": "climate.auto",
+      "isHeader": false
+    },
+    {
+      "display": "A/C Compressor Toggle",
+      "actionType": "car_cmd",
+      "cmd": "climate_ac_toggle",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "A/C",
+      "defaultSubtitle": "Toggle Air Conditioning",
+      "defaultSensorKey": "climate.ac",
+      "isHeader": false
+    },
+    {
+      "display": "Set A/C Compressor ON",
+      "actionType": "car_cmd",
+      "cmd": "climate_ac_on",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "A/C ON",
+      "defaultSubtitle": "Turn Air Conditioning On",
+      "defaultSensorKey": "climate.ac",
+      "isHeader": false
+    },
+    {
+      "display": "Set A/C Compressor OFF",
+      "actionType": "car_cmd",
+      "cmd": "climate_ac_off",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "A/C OFF",
+      "defaultSubtitle": "Turn Air Conditioning Off",
+      "defaultSensorKey": "climate.ac",
+      "isHeader": false
+    },
+    {
+      "display": "Cabin Heater (HEAT) Toggle",
+      "actionType": "car_cmd",
+      "cmd": "climate_heat_toggle",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "HEAT",
+      "defaultSubtitle": "Toggle Cabin Heater",
+      "defaultSensorKey": "climate.heat",
+      "isHeader": false
+    },
+    {
+      "display": "Set Cabin Heater ON",
+      "actionType": "car_cmd",
+      "cmd": "climate_heat_on",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "HEAT ON",
+      "defaultSubtitle": "Turn Cabin Heater On",
+      "defaultSensorKey": "climate.heat",
+      "isHeader": false
+    },
+    {
+      "display": "Set Cabin Heater OFF",
+      "actionType": "car_cmd",
+      "cmd": "climate_heat_off",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "HEAT OFF",
+      "defaultSubtitle": "Turn Cabin Heater Off",
+      "defaultSensorKey": "climate.heat",
+      "isHeader": false
+    },
+    {
+      "display": "MAX A/C Cool Down",
+      "actionType": "car_cmd",
+      "cmd": "climate_max_ac",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "MAX A/C",
+      "defaultSubtitle": "LO \u002B Max Fan \u002B A/C \u002B Recirc",
+      "defaultSensorKey": "climate.ac",
+      "isHeader": false
+    },
+    {
+      "display": "MAX Windshield Defrost",
+      "actionType": "car_cmd",
+      "cmd": "climate_max_defrost",
+      "defaultIcon": "icons/defrost.svg",
+      "defaultTitle": "MAX Defrost",
+      "defaultSubtitle": "Max Defrost \u002B A/C \u002B Fresh Air",
+      "defaultSensorKey": "climate.front_defrost",
+      "isHeader": false
+    },
+    {
+      "display": "Dual-Zone Temp SYNC Toggle",
+      "actionType": "car_cmd",
+      "cmd": "climate_sync_toggle",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "SYNC",
+      "defaultSubtitle": "Sync Driver \u0026 Pass Temp",
+      "defaultSensorKey": "climate.sync",
+      "isHeader": false
+    },
+    {
+      "display": "Set Dual-Zone SYNC ON",
+      "actionType": "car_cmd",
+      "cmd": "climate_sync_on",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "SYNC ON",
+      "defaultSubtitle": "Enable Dual-Zone SYNC",
+      "defaultSensorKey": "climate.sync",
+      "isHeader": false
+    },
+    {
+      "display": "Set Dual-Zone SYNC OFF",
+      "actionType": "car_cmd",
+      "cmd": "climate_sync_off",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "SYNC OFF",
+      "defaultSubtitle": "Independent Driver \u0026 Pass",
+      "defaultSensorKey": "climate.sync",
+      "isHeader": false
+    },
+    {
+      "display": "Air Recirculation Toggle",
+      "actionType": "car_cmd",
+      "cmd": "climate_recirc_toggle",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Recirc",
+      "defaultSubtitle": "Toggle Cabin Air Intake",
+      "defaultSensorKey": "climate.recirc",
+      "isHeader": false
+    },
+    {
+      "display": "Set Recirculation ON",
+      "actionType": "car_cmd",
+      "cmd": "climate_recirc_on",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Recirc ON",
+      "defaultSubtitle": "Recirculate Cabin Air",
+      "defaultSensorKey": "climate.recirc",
+      "isHeader": false
+    },
+    {
+      "display": "Set Fresh Outside Air",
+      "actionType": "car_cmd",
+      "cmd": "climate_fresh_air",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Fresh Air",
+      "defaultSubtitle": "Draw Outside Fresh Air",
+      "defaultSensorKey": "climate.recirc",
+      "isHeader": false
+    },
+    {
+      "display": "Driver-Only Climate Toggle",
+      "actionType": "car_cmd",
+      "cmd": "climate_driver_only_toggle",
+      "defaultIcon": "icons/user.svg",
+      "defaultTitle": "Driver Only",
+      "defaultSubtitle": "Toggle Driver-Only HVAC",
+      "defaultSensorKey": "climate.driver_only",
+      "isHeader": false
+    },
+    {
+      "display": "Set Driver-Only Climate ON",
+      "actionType": "car_cmd",
+      "cmd": "climate_driver_only_on",
+      "defaultIcon": "icons/user.svg",
+      "defaultTitle": "Drv Only ON",
+      "defaultSubtitle": "Enable Driver-Only Airflow",
+      "defaultSensorKey": "climate.driver_only",
+      "isHeader": false
+    },
+    {
+      "display": "Set Driver-Only Climate OFF",
+      "actionType": "car_cmd",
+      "cmd": "climate_driver_only_off",
+      "defaultIcon": "icons/user.svg",
+      "defaultTitle": "Drv Only OFF",
+      "defaultSubtitle": "All Cabin Zones Active",
+      "defaultSensorKey": "climate.driver_only",
+      "isHeader": false
+    },
+    {
+      "display": "Front Windshield Defrost Toggle",
+      "actionType": "car_cmd",
+      "cmd": "climate_front_defrost_toggle",
+      "defaultIcon": "icons/defrost.svg",
+      "defaultTitle": "Front Defrost",
+      "defaultSubtitle": "Toggle Front Defroster",
+      "defaultSensorKey": "climate.front_defrost",
+      "isHeader": false
+    },
+    {
+      "display": "Set Front Defrost ON",
+      "actionType": "car_cmd",
+      "cmd": "climate_front_defrost_on",
+      "defaultIcon": "icons/defrost.svg",
+      "defaultTitle": "F. Def ON",
+      "defaultSubtitle": "Enable Front Defrost",
+      "defaultSensorKey": "climate.front_defrost",
+      "isHeader": false
+    },
+    {
+      "display": "Set Front Defrost OFF",
+      "actionType": "car_cmd",
+      "cmd": "climate_front_defrost_off",
+      "defaultIcon": "icons/defrost.svg",
+      "defaultTitle": "F. Def OFF",
+      "defaultSubtitle": "Disable Front Defrost",
+      "defaultSensorKey": "climate.front_defrost",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  LIVE CAR CONTROLS \u2014 SET AC TEMP, VENTS \u0026 FAN SPEED  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "Cycle Air Vent Mode",
+      "actionType": "car_cmd",
+      "cmd": "climate_vent_cycle",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Vent Mode",
+      "defaultSubtitle": "Cycle Face / Floor / Def",
+      "defaultSensorKey": "climate.vent_mode",
+      "isHeader": false
+    },
+    {
+      "display": "Set Air Vent \u2014 Face",
+      "actionType": "car_cmd",
+      "cmd": "climate_vent_set:1",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Vent: Face",
+      "defaultSubtitle": "Upper Dash Vents",
+      "defaultSensorKey": "climate.vent_mode",
+      "isHeader": false
+    },
+    {
+      "display": "Set Air Vent \u2014 Bi-Level (Face\u002BFloor)",
+      "actionType": "car_cmd",
+      "cmd": "climate_vent_set:2",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Vent: Bi-Lvl",
+      "defaultSubtitle": "Face \u0026 Floor Vents",
+      "defaultSensorKey": "climate.vent_mode",
+      "isHeader": false
+    },
+    {
+      "display": "Set Air Vent \u2014 Floor",
+      "actionType": "car_cmd",
+      "cmd": "climate_vent_set:3",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Vent: Floor",
+      "defaultSubtitle": "Footwell Vents",
+      "defaultSensorKey": "climate.vent_mode",
+      "isHeader": false
+    },
+    {
+      "display": "Set Air Vent \u2014 Floor \u002B Defrost",
+      "actionType": "car_cmd",
+      "cmd": "climate_vent_set:4",
+      "defaultIcon": "icons/defrost.svg",
+      "defaultTitle": "Vent: Flr\u002BDef",
+      "defaultSubtitle": "Floor \u0026 Windshield Vents",
+      "defaultSensorKey": "climate.vent_mode",
+      "isHeader": false
+    },
+    {
+      "display": "Set Air Vent \u2014 Defrost",
+      "actionType": "car_cmd",
+      "cmd": "climate_vent_set:5",
+      "defaultIcon": "icons/defrost.svg",
+      "defaultTitle": "Vent: Defrost",
+      "defaultSubtitle": "Windshield Defrost Vents",
+      "defaultSensorKey": "climate.vent_mode",
+      "isHeader": false
+    },
+    {
+      "display": "Set AC Temp \u2014 LO (Max Cool)",
+      "actionType": "car_cmd",
+      "cmd": "climate_set_temp:LO",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Temp LO",
+      "defaultSubtitle": "Set Cabin Temp to LO",
+      "defaultSensorKey": "climate.driver_temp",
+      "isHeader": false
+    },
+    {
+      "display": "Set AC Temp \u2014 66\u00B0F (19\u00B0C)",
+      "actionType": "car_cmd",
+      "cmd": "climate_set_temp:66",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Set 66\u00B0",
+      "defaultSubtitle": "Set Cabin Target to 66\u00B0F",
+      "defaultSensorKey": "climate.driver_temp",
+      "isHeader": false
+    },
+    {
+      "display": "Set AC Temp \u2014 68\u00B0F (20\u00B0C)",
+      "actionType": "car_cmd",
+      "cmd": "climate_set_temp:68",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Set 68\u00B0",
+      "defaultSubtitle": "Set Cabin Target to 68\u00B0F",
+      "defaultSensorKey": "climate.driver_temp",
+      "isHeader": false
+    },
+    {
+      "display": "Set AC Temp \u2014 70\u00B0F (21\u00B0C)",
+      "actionType": "car_cmd",
+      "cmd": "climate_set_temp:70",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Set 70\u00B0",
+      "defaultSubtitle": "Set Cabin Target to 70\u00B0F",
+      "defaultSensorKey": "climate.driver_temp",
+      "isHeader": false
+    },
+    {
+      "display": "Set AC Temp \u2014 72\u00B0F (22\u00B0C)",
+      "actionType": "car_cmd",
+      "cmd": "climate_set_temp:72",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Set 72\u00B0",
+      "defaultSubtitle": "Set Cabin Target to 72\u00B0F",
+      "defaultSensorKey": "climate.driver_temp",
+      "isHeader": false
+    },
+    {
+      "display": "Set AC Temp \u2014 74\u00B0F (23\u00B0C)",
+      "actionType": "car_cmd",
+      "cmd": "climate_set_temp:74",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Set 74\u00B0",
+      "defaultSubtitle": "Set Cabin Target to 74\u00B0F",
+      "defaultSensorKey": "climate.driver_temp",
+      "isHeader": false
+    },
+    {
+      "display": "Set AC Temp \u2014 76\u00B0F (24\u00B0C)",
+      "actionType": "car_cmd",
+      "cmd": "climate_set_temp:76",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Set 76\u00B0",
+      "defaultSubtitle": "Set Cabin Target to 76\u00B0F",
+      "defaultSensorKey": "climate.driver_temp",
+      "isHeader": false
+    },
+    {
+      "display": "Set AC Temp \u2014 HI (Max Heat)",
+      "actionType": "car_cmd",
+      "cmd": "climate_set_temp:HI",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Temp HI",
+      "defaultSubtitle": "Set Cabin Temp to HI",
+      "defaultSensorKey": "climate.driver_temp",
+      "isHeader": false
+    },
+    {
+      "display": "Driver Temp \u002B Step",
+      "actionType": "car_cmd",
+      "cmd": "climate_driver_temp_up",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Driver \u002B",
+      "defaultSubtitle": "Raise Driver Target Temp",
+      "defaultSensorKey": "climate.driver_temp",
+      "isHeader": false
+    },
+    {
+      "display": "Driver Temp - Step",
+      "actionType": "car_cmd",
+      "cmd": "climate_driver_temp_down",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Driver -",
+      "defaultSubtitle": "Lower Driver Target Temp",
+      "defaultSensorKey": "climate.driver_temp",
+      "isHeader": false
+    },
+    {
+      "display": "Passenger Temp \u002B Step",
+      "actionType": "car_cmd",
+      "cmd": "climate_passenger_temp_up",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Pass \u002B",
+      "defaultSubtitle": "Raise Passenger Target Temp",
+      "defaultSensorKey": "climate.passenger_temp",
+      "isHeader": false
+    },
+    {
+      "display": "Passenger Temp - Step",
+      "actionType": "car_cmd",
+      "cmd": "climate_passenger_temp_down",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Pass -",
+      "defaultSubtitle": "Lower Passenger Target Temp",
+      "defaultSensorKey": "climate.passenger_temp",
+      "isHeader": false
+    },
+    {
+      "display": "Climate Fan Speed \u002B",
+      "actionType": "car_cmd",
+      "cmd": "climate_fan_up",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Fan \u002B",
+      "defaultSubtitle": "Increase Blower Speed",
+      "defaultSensorKey": "climate.fan_speed",
+      "isHeader": false
+    },
+    {
+      "display": "Climate Fan Speed -",
+      "actionType": "car_cmd",
+      "cmd": "climate_fan_down",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Fan -",
+      "defaultSubtitle": "Decrease Blower Speed",
+      "defaultSensorKey": "climate.fan_speed",
+      "isHeader": false
+    },
+    {
+      "display": "Set Fan Speed \u2014 OFF (0)",
+      "actionType": "car_cmd",
+      "cmd": "climate_fan_set:0",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Fan OFF",
+      "defaultSubtitle": "Turn Blower Fan Off",
+      "defaultSensorKey": "climate.fan_speed",
+      "isHeader": false
+    },
+    {
+      "display": "Set Fan Speed \u2014 Level 1",
+      "actionType": "car_cmd",
+      "cmd": "climate_fan_set:1",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Fan Lv1",
+      "defaultSubtitle": "Set Blower Level 1",
+      "defaultSensorKey": "climate.fan_speed",
+      "isHeader": false
+    },
+    {
+      "display": "Set Fan Speed \u2014 Level 2",
+      "actionType": "car_cmd",
+      "cmd": "climate_fan_set:2",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Fan Lv2",
+      "defaultSubtitle": "Set Blower Level 2",
+      "defaultSensorKey": "climate.fan_speed",
+      "isHeader": false
+    },
+    {
+      "display": "Set Fan Speed \u2014 Level 3",
+      "actionType": "car_cmd",
+      "cmd": "climate_fan_set:3",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Fan Lv3",
+      "defaultSubtitle": "Set Blower Level 3",
+      "defaultSensorKey": "climate.fan_speed",
+      "isHeader": false
+    },
+    {
+      "display": "Set Fan Speed \u2014 Level 4",
+      "actionType": "car_cmd",
+      "cmd": "climate_fan_set:4",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Fan Lv4",
+      "defaultSubtitle": "Set Blower Level 4",
+      "defaultSensorKey": "climate.fan_speed",
+      "isHeader": false
+    },
+    {
+      "display": "Set Fan Speed \u2014 Level 5",
+      "actionType": "car_cmd",
+      "cmd": "climate_fan_set:5",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Fan Lv5",
+      "defaultSubtitle": "Set Blower Level 5",
+      "defaultSensorKey": "climate.fan_speed",
+      "isHeader": false
+    },
+    {
+      "display": "Set Fan Speed \u2014 Level 6",
+      "actionType": "car_cmd",
+      "cmd": "climate_fan_set:6",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Fan Lv6",
+      "defaultSubtitle": "Set Blower Level 6",
+      "defaultSensorKey": "climate.fan_speed",
+      "isHeader": false
+    },
+    {
+      "display": "Set Fan Speed \u2014 Level 7",
+      "actionType": "car_cmd",
+      "cmd": "climate_fan_set:7",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Fan Lv7",
+      "defaultSubtitle": "Set Blower Level 7",
+      "defaultSensorKey": "climate.fan_speed",
+      "isHeader": false
+    },
+    {
+      "display": "Set Fan Speed \u2014 Level 8 (Max)",
+      "actionType": "car_cmd",
+      "cmd": "climate_fan_set:8",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "Fan Max",
+      "defaultSubtitle": "Set Blower Level 8",
+      "defaultSensorKey": "climate.fan_speed",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  LIVE CAR CONTROLS \u2014 CABIN EXTRAS \u0026 REAR HVAC  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "Smart Ventilation Toggle",
+      "actionType": "car_cmd",
+      "cmd": "climate_smart_vent_toggle",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Smart Vent",
+      "defaultSubtitle": "Toggle Smart Ventilation",
+      "defaultSensorKey": "climate.smart_vent",
+      "isHeader": false
+    },
+    {
+      "display": "Auto Defog Toggle",
+      "actionType": "car_cmd",
+      "cmd": "climate_auto_defog_toggle",
+      "defaultIcon": "icons/defrost.svg",
+      "defaultTitle": "Auto Defog",
+      "defaultSubtitle": "Toggle Auto Windshield Defog",
+      "defaultSensorKey": "climate.auto_defog",
+      "isHeader": false
+    },
+    {
+      "display": "After-Blow Evaporator Dry Toggle",
+      "actionType": "car_cmd",
+      "cmd": "climate_after_blow_toggle",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "After-Blow",
+      "defaultSubtitle": "Toggle After-Blow Fan",
+      "defaultSensorKey": "climate.after_blow",
+      "isHeader": false
+    },
+    {
+      "display": "Air Cleaning Ionizer Toggle",
+      "actionType": "car_cmd",
+      "cmd": "climate_air_clean_toggle",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Air Clean",
+      "defaultSubtitle": "Toggle Cabin Air Clean",
+      "defaultSensorKey": "climate.air_clean",
+      "isHeader": false
+    },
+    {
+      "display": "Rear Climate Power Toggle",
+      "actionType": "car_cmd",
+      "cmd": "rear_climate_toggle",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Rear HVAC",
+      "defaultSubtitle": "Toggle Rear Climate Zone",
+      "defaultSensorKey": "climate.rear_on",
+      "isHeader": false
+    },
+    {
+      "display": "Rear Climate AUTO Toggle",
+      "actionType": "car_cmd",
+      "cmd": "rear_climate_auto_toggle",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Rear AUTO",
+      "defaultSubtitle": "Toggle Rear Auto Mode",
+      "defaultSensorKey": "climate.rear_on",
+      "isHeader": false
+    },
+    {
+      "display": "Rear Climate Lock Toggle",
+      "actionType": "car_cmd",
+      "cmd": "rear_climate_lock_toggle",
+      "defaultIcon": "icons/climate.svg",
+      "defaultTitle": "Rear Lock",
+      "defaultSubtitle": "Lock Rear HVAC Controls",
+      "defaultSensorKey": "climate.rear_lock",
+      "isHeader": false
+    },
+    {
+      "display": "Rear Climate Temp \u002B",
+      "actionType": "car_cmd",
+      "cmd": "rear_climate_temp_up",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Rear \u002B",
+      "defaultSubtitle": "Raise Rear Target Temp",
+      "defaultSensorKey": "climate.rear_on",
+      "isHeader": false
+    },
+    {
+      "display": "Rear Climate Temp -",
+      "actionType": "car_cmd",
+      "cmd": "rear_climate_temp_down",
+      "defaultIcon": "icons/temp.svg",
+      "defaultTitle": "Rear -",
+      "defaultSubtitle": "Lower Rear Target Temp",
+      "defaultSensorKey": "climate.rear_on",
+      "isHeader": false
+    },
+    {
+      "display": "Rear Climate Fan \u002B",
+      "actionType": "car_cmd",
+      "cmd": "rear_climate_fan_up",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "R. Fan \u002B",
+      "defaultSubtitle": "Raise Rear Blower Speed",
+      "defaultSensorKey": "climate.rear_on",
+      "isHeader": false
+    },
+    {
+      "display": "Rear Climate Fan -",
+      "actionType": "car_cmd",
+      "cmd": "rear_climate_fan_down",
+      "defaultIcon": "icons/fan.svg",
+      "defaultTitle": "R. Fan -",
+      "defaultSubtitle": "Lower Rear Blower Speed",
+      "defaultSensorKey": "climate.rear_on",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  LIVE CAR CONTROLS \u2014 SEATS, STEERING WHEEL \u0026 AUDIO  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "Driver Seat Heat (Cycle 0-3)",
+      "actionType": "car_cmd",
+      "cmd": "seat_heat_driver_cycle",
+      "defaultIcon": "icons/seat.svg",
+      "defaultTitle": "D. Seat Heat",
+      "defaultSubtitle": "Cycle High / Med / Low / Off",
+      "defaultSensorKey": "seat_heat.driver",
+      "isHeader": false
+    },
+    {
+      "display": "Set Driver Seat Heat \u2014 Off",
+      "actionType": "car_cmd",
+      "cmd": "seat_heat_driver_set:0",
+      "defaultIcon": "icons/seat.svg",
+      "defaultTitle": "D. Heat Off",
+      "defaultSubtitle": "Turn Driver Seat Heat Off",
+      "defaultSensorKey": "seat_heat.driver",
+      "isHeader": false
+    },
+    {
+      "display": "Set Driver Seat Heat \u2014 High (3)",
+      "actionType": "car_cmd",
+      "cmd": "seat_heat_driver_set:3",
+      "defaultIcon": "icons/seat.svg",
+      "defaultTitle": "D. Heat Hi",
+      "defaultSubtitle": "Driver Seat Heat Level 3",
+      "defaultSensorKey": "seat_heat.driver",
+      "isHeader": false
+    },
+    {
+      "display": "Passenger Seat Heat (Cycle 0-3)",
+      "actionType": "car_cmd",
+      "cmd": "seat_heat_passenger_cycle",
+      "defaultIcon": "icons/seat.svg",
+      "defaultTitle": "P. Seat Heat",
+      "defaultSubtitle": "Cycle High / Med / Low / Off",
+      "defaultSensorKey": "seat_heat.passenger",
+      "isHeader": false
+    },
+    {
+      "display": "Set Passenger Seat Heat \u2014 Off",
+      "actionType": "car_cmd",
+      "cmd": "seat_heat_passenger_set:0",
+      "defaultIcon": "icons/seat.svg",
+      "defaultTitle": "P. Heat Off",
+      "defaultSubtitle": "Turn Pass Seat Heat Off",
+      "defaultSensorKey": "seat_heat.passenger",
+      "isHeader": false
+    },
+    {
+      "display": "Set Passenger Seat Heat \u2014 High (3)",
+      "actionType": "car_cmd",
+      "cmd": "seat_heat_passenger_set:3",
+      "defaultIcon": "icons/seat.svg",
+      "defaultTitle": "P. Heat Hi",
+      "defaultSubtitle": "Pass Seat Heat Level 3",
+      "defaultSensorKey": "seat_heat.passenger",
+      "isHeader": false
+    },
+    {
+      "display": "Driver Seat Vent (Cycle 0-3)",
+      "actionType": "car_cmd",
+      "cmd": "seat_vent_driver_cycle",
+      "defaultIcon": "icons/seat.svg",
+      "defaultTitle": "D. Seat Vent",
+      "defaultSubtitle": "Cycle Seat Cooling",
+      "defaultSensorKey": "seat_vent.driver",
+      "isHeader": false
+    },
+    {
+      "display": "Passenger Seat Vent (Cycle 0-3)",
+      "actionType": "car_cmd",
+      "cmd": "seat_vent_passenger_cycle",
+      "defaultIcon": "icons/seat.svg",
+      "defaultTitle": "P. Seat Vent",
+      "defaultSubtitle": "Cycle Seat Cooling",
+      "defaultSensorKey": "seat_vent.passenger",
+      "isHeader": false
+    },
+    {
+      "display": "Rear-Left Seat Heat (Cycle 0-3)",
+      "actionType": "car_cmd",
+      "cmd": "seat_heat_rl_cycle",
+      "defaultIcon": "icons/seat.svg",
+      "defaultTitle": "RL Heat",
+      "defaultSubtitle": "Cycle Rear-Left Seat Heat",
+      "defaultSensorKey": "seat_heat.rear_left",
+      "isHeader": false
+    },
+    {
+      "display": "Rear-Right Seat Heat (Cycle 0-3)",
+      "actionType": "car_cmd",
+      "cmd": "seat_heat_rr_cycle",
+      "defaultIcon": "icons/seat.svg",
+      "defaultTitle": "RR Heat",
+      "defaultSubtitle": "Cycle Rear-Right Seat Heat",
+      "defaultSensorKey": "seat_heat.rear_right",
+      "isHeader": false
+    },
+    {
+      "display": "Steering Wheel Heater Toggle",
+      "actionType": "car_cmd",
+      "cmd": "wheel_heat_toggle",
+      "defaultIcon": "icons/steering.svg",
+      "defaultTitle": "Wheel Heat",
+      "defaultSubtitle": "Toggle Heated Wheel",
+      "defaultSensorKey": "wheel_heat",
+      "isHeader": false
+    },
+    {
+      "display": "Rear Window Defogger Toggle",
+      "actionType": "car_cmd",
+      "cmd": "rear_defrost_toggle",
+      "defaultIcon": "icons/defrost.svg",
+      "defaultTitle": "Rear Defog",
+      "defaultSubtitle": "Toggle Rear Defroster",
+      "defaultSensorKey": "defogger",
+      "isHeader": false
+    },
+    {
+      "display": "Audio Volume \u002B",
+      "actionType": "car_cmd",
+      "cmd": "volume_up",
+      "defaultIcon": "icons/volume.svg",
+      "defaultTitle": "Vol \u002B",
+      "defaultSubtitle": "Increase Active Volume",
+      "defaultSensorKey": "audio.volume",
+      "isHeader": false
+    },
+    {
+      "display": "Audio Volume -",
+      "actionType": "car_cmd",
+      "cmd": "volume_down",
+      "defaultIcon": "icons/volume.svg",
+      "defaultTitle": "Vol -",
+      "defaultSubtitle": "Decrease Active Volume",
+      "defaultSensorKey": "audio.volume",
+      "isHeader": false
+    },
+    {
+      "display": "Audio Mute Toggle",
+      "actionType": "car_cmd",
+      "cmd": "volume_mute_toggle",
+      "defaultIcon": "icons/volume.svg",
+      "defaultTitle": "Mute",
+      "defaultSubtitle": "Toggle Media Mute",
+      "defaultSensorKey": "audio.muted",
+      "isHeader": false
+    },
+    {
+      "display": "\u2500\u2500\u2500\u2500  LIVE CAR CONTROLS \u2014 EV \u0026 CHARGING  \u2500\u2500\u2500\u2500",
+      "actionType": "",
+      "cmd": "",
+      "defaultIcon": "",
+      "defaultTitle": "",
+      "defaultSubtitle": "",
+      "defaultSensorKey": "",
+      "isHeader": true
+    },
+    {
+      "display": "HV Battery Preconditioning",
+      "actionType": "car_cmd",
+      "cmd": "precondition_toggle",
+      "defaultIcon": "icons/battery.svg",
+      "defaultTitle": "Precond",
+      "defaultSubtitle": "Start / Stop Battery Heating",
+      "defaultSensorKey": "hv.conditioning_active",
+      "isHeader": false
+    },
+    {
+      "display": "Utility Mode (Toggle)",
+      "actionType": "car_cmd",
+      "cmd": "utility_mode_toggle",
+      "defaultIcon": "icons/power.svg",
+      "defaultTitle": "Utility Mode",
+      "defaultSubtitle": "Toggle EV Utility Mode",
+      "defaultSensorKey": "hv.utility_mode",
+      "isHeader": false
+    },
+    {
+      "display": "Utility Mode ON",
+      "actionType": "car_cmd",
+      "cmd": "utility_mode_on",
+      "defaultIcon": "icons/power.svg",
+      "defaultTitle": "Utility ON",
+      "defaultSubtitle": "Engage EV Utility Mode (Park)",
+      "defaultSensorKey": "hv.utility_mode",
+      "isHeader": false
+    },
+    {
+      "display": "Utility Mode OFF",
+      "actionType": "car_cmd",
+      "cmd": "utility_mode_off",
+      "defaultIcon": "icons/power.svg",
+      "defaultTitle": "Utility OFF",
+      "defaultSubtitle": "Turn Off EV Utility Mode",
+      "defaultSensorKey": "hv.utility_mode",
+      "isHeader": false
+    }
+  ],
+  "builtInIcons": [
+    "icons/ev.svg",
+    "icons/battery.svg",
+    "icons/climate.svg",
+    "icons/fan.svg",
+    "icons/temp.svg",
+    "icons/defrost.svg",
+    "icons/seat.svg",
+    "icons/steering.svg",
+    "icons/car.svg",
+    "icons/navi.svg",
+    "icons/camera.svg",
+    "icons/radio.svg",
+    "icons/media.svg",
+    "icons/music.svg",
+    "icons/disc.svg",
+    "icons/play.svg",
+    "icons/pause.svg",
+    "icons/skip_prev.svg",
+    "icons/skip_next.svg",
+    "icons/volume.svg",
+    "icons/projection.svg",
+    "icons/bluetooth.svg",
+    "icons/phone.svg",
+    "icons/wifi.svg",
+    "icons/user.svg",
+    "icons/settings.svg",
+    "icons/wrench.svg",
+    "icons/shield.svg",
+    "icons/store.svg",
+    "icons/apps.svg",
+    "icons/home.svg",
+    "icons/stock.svg",
+    "icons/power.svg"
+  ],
+  "telemetrySensors": [
+    {
+      "key": "",
+      "display": "(None \u2014 Static Text / Value)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 100,
+      "isHeader": false,
+      "dropdownLabel": "(None \u2014 Static Text / Value)"
+    },
+    {
+      "key": "",
+      "display": "\u2500\u2500\u2500\u2500  EV BATTERY, RANGE \u0026 CHARGING  \u2500\u2500\u2500\u2500",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": true,
+      "dropdownLabel": "\u2500\u2500\u2500\u2500  EV BATTERY, RANGE \u0026 CHARGING  \u2500\u2500\u2500\u2500"
+    },
+    {
+      "key": "hv.soc",
+      "display": "HV Battery State of Charge (%)",
+      "defaultUnit": "%",
+      "defaultMin": 0,
+      "defaultMax": 100,
+      "isHeader": false,
+      "dropdownLabel": "hv.soc \u2014 HV Battery State of Charge (%)"
+    },
+    {
+      "key": "hv.range",
+      "display": "EV Estimated Range (Uses Theme Unit)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 350,
+      "isHeader": false,
+      "dropdownLabel": "hv.range \u2014 EV Estimated Range (Uses Theme Unit)"
+    },
+    {
+      "key": "hv.range_mi",
+      "display": "EV Estimated Range (Always mi)",
+      "defaultUnit": "mi",
+      "defaultMin": 0,
+      "defaultMax": 350,
+      "isHeader": false,
+      "dropdownLabel": "hv.range_mi \u2014 EV Estimated Range (Always mi)"
+    },
+    {
+      "key": "hv.range_km",
+      "display": "EV Estimated Range (Always km)",
+      "defaultUnit": "km",
+      "defaultMin": 0,
+      "defaultMax": 550,
+      "isHeader": false,
+      "dropdownLabel": "hv.range_km \u2014 EV Estimated Range (Always km)"
+    },
+    {
+      "key": "charging",
+      "display": "Charging Status (CHARGING / IDLE)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "charging \u2014 Charging Status (CHARGING / IDLE)"
+    },
+    {
+      "key": "charging.remain_min",
+      "display": "Charging Time Remaining",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 600,
+      "isHeader": false,
+      "dropdownLabel": "charging.remain_min \u2014 Charging Time Remaining"
+    },
+    {
+      "key": "hv.plug_state",
+      "display": "EV Charge Plug Connected (PLUGGED / UNPLUGGED)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 2,
+      "isHeader": false,
+      "dropdownLabel": "hv.plug_state \u2014 EV Charge Plug Connected (PLUGGED / UNPLUGGED)"
+    },
+    {
+      "key": "hv.v2l_active",
+      "display": "Vehicle-to-Load V2L Active (ACTIVE / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "hv.v2l_active \u2014 Vehicle-to-Load V2L Active (ACTIVE / OFF)"
+    },
+    {
+      "key": "hv.utility_mode",
+      "display": "EV Utility Mode Active (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "hv.utility_mode \u2014 EV Utility Mode Active (ON / OFF)"
+    },
+    {
+      "key": "hv.ready",
+      "display": "EV Ready Status (READY / STANDBY)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "hv.ready \u2014 EV Ready Status (READY / STANDBY)"
+    },
+    {
+      "key": "hv.conditioning",
+      "display": "Battery Conditioning Setting",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 2,
+      "isHeader": false,
+      "dropdownLabel": "hv.conditioning \u2014 Battery Conditioning Setting"
+    },
+    {
+      "key": "hv.conditioning_active",
+      "display": "Battery Conditioning Active",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "hv.conditioning_active \u2014 Battery Conditioning Active"
+    },
+    {
+      "key": "conditioning.state",
+      "display": "Conditioning Request State",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "conditioning.state \u2014 Conditioning Request State"
+    },
+    {
+      "key": "hv.battery_temp_min",
+      "display": "HV Pack Min Cell Temp (Auto \u00B0C / \u00B0F from Car)",
+      "defaultUnit": "",
+      "defaultMin": -20,
+      "defaultMax": 60,
+      "isHeader": false,
+      "dropdownLabel": "hv.battery_temp_min \u2014 HV Pack Min Cell Temp (Auto \u00B0C / \u00B0F from Car)"
+    },
+    {
+      "key": "hv.battery_temp_min_c",
+      "display": "HV Pack Min Cell Temp (Legacy Alias \u2014 Auto Car \u00B0C / \u00B0F)",
+      "defaultUnit": "",
+      "defaultMin": -20,
+      "defaultMax": 60,
+      "isHeader": false,
+      "dropdownLabel": "hv.battery_temp_min_c \u2014 HV Pack Min Cell Temp (Legacy Alias \u2014 Auto Car \u00B0C / \u00B0F)"
+    },
+    {
+      "key": "hv.battery_temp_min_f",
+      "display": "HV Pack Min Cell Temp (Legacy Alias \u2014 Auto Car \u00B0C / \u00B0F)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 140,
+      "isHeader": false,
+      "dropdownLabel": "hv.battery_temp_min_f \u2014 HV Pack Min Cell Temp (Legacy Alias \u2014 Auto Car \u00B0C / \u00B0F)"
+    },
+    {
+      "key": "hv.health",
+      "display": "HV Battery Health Index",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 100,
+      "isHeader": false,
+      "dropdownLabel": "hv.health \u2014 HV Battery Health Index"
+    },
+    {
+      "key": "",
+      "display": "\u2500\u2500\u2500\u2500  HYBRID / HEV FUEL ECONOMY  \u2500\u2500\u2500\u2500",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": true,
+      "dropdownLabel": "\u2500\u2500\u2500\u2500  HYBRID / HEV FUEL ECONOMY  \u2500\u2500\u2500\u2500"
+    },
+    {
+      "key": "hev.average",
+      "display": "Hybrid Average Fuel Economy (Auto Car MPG / km/L / L/100km; optional unit override)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 60,
+      "isHeader": false,
+      "dropdownLabel": "hev.average \u2014 Hybrid Average Fuel Economy (Auto Car MPG / km/L / L/100km; optional unit override)"
+    },
+    {
+      "key": "hev.secondary",
+      "display": "Hybrid Current Drive Fuel Economy (Auto Car Unit; optional unit override)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 60,
+      "isHeader": false,
+      "dropdownLabel": "hev.secondary \u2014 Hybrid Current Drive Fuel Economy (Auto Car Unit; optional unit override)"
+    },
+    {
+      "key": "hev.secondary_label",
+      "display": "Hybrid Secondary Economy Label (Drive Avg)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "hev.secondary_label \u2014 Hybrid Secondary Economy Label (Drive Avg)"
+    },
+    {
+      "key": "",
+      "display": "\u2500\u2500\u2500\u2500  SPEED, DRIVE, GEAR \u0026 PEDALS  \u2500\u2500\u2500\u2500",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": true,
+      "dropdownLabel": "\u2500\u2500\u2500\u2500  SPEED, DRIVE, GEAR \u0026 PEDALS  \u2500\u2500\u2500\u2500"
+    },
+    {
+      "key": "speed",
+      "display": "Vehicle Speed (Uses Theme Unit)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 180,
+      "isHeader": false,
+      "dropdownLabel": "speed \u2014 Vehicle Speed (Uses Theme Unit)"
+    },
+    {
+      "key": "speed_mph",
+      "display": "Vehicle Speed (Always mph)",
+      "defaultUnit": "mph",
+      "defaultMin": 0,
+      "defaultMax": 120,
+      "isHeader": false,
+      "dropdownLabel": "speed_mph \u2014 Vehicle Speed (Always mph)"
+    },
+    {
+      "key": "speed_kmh",
+      "display": "Vehicle Speed (Always km/h)",
+      "defaultUnit": "km/h",
+      "defaultMin": 0,
+      "defaultMax": 180,
+      "isHeader": false,
+      "dropdownLabel": "speed_kmh \u2014 Vehicle Speed (Always km/h)"
+    },
+    {
+      "key": "gear_speed",
+      "display": "Gear / Speed Combo (Uses Theme Unit)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 180,
+      "isHeader": false,
+      "dropdownLabel": "gear_speed \u2014 Gear / Speed Combo (Uses Theme Unit)"
+    },
+    {
+      "key": "gear.park",
+      "display": "Park Gear Status (PARK / DRIVE)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "gear.park \u2014 Park Gear Status (PARK / DRIVE)"
+    },
+    {
+      "key": "parking_brake",
+      "display": "Electronic Parking Brake",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "parking_brake \u2014 Electronic Parking Brake"
+    },
+    {
+      "key": "odometer",
+      "display": "Odometer (Uses Theme Unit)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 300000,
+      "isHeader": false,
+      "dropdownLabel": "odometer \u2014 Odometer (Uses Theme Unit)"
+    },
+    {
+      "key": "odometer_mi",
+      "display": "Odometer (Always mi)",
+      "defaultUnit": "mi",
+      "defaultMin": 0,
+      "defaultMax": 200000,
+      "isHeader": false,
+      "dropdownLabel": "odometer_mi \u2014 Odometer (Always mi)"
+    },
+    {
+      "key": "odometer_km",
+      "display": "Odometer (Always km)",
+      "defaultUnit": "km",
+      "defaultMin": 0,
+      "defaultMax": 300000,
+      "isHeader": false,
+      "dropdownLabel": "odometer_km \u2014 Odometer (Always km)"
+    },
+    {
+      "key": "moving",
+      "display": "Vehicle Moving (0/1)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "moving \u2014 Vehicle Moving (0/1)"
+    },
+    {
+      "key": "driving.restricted",
+      "display": "Driving Restriction Active",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "driving.restricted \u2014 Driving Restriction Active"
+    },
+    {
+      "key": "steering.angle",
+      "display": "Steering Wheel Angle (\u00B0)",
+      "defaultUnit": "\u00B0",
+      "defaultMin": -540,
+      "defaultMax": 540,
+      "isHeader": false,
+      "dropdownLabel": "steering.angle \u2014 Steering Wheel Angle (\u00B0)"
+    },
+    {
+      "key": "pedal.accel",
+      "display": "Accelerator Pedal (%)",
+      "defaultUnit": "%",
+      "defaultMin": 0,
+      "defaultMax": 100,
+      "isHeader": false,
+      "dropdownLabel": "pedal.accel \u2014 Accelerator Pedal (%)"
+    },
+    {
+      "key": "brake.pressure",
+      "display": "Brake Cylinder Pressure (raw)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 100,
+      "isHeader": false,
+      "dropdownLabel": "brake.pressure \u2014 Brake Cylinder Pressure (raw)"
+    },
+    {
+      "key": "guide_lines",
+      "display": "Rear Camera Dynamic Guidelines (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "guide_lines \u2014 Rear Camera Dynamic Guidelines (ON / OFF)"
+    },
+    {
+      "key": "",
+      "display": "\u2500\u2500\u2500\u2500  CLIMATE \u0026 HVAC (TEMPS, FAN \u0026 MODES)  \u2500\u2500\u2500\u2500",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": true,
+      "dropdownLabel": "\u2500\u2500\u2500\u2500  CLIMATE \u0026 HVAC (TEMPS, FAN \u0026 MODES)  \u2500\u2500\u2500\u2500"
+    },
+    {
+      "key": "outside_temp",
+      "display": "Outside Ambient Temp (Auto \u00B0C / \u00B0F from Car)",
+      "defaultUnit": "",
+      "defaultMin": -30,
+      "defaultMax": 50,
+      "isHeader": false,
+      "dropdownLabel": "outside_temp \u2014 Outside Ambient Temp (Auto \u00B0C / \u00B0F from Car)"
+    },
+    {
+      "key": "outside_temp_f",
+      "display": "Outside Ambient Temp (Legacy Alias \u2014 Auto Car \u00B0C / \u00B0F)",
+      "defaultUnit": "",
+      "defaultMin": -20,
+      "defaultMax": 120,
+      "isHeader": false,
+      "dropdownLabel": "outside_temp_f \u2014 Outside Ambient Temp (Legacy Alias \u2014 Auto Car \u00B0C / \u00B0F)"
+    },
+    {
+      "key": "climate.on",
+      "display": "Climate Power (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.on \u2014 Climate Power (ON / OFF)"
+    },
+    {
+      "key": "climate.auto",
+      "display": "Climate AUTO Mode (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.auto \u2014 Climate AUTO Mode (ON / OFF)"
+    },
+    {
+      "key": "climate.auto_level",
+      "display": "Climate AUTO Intensity Step (0-3)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 3,
+      "isHeader": false,
+      "dropdownLabel": "climate.auto_level \u2014 Climate AUTO Intensity Step (0-3)"
+    },
+    {
+      "key": "climate.ac",
+      "display": "Climate A/C State (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.ac \u2014 Climate A/C State (ON / OFF)"
+    },
+    {
+      "key": "climate.heat",
+      "display": "Cabin Heater HEAT State (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.heat \u2014 Cabin Heater HEAT State (ON / OFF)"
+    },
+    {
+      "key": "climate.temp_unit",
+      "display": "HVAC Display Temp Unit (C / F)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.temp_unit \u2014 HVAC Display Temp Unit (C / F)"
+    },
+    {
+      "key": "climate.driver_temp",
+      "display": "Driver Climate Target Temp (Auto \u00B0C / \u00B0F from Car)",
+      "defaultUnit": "",
+      "defaultMin": 60,
+      "defaultMax": 90,
+      "isHeader": false,
+      "dropdownLabel": "climate.driver_temp \u2014 Driver Climate Target Temp (Auto \u00B0C / \u00B0F from Car)"
+    },
+    {
+      "key": "climate.passenger_temp",
+      "display": "Passenger Climate Target Temp (Auto \u00B0C / \u00B0F from Car)",
+      "defaultUnit": "",
+      "defaultMin": 60,
+      "defaultMax": 90,
+      "isHeader": false,
+      "dropdownLabel": "climate.passenger_temp \u2014 Passenger Climate Target Temp (Auto \u00B0C / \u00B0F from Car)"
+    },
+    {
+      "key": "climate.fan_speed",
+      "display": "Climate Blower Fan Speed (0-8)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 8,
+      "isHeader": false,
+      "dropdownLabel": "climate.fan_speed \u2014 Climate Blower Fan Speed (0-8)"
+    },
+    {
+      "key": "climate.vent_mode",
+      "display": "Climate Air Vent Mode",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 10,
+      "isHeader": false,
+      "dropdownLabel": "climate.vent_mode \u2014 Climate Air Vent Mode"
+    },
+    {
+      "key": "climate.recirc",
+      "display": "Air Recirculation (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.recirc \u2014 Air Recirculation (ON / OFF)"
+    },
+    {
+      "key": "climate.sync",
+      "display": "Dual-Zone Temp SYNC (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.sync \u2014 Dual-Zone Temp SYNC (ON / OFF)"
+    },
+    {
+      "key": "climate.driver_only",
+      "display": "Climate Driver Only (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.driver_only \u2014 Climate Driver Only (ON / OFF)"
+    },
+    {
+      "key": "climate.front_defrost",
+      "display": "Front Windshield Defrost (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.front_defrost \u2014 Front Windshield Defrost (ON / OFF)"
+    },
+    {
+      "key": "climate.rear_on",
+      "display": "Rear Climate Zone Power (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.rear_on \u2014 Rear Climate Zone Power (ON / OFF)"
+    },
+    {
+      "key": "climate.rear_lock",
+      "display": "Rear Climate Controls Lock (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.rear_lock \u2014 Rear Climate Controls Lock (ON / OFF)"
+    },
+    {
+      "key": "climate.air_clean",
+      "display": "Air Cleaning Ionizer (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.air_clean \u2014 Air Cleaning Ionizer (ON / OFF)"
+    },
+    {
+      "key": "climate.smart_vent",
+      "display": "Smart Ventilation (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.smart_vent \u2014 Smart Ventilation (ON / OFF)"
+    },
+    {
+      "key": "climate.auto_defog",
+      "display": "Auto Windshield Defog (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.auto_defog \u2014 Auto Windshield Defog (ON / OFF)"
+    },
+    {
+      "key": "climate.after_blow",
+      "display": "After-Blow Evaporator Fan (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "climate.after_blow \u2014 After-Blow Evaporator Fan (ON / OFF)"
+    },
+    {
+      "key": "",
+      "display": "\u2500\u2500\u2500\u2500  SEATS, STEERING WHEEL \u0026 DEFOGGER  \u2500\u2500\u2500\u2500",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": true,
+      "dropdownLabel": "\u2500\u2500\u2500\u2500  SEATS, STEERING WHEEL \u0026 DEFOGGER  \u2500\u2500\u2500\u2500"
+    },
+    {
+      "key": "seat_heat.driver",
+      "display": "Driver Seat Heat (0-3)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 3,
+      "isHeader": false,
+      "dropdownLabel": "seat_heat.driver \u2014 Driver Seat Heat (0-3)"
+    },
+    {
+      "key": "seat_heat.passenger",
+      "display": "Passenger Seat Heat (0-3)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 3,
+      "isHeader": false,
+      "dropdownLabel": "seat_heat.passenger \u2014 Passenger Seat Heat (0-3)"
+    },
+    {
+      "key": "seat_heat.rear_left",
+      "display": "Rear Left Seat Heat (0-3)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 3,
+      "isHeader": false,
+      "dropdownLabel": "seat_heat.rear_left \u2014 Rear Left Seat Heat (0-3)"
+    },
+    {
+      "key": "seat_heat.rear_right",
+      "display": "Rear Right Seat Heat (0-3)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 3,
+      "isHeader": false,
+      "dropdownLabel": "seat_heat.rear_right \u2014 Rear Right Seat Heat (0-3)"
+    },
+    {
+      "key": "seat_vent.driver",
+      "display": "Driver Seat Vent (0-3)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 3,
+      "isHeader": false,
+      "dropdownLabel": "seat_vent.driver \u2014 Driver Seat Vent (0-3)"
+    },
+    {
+      "key": "seat_vent.passenger",
+      "display": "Passenger Seat Vent (0-3)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 3,
+      "isHeader": false,
+      "dropdownLabel": "seat_vent.passenger \u2014 Passenger Seat Vent (0-3)"
+    },
+    {
+      "key": "wheel_heat",
+      "display": "Steering Wheel Heat (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "wheel_heat \u2014 Steering Wheel Heat (ON / OFF)"
+    },
+    {
+      "key": "defogger",
+      "display": "Rear Defogger (ON / OFF)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "defogger \u2014 Rear Defogger (ON / OFF)"
+    },
+    {
+      "key": "",
+      "display": "\u2500\u2500\u2500\u2500  DOORS, LOCKS, TRUNK/HATCH \u0026 WINDOWS  \u2500\u2500\u2500\u2500",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": true,
+      "dropdownLabel": "\u2500\u2500\u2500\u2500  DOORS, LOCKS, TRUNK/HATCH \u0026 WINDOWS  \u2500\u2500\u2500\u2500"
+    },
+    {
+      "key": "door.lock_state",
+      "display": "All Doors Lock Status (LOCKED / UNLOCKED)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "door.lock_state \u2014 All Doors Lock Status (LOCKED / UNLOCKED)"
+    },
+    {
+      "key": "door.any_open",
+      "display": "Any Door Open (ALL CLOSED / DOOR OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "door.any_open \u2014 Any Door Open (ALL CLOSED / DOOR OPEN)"
+    },
+    {
+      "key": "door.fl",
+      "display": "Front-Left Door (CLOSED / OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "door.fl \u2014 Front-Left Door (CLOSED / OPEN)"
+    },
+    {
+      "key": "door.fr",
+      "display": "Front-Right Door (CLOSED / OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "door.fr \u2014 Front-Right Door (CLOSED / OPEN)"
+    },
+    {
+      "key": "door.rl",
+      "display": "Rear-Left Door (CLOSED / OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "door.rl \u2014 Rear-Left Door (CLOSED / OPEN)"
+    },
+    {
+      "key": "door.rr",
+      "display": "Rear-Right Door (CLOSED / OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "door.rr \u2014 Rear-Right Door (CLOSED / OPEN)"
+    },
+    {
+      "key": "door.lock.fl",
+      "display": "Front-Left Door Lock (LOCKED / UNLOCKED)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "door.lock.fl \u2014 Front-Left Door Lock (LOCKED / UNLOCKED)"
+    },
+    {
+      "key": "door.lock.fr",
+      "display": "Front-Right Door Lock (LOCKED / UNLOCKED)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "door.lock.fr \u2014 Front-Right Door Lock (LOCKED / UNLOCKED)"
+    },
+    {
+      "key": "door.lock.rl",
+      "display": "Rear-Left Door Lock (LOCKED / UNLOCKED)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "door.lock.rl \u2014 Rear-Left Door Lock (LOCKED / UNLOCKED)"
+    },
+    {
+      "key": "door.lock.rr",
+      "display": "Rear-Right Door Lock (LOCKED / UNLOCKED)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "door.lock.rr \u2014 Rear-Right Door Lock (LOCKED / UNLOCKED)"
+    },
+    {
+      "key": "trunk.open",
+      "display": "Trunk / Liftgate State (CLOSED / OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "trunk.open \u2014 Trunk / Liftgate State (CLOSED / OPEN)"
+    },
+    {
+      "key": "trunk.ptg_state",
+      "display": "Power Tailgate Open Flag (CLOSED / OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "trunk.ptg_state \u2014 Power Tailgate Open Flag (CLOSED / OPEN)"
+    },
+    {
+      "key": "charge_door.open",
+      "display": "EV Charge Port Door (CLOSED / OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "charge_door.open \u2014 EV Charge Port Door (CLOSED / OPEN)"
+    },
+    {
+      "key": "hood.open",
+      "display": "Hood / Frunk State (CLOSED / OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "hood.open \u2014 Hood / Frunk State (CLOSED / OPEN)"
+    },
+    {
+      "key": "window.fl",
+      "display": "Front-Left Window (CLOSED / OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "window.fl \u2014 Front-Left Window (CLOSED / OPEN)"
+    },
+    {
+      "key": "window.fr",
+      "display": "Front-Right Window (CLOSED / OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "window.fr \u2014 Front-Right Window (CLOSED / OPEN)"
+    },
+    {
+      "key": "window.rl",
+      "display": "Rear-Left Window (CLOSED / OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "window.rl \u2014 Rear-Left Window (CLOSED / OPEN)"
+    },
+    {
+      "key": "window.rr",
+      "display": "Rear-Right Window (CLOSED / OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "window.rr \u2014 Rear-Right Window (CLOSED / OPEN)"
+    },
+    {
+      "key": "sunroof.open",
+      "display": "Sunroof State (CLOSED / OPEN)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "sunroof.open \u2014 Sunroof State (CLOSED / OPEN)"
+    },
+    {
+      "key": "",
+      "display": "\u2500\u2500\u2500\u2500  NOW PLAYING \u0026 MEDIA METADATA  \u2500\u2500\u2500\u2500",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": true,
+      "dropdownLabel": "\u2500\u2500\u2500\u2500  NOW PLAYING \u0026 MEDIA METADATA  \u2500\u2500\u2500\u2500"
+    },
+    {
+      "key": "media.title",
+      "display": "Now Playing Track / Station Title",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "media.title \u2014 Now Playing Track / Station Title"
+    },
+    {
+      "key": "media.artist",
+      "display": "Now Playing Artist / Station Info",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "media.artist \u2014 Now Playing Artist / Station Info"
+    },
+    {
+      "key": "media.album",
+      "display": "Now Playing Album / Category",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "media.album \u2014 Now Playing Album / Category"
+    },
+    {
+      "key": "media.source",
+      "display": "Active Media Source (CarPlay / AA / BT / Radio / SXM)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "media.source \u2014 Active Media Source (CarPlay / AA / BT / Radio / SXM)"
+    },
+    {
+      "key": "media.state",
+      "display": "Playback State Text (PLAYING / PAUSED / IDLE)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "media.state \u2014 Playback State Text (PLAYING / PAUSED / IDLE)"
+    },
+    {
+      "key": "media.playing",
+      "display": "Playback Active Flag (PLAYING / PAUSED; swaps play/pause icon)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "media.playing \u2014 Playback Active Flag (PLAYING / PAUSED; swaps play/pause icon)"
+    },
+    {
+      "key": "media.progress",
+      "display": "Track Playback Progress (%)",
+      "defaultUnit": "%",
+      "defaultMin": 0,
+      "defaultMax": 100,
+      "isHeader": false,
+      "dropdownLabel": "media.progress \u2014 Track Playback Progress (%)"
+    },
+    {
+      "key": "media.elapsed",
+      "display": "Track Elapsed Time (m:ss or LIVE)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "media.elapsed \u2014 Track Elapsed Time (m:ss or LIVE)"
+    },
+    {
+      "key": "media.duration",
+      "display": "Track Total Duration (m:ss or LIVE)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "media.duration \u2014 Track Total Duration (m:ss or LIVE)"
+    },
+    {
+      "key": "media.art",
+      "display": "Live Album Artwork (use on image widget with fallback icon)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "media.art \u2014 Live Album Artwork (use on image widget with fallback icon)"
+    },
+    {
+      "key": "",
+      "display": "\u2500\u2500\u2500\u2500  AUDIO, TIRES, 12V \u0026 ENERGY DRAW  \u2500\u2500\u2500\u2500",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": true,
+      "dropdownLabel": "\u2500\u2500\u2500\u2500  AUDIO, TIRES, 12V \u0026 ENERGY DRAW  \u2500\u2500\u2500\u2500"
+    },
+    {
+      "key": "audio.volume",
+      "display": "Active Audio Volume Level",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 45,
+      "isHeader": false,
+      "dropdownLabel": "audio.volume \u2014 Active Audio Volume Level"
+    },
+    {
+      "key": "audio.muted",
+      "display": "Audio Mute Status (MUTED / ACTIVE)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "audio.muted \u2014 Audio Mute Status (MUTED / ACTIVE)"
+    },
+    {
+      "key": "battery12v.soc",
+      "display": "12V Aux Battery State of Charge (%)",
+      "defaultUnit": "%",
+      "defaultMin": 0,
+      "defaultMax": 100,
+      "isHeader": false,
+      "dropdownLabel": "battery12v.soc \u2014 12V Aux Battery State of Charge (%)"
+    },
+    {
+      "key": "battery12v.saver",
+      "display": "Aux 12V Battery Saver Flag",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "battery12v.saver \u2014 Aux 12V Battery Saver Flag"
+    },
+    {
+      "key": "tyre.fl_status",
+      "display": "Front-Left Tire Status (OK / LOW)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "tyre.fl_status \u2014 Front-Left Tire Status (OK / LOW)"
+    },
+    {
+      "key": "tyre.fr_status",
+      "display": "Front-Right Tire Status (OK / LOW)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "tyre.fr_status \u2014 Front-Right Tire Status (OK / LOW)"
+    },
+    {
+      "key": "tyre.rl_status",
+      "display": "Rear-Left Tire Status (OK / LOW)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "tyre.rl_status \u2014 Rear-Left Tire Status (OK / LOW)"
+    },
+    {
+      "key": "tyre.rr_status",
+      "display": "Rear-Right Tire Status (OK / LOW)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "tyre.rr_status \u2014 Rear-Right Tire Status (OK / LOW)"
+    },
+    {
+      "key": "tyre.fl_psi",
+      "display": "Front-Left Tire Pressure (Live PSI while rolling; OK/LOW parked)",
+      "defaultUnit": "psi",
+      "defaultMin": 0,
+      "defaultMax": 60,
+      "isHeader": false,
+      "dropdownLabel": "tyre.fl_psi \u2014 Front-Left Tire Pressure (Live PSI while rolling; OK/LOW parked)"
+    },
+    {
+      "key": "tyre.fr_psi",
+      "display": "Front-Right Tire Pressure (Live PSI while rolling; OK/LOW parked)",
+      "defaultUnit": "psi",
+      "defaultMin": 0,
+      "defaultMax": 60,
+      "isHeader": false,
+      "dropdownLabel": "tyre.fr_psi \u2014 Front-Right Tire Pressure (Live PSI while rolling; OK/LOW parked)"
+    },
+    {
+      "key": "tyre.rl_psi",
+      "display": "Rear-Left Tire Pressure (Live PSI while rolling; OK/LOW parked)",
+      "defaultUnit": "psi",
+      "defaultMin": 0,
+      "defaultMax": 60,
+      "isHeader": false,
+      "dropdownLabel": "tyre.rl_psi \u2014 Rear-Left Tire Pressure (Live PSI while rolling; OK/LOW parked)"
+    },
+    {
+      "key": "tyre.rr_psi",
+      "display": "Rear-Right Tire Pressure (Live PSI while rolling; OK/LOW parked)",
+      "defaultUnit": "psi",
+      "defaultMin": 0,
+      "defaultMax": 60,
+      "isHeader": false,
+      "dropdownLabel": "tyre.rr_psi \u2014 Rear-Right Tire Pressure (Live PSI while rolling; OK/LOW parked)"
+    },
+    {
+      "key": "energy.drivetrain_kw",
+      "display": "Drivetrain Power Draw (kW)",
+      "defaultUnit": "kW",
+      "defaultMin": 0,
+      "defaultMax": 250,
+      "isHeader": false,
+      "dropdownLabel": "energy.drivetrain_kw \u2014 Drivetrain Power Draw (kW)"
+    },
+    {
+      "key": "energy.climate_kw",
+      "display": "Climate Power Draw (kW)",
+      "defaultUnit": "kW",
+      "defaultMin": 0,
+      "defaultMax": 10,
+      "isHeader": false,
+      "dropdownLabel": "energy.climate_kw \u2014 Climate Power Draw (kW)"
+    },
+    {
+      "key": "energy.electronics_w",
+      "display": "Electronics Load (W)",
+      "defaultUnit": "W",
+      "defaultMin": 0,
+      "defaultMax": 1500,
+      "isHeader": false,
+      "dropdownLabel": "energy.electronics_w \u2014 Electronics Load (W)"
+    },
+    {
+      "key": "energy.care_kw",
+      "display": "Battery Care Power Draw (kW)",
+      "defaultUnit": "kW",
+      "defaultMin": 0,
+      "defaultMax": 10,
+      "isHeader": false,
+      "dropdownLabel": "energy.care_kw \u2014 Battery Care Power Draw (kW)"
+    },
+    {
+      "key": "profile.name",
+      "display": "Active Car Driver Profile Name (e.g. Alex / Driver 1 / Guest)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 1,
+      "isHeader": false,
+      "dropdownLabel": "profile.name \u2014 Active Car Driver Profile Name (e.g. Alex / Driver 1 / Guest)"
+    },
+    {
+      "key": "profile.id",
+      "display": "Active Car Driver Profile ID (1 / 2 / 0)",
+      "defaultUnit": "",
+      "defaultMin": 0,
+      "defaultMax": 3,
+      "isHeader": false,
+      "dropdownLabel": "profile.id \u2014 Active Car Driver Profile ID (1 / 2 / 0)"
+    }
+  ],
+  "fontPresets": [
+    "",
+    "sans-serif",
+    "sans-serif-light",
+    "sans-serif-thin",
+    "sans-serif-condensed",
+    "serif",
+    "monospace"
+  ],
+  "widgetKinds": [
+    "text",
+    "progress_bar",
+    "soc_ring",
+    "icon",
+    "image",
+    "clock",
+    "telemetry_badge",
+    "switcher_status",
+    "action_pill",
+    "ev_hero",
+    "tile",
+    "page_indicator",
+    "label",
+    "divider",
+    "spacer"
+  ],
+  "backgroundTypes": [
+    "animated_aurora",
+    "animated_grid",
+    "animated_mesh",
+    "animated_frames",
+    "animated_gif",
+    "bitmap",
+    "gradient",
+    "solid"
+  ],
+  "idleEffects": [
+    "none",
+    "pulse",
+    "breathe",
+    "float",
+    "shimmer",
+    "glow",
+    "border_glow",
+    "ev_reactive"
+  ],
+  "appSearchHelpText": "Use Action Type = launch_search to launch NEMESIS apps, sideloaded APKs, or future apps that Studio doesn\u0027t have a built-in preset for.\n\nWHAT TO ENTER IN THE CMD / APP SEARCH FIELD:\n  \u2022 App display name:          Battery Watchdog\n  \u2022 Partial keyword:           precondition\n  \u2022 NEMESIS package ID:        plex.nemesis\n  \u2022 Android package name:      com.paytondev.precondition\n  \u2022 Comma-separated fallbacks: Precondition, Battery Warmup, com.paytondev.precondition\n  \u2022 Driver-chosen custom slot: slot:1   (or slot:my_app)\n\nHOW THE HEADUNIT SEARCHES WHEN TAPPED:\nThe launcher scans all installed NEMESIS packages (/data/nemesis/apps), HMG-API mods, Android launcher apps, and OEM shortcuts on that specific car, ranking matches in priority order:\n  1. Exact Android package name, pkg/class, or NEMESIS ID\n  2. Exact app display name (case-insensitive)\n  3. Exact compact match (ignoring spaces, dashes, underscores \u2014 e.g. \u0022batterywatchdog\u0022 matches \u0022Battery Watchdog\u0022)\n  4. Starts-with match on name, NEMESIS ID, or package\n  5. Contains / substring match\n\nON-CAR APP PICKER \u0026 REBINDING:\n  \u2022 Custom slots (slot:1, slot:2, etc.): The first time the driver taps the button in the car, an app picker pops up showing all installed NEMESIS, Android, and OEM apps. Their choice is saved locally on the headunit.\n  \u2022 Unmatched search: If no installed app matches your query, the headunit automatically offers the app picker so the driver can bind the right app.\n  \u2022 Long-press anytime: Holding down any launch_search button on the headunit opens the picker to rebind or clear its saved app.\n\nTIP: If you already know an app\u0027s exact package name, Action Type = launch with Package filled in also works directly.",
+  "templates": [
+    {
+      "formatVersion": 2,
+      "id": "new",
+      "name": "Theme",
+      "author": "Gen5W Studio",
+      "version": "1.0.0",
+      "revision": 1,
+      "category": "EV \u0026 Telemetry",
+      "referenceWidth": 1920,
+      "referenceHeight": 720,
+      "tokens": {
+        "showSystemBar": false,
+        "soundMode": "system",
+        "speedUnit": "mph",
+        "tempUnit": "F",
+        "cornerRadiusPx": 22,
+        "accentColor": "#FF38BDF8",
+        "okColor": "#FF10B981",
+        "warnColor": "#FFF59E0B",
+        "dangerColor": "#FFEF4444"
+      },
+      "background": {
+        "type": "gradient",
+        "primaryColor": "#FF0A0F17",
+        "secondaryColor": "#FF121C2D",
+        "accentColor": "#FF38BDF8",
+        "secondaryAccentColor": "#FF10B981",
+        "dimColor": "#44060B12",
+        "fps": 16,
+        "speed": 1
+      },
+      "root": {
+        "id": "canvas_root",
+        "type": "panel",
+        "layout": "freeform",
+        "style": {
+          "transparent": true
+        },
+        "children": [
+          {
+            "id": "ff_themes",
+            "kind": "action_pill",
+            "bounds": [
+              1310,
+              24,
+              220,
+              68
+            ],
+            "title": "ThemePacks",
+            "icon": "icons/home.svg",
+            "style": {
+              "bgColor": "#BB0E3B3E",
+              "borderColor": "#8810B981",
+              "cornerRadiusPx": 16,
+              "iconSizePx": 28,
+              "titleSizePx": 18
+            },
+            "action": {
+              "type": "open_themes"
+            }
+          },
+          {
+            "id": "ff_switcher",
+            "kind": "switcher_status",
+            "bounds": [
+              1550,
+              24,
+              330,
+              68
+            ],
+            "title": "SWITCHER",
+            "style": {
+              "bgColor": "#CC122840",
+              "borderColor": "#8838BDF8",
+              "cornerRadiusPx": 16,
+              "titleSizePx": 18,
+              "subtitleSizePx": 13
+            },
+            "action": {
+              "type": "open_switcher"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "formatVersion": 2,
+      "id": "new",
+      "name": "Theme",
+      "author": "Gen5W Studio",
+      "version": "1.0.0",
+      "revision": 1,
+      "category": "EV \u0026 Telemetry",
+      "referenceWidth": 1920,
+      "referenceHeight": 720,
+      "tokens": {
+        "showSystemBar": false,
+        "soundMode": "system",
+        "speedUnit": "mph",
+        "tempUnit": "F",
+        "cornerRadiusPx": 22,
+        "accentColor": "#FF38BDF8",
+        "okColor": "#FF10B981",
+        "warnColor": "#FFF59E0B",
+        "dangerColor": "#FFEF4444"
+      },
+      "background": {
+        "type": "gradient",
+        "primaryColor": "#FF0A0F17",
+        "secondaryColor": "#FF121C2D",
+        "accentColor": "#FF38BDF8",
+        "secondaryAccentColor": "#FF10B981",
+        "dimColor": "#44060B12",
+        "fps": 16,
+        "speed": 1
+      },
+      "root": {
+        "id": "grid_root",
+        "type": "panel",
+        "layout": "flex_col",
+        "gapPx": 14,
+        "paddingPx": [
+          24,
+          16,
+          24,
+          16
+        ],
+        "style": {
+          "transparent": true
+        },
+        "children": [
+          {
+            "id": "minimal_bar",
+            "type": "panel",
+            "layout": "flex_row",
+            "gapPx": 10,
+            "height": 62,
+            "style": {
+              "transparent": true
+            },
+            "children": [
+              {
+                "id": "bar_spacer",
+                "kind": "spacer",
+                "flexWeight": 1,
+                "style": {}
+              },
+              {
+                "id": "bar_themes",
+                "kind": "action_pill",
+                "width": 200,
+                "title": "ThemePacks",
+                "icon": "icons/home.svg",
+                "style": {
+                  "bgColor": "#BB0E3B3E",
+                  "borderColor": "#8810B981",
+                  "cornerRadiusPx": 14,
+                  "iconSizePx": 24,
+                  "titleSizePx": 16
+                },
+                "action": {
+                  "type": "open_themes"
+                }
+              },
+              {
+                "id": "bar_switcher",
+                "kind": "switcher_status",
+                "width": 300,
+                "title": "SWITCHER",
+                "style": {
+                  "bgColor": "#CC122840",
+                  "borderColor": "#8838BDF8",
+                  "cornerRadiusPx": 14,
+                  "titleSizePx": 16,
+                  "subtitleSizePx": 12
+                },
+                "action": {
+                  "type": "open_switcher"
+                }
+              }
+            ]
+          },
+          {
+            "id": "main_grid",
+            "type": "panel",
+            "layout": "grid",
+            "columns": 4,
+            "rows": 2,
+            "gapPx": 14,
+            "paddingPx": [
+              10,
+              10,
+              10,
+              10
+            ],
+            "flexWeight": 1,
+            "style": {
+              "bgColor": "#220D1A2B",
+              "borderColor": "#3338BDF8",
+              "cornerRadiusPx": 22
+            },
+            "children": []
+          }
+        ]
+      }
+    },
+    {
+      "formatVersion": 2,
+      "id": "new",
+      "name": "Theme",
+      "author": "Gen5W Studio",
+      "version": "1.0.0",
+      "revision": 1,
+      "category": "EV \u0026 Telemetry",
+      "referenceWidth": 1920,
+      "referenceHeight": 720,
+      "tokens": {
+        "showSystemBar": false,
+        "soundMode": "system",
+        "speedUnit": "mph",
+        "tempUnit": "F",
+        "cornerRadiusPx": 22,
+        "accentColor": "#FF38BDF8",
+        "okColor": "#FF10B981",
+        "warnColor": "#FFF59E0B",
+        "dangerColor": "#FFEF4444"
+      },
+      "background": {
+        "type": "gradient",
+        "primaryColor": "#FF0A0F17",
+        "secondaryColor": "#FF121C2D",
+        "accentColor": "#FF38BDF8",
+        "secondaryAccentColor": "#FF10B981",
+        "dimColor": "#44060B12",
+        "fps": 16,
+        "speed": 1
+      },
+      "root": {
+        "id": "pages_root",
+        "type": "panel",
+        "layout": "flex_col",
+        "gapPx": 12,
+        "paddingPx": [
+          24,
+          14,
+          24,
+          14
+        ],
+        "style": {
+          "transparent": true
+        },
+        "children": [
+          {
+            "id": "minimal_bar",
+            "type": "panel",
+            "layout": "flex_row",
+            "gapPx": 10,
+            "height": 62,
+            "style": {
+              "transparent": true
+            },
+            "children": [
+              {
+                "id": "bar_spacer",
+                "kind": "spacer",
+                "flexWeight": 1,
+                "style": {}
+              },
+              {
+                "id": "bar_themes",
+                "kind": "action_pill",
+                "width": 200,
+                "title": "ThemePacks",
+                "icon": "icons/home.svg",
+                "style": {
+                  "bgColor": "#BB0E3B3E",
+                  "borderColor": "#8810B981",
+                  "cornerRadiusPx": 14,
+                  "iconSizePx": 24,
+                  "titleSizePx": 16
+                },
+                "action": {
+                  "type": "open_themes"
+                }
+              },
+              {
+                "id": "bar_switcher",
+                "kind": "switcher_status",
+                "width": 300,
+                "title": "SWITCHER",
+                "style": {
+                  "bgColor": "#CC122840",
+                  "borderColor": "#8838BDF8",
+                  "cornerRadiusPx": 14,
+                  "titleSizePx": 16,
+                  "subtitleSizePx": 12
+                },
+                "action": {
+                  "type": "open_switcher"
+                }
+              }
+            ]
+          },
+          {
+            "id": "theme_pager",
+            "type": "panel",
+            "layout": "pager",
+            "showDots": true,
+            "flexWeight": 1,
+            "style": {
+              "transparent": true
+            },
+            "children": [
+              {
+                "id": "page_1",
+                "type": "panel",
+                "layout": "grid",
+                "pageTitle": "Page 1",
+                "columns": 4,
+                "rows": 2,
+                "gapPx": 14,
+                "style": {
+                  "bgColor": "#180D1A2B",
+                  "borderColor": "#2838BDF8",
+                  "cornerRadiusPx": 20
+                },
+                "children": []
+              },
+              {
+                "id": "page_2",
+                "type": "panel",
+                "layout": "grid",
+                "pageTitle": "Page 2",
+                "columns": 4,
+                "rows": 2,
+                "gapPx": 14,
+                "style": {
+                  "bgColor": "#180D1A2B",
+                  "borderColor": "#2838BDF8",
+                  "cornerRadiusPx": 20
+                },
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "formatVersion": 2,
+      "id": "new",
+      "name": "Theme",
+      "author": "Gen5W Studio",
+      "version": "1.0.0",
+      "revision": 1,
+      "category": "EV \u0026 Telemetry",
+      "referenceWidth": 1920,
+      "referenceHeight": 720,
+      "tokens": {
+        "showSystemBar": false,
+        "soundMode": "system",
+        "speedUnit": "mph",
+        "tempUnit": "F",
+        "cornerRadiusPx": 22,
+        "accentColor": "#FF38BDF8",
+        "okColor": "#FF10B981",
+        "warnColor": "#FFF59E0B",
+        "dangerColor": "#FFEF4444"
+      },
+      "background": {
+        "type": "animated_aurora",
+        "primaryColor": "#FF070D18",
+        "secondaryColor": "#FF10233F",
+        "accentColor": "#FF38BDF8",
+        "secondaryAccentColor": "#FF10B981",
+        "dimColor": "#44060B12",
+        "fps": 16,
+        "speed": 1
+      },
+      "root": {
+        "id": "freeform_root",
+        "type": "panel",
+        "layout": "freeform",
+        "style": {
+          "transparent": true
+        },
+        "children": [
+          {
+            "id": "ff_clock",
+            "kind": "clock",
+            "bounds": [
+              36,
+              26,
+              280,
+              96
+            ],
+            "style": {
+              "transparent": true,
+              "titleSizePx": 40,
+              "subtitleSizePx": 18
+            }
+          },
+          {
+            "id": "ff_hv_ring",
+            "kind": "soc_ring",
+            "bounds": [
+              36,
+              146,
+              280,
+              320
+            ],
+            "title": "HV Battery",
+            "subtitle": "EV Screen",
+            "telemetryKey": "hv_soc",
+            "style": {
+              "bgColor": "#D4111D2D",
+              "borderColor": "#5538BDF8",
+              "accentColor": "#FF38BDF8",
+              "cornerRadiusPx": 24,
+              "iconSizePx": 148
+            },
+            "action": {
+              "type": "preset",
+              "cmd": "ev"
+            }
+          },
+          {
+            "id": "ff_climate",
+            "kind": "tile",
+            "bounds": [
+              344,
+              146,
+              360,
+              210
+            ],
+            "title": "Climate",
+            "subtitle": "HVAC \u0026 Defog",
+            "icon": "icons/climate.svg",
+            "style": {
+              "bgColor": "#D4111D2D",
+              "borderColor": "#5560A5FA",
+              "cornerRadiusPx": 22
+            },
+            "action": {
+              "type": "launch_climate"
+            }
+          },
+          {
+            "id": "ff_navi",
+            "kind": "tile",
+            "bounds": [
+              724,
+              146,
+              360,
+              210
+            ],
+            "title": "Navigation",
+            "subtitle": "Map \u0026 Guidance",
+            "icon": "icons/navi.svg",
+            "style": {
+              "bgColor": "#D4111D2D",
+              "borderColor": "#5534D399",
+              "cornerRadiusPx": 22
+            },
+            "action": {
+              "type": "preset",
+              "cmd": "navi"
+            }
+          },
+          {
+            "id": "ff_themes",
+            "kind": "action_pill",
+            "bounds": [
+              36,
+              610,
+              230,
+              74
+            ],
+            "title": "ThemePacks",
+            "icon": "icons/home.svg",
+            "style": {
+              "bgColor": "#BB0E3B3E",
+              "borderColor": "#8810B981",
+              "cornerRadiusPx": 16,
+              "iconSizePx": 30,
+              "titleSizePx": 19
+            },
+            "action": {
+              "type": "open_themes"
+            }
+          },
+          {
+            "id": "ff_switcher",
+            "kind": "switcher_status",
+            "bounds": [
+              1550,
+              26,
+              330,
+              76
+            ],
+            "title": "SWITCHER",
+            "style": {
+              "bgColor": "#CC122840",
+              "borderColor": "#8838BDF8",
+              "cornerRadiusPx": 16,
+              "titleSizePx": 18,
+              "subtitleSizePx": 13
+            },
+            "action": {
+              "type": "open_switcher"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "panels": [
+    {
+      "id": "ev_panel_b175",
+      "type": "panel",
+      "layout": "flex_col",
+      "gapPx": 12,
+      "width": 520,
+      "style": {
+        "bgColor": "#D60F1928",
+        "bgEndColor": "#D8132640",
+        "gradientAngle": 135,
+        "pressedColor": "#EE182B44",
+        "borderColor": "#5538BDF8",
+        "accentColor": "#FF38BDF8",
+        "borderWidthPx": 2,
+        "cornerRadiusPx": 24,
+        "paddingPx": [
+          24,
+          20,
+          24,
+          20
+        ]
+      },
+      "action": {
+        "type": "preset",
+        "cmd": "ev"
+      },
+      "children": [
+        {
+          "id": "ev_hdr_0c74",
+          "type": "panel",
+          "layout": "flex_row",
+          "gapPx": 12,
+          "height": 52,
+          "style": {
+            "transparent": true
+          },
+          "children": [
+            {
+              "id": "ev_ic_8ac1",
+              "kind": "icon",
+              "width": 44,
+              "height": 44,
+              "icon": "icons/ev.svg",
+              "style": {
+                "transparent": true,
+                "iconSizePx": 42
+              }
+            },
+            {
+              "id": "ev_titles_8ba6",
+              "type": "panel",
+              "layout": "flex_col",
+              "gapPx": 2,
+              "flexWeight": 1,
+              "style": {
+                "transparent": true
+              },
+              "children": [
+                {
+                  "id": "ev_lbl_f4f1",
+                  "kind": "text",
+                  "title": "EV TELEMETRY",
+                  "style": {
+                    "transparent": true,
+                    "textColor": "#FFF1F5F9",
+                    "titleSizePx": 20,
+                    "fontWeight": "bold"
+                  }
+                },
+                {
+                  "id": "ev_sub_0d9b",
+                  "kind": "text",
+                  "title": "{hv.ready} \u2022 {charging}",
+                  "telemetryKey": "charging",
+                  "style": {
+                    "transparent": true,
+                    "textColor": "#FF38BDF8",
+                    "titleSizePx": 14
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "ev_soc_txt_f279",
+          "kind": "text",
+          "title": "{value}",
+          "telemetryKey": "hv.soc",
+          "style": {
+            "transparent": true,
+            "textColor": "#FFFFFFFF",
+            "titleSizePx": 80,
+            "fontFamily": "sans-serif-condensed",
+            "fontWeight": "bold"
+          }
+        },
+        {
+          "id": "ev_soc_bar_1ca2",
+          "kind": "progress_bar",
+          "height": 22,
+          "telemetryKey": "hv.soc",
+          "minValue": 0,
+          "maxValue": 100,
+          "style": {
+            "bgColor": "#55293B52",
+            "bgEndColor": "#FF10B981",
+            "accentColor": "#FF38BDF8",
+            "cornerRadiusPx": 11
+          }
+        },
+        {
+          "id": "ev_metrics_7281",
+          "type": "panel",
+          "layout": "flex_row",
+          "gapPx": 14,
+          "height": 36,
+          "style": {
+            "transparent": true
+          },
+          "children": [
+            {
+              "id": "ev_12v_7bbe",
+              "kind": "text",
+              "flexWeight": 1,
+              "title": "12V: {value}",
+              "telemetryKey": "battery12v.soc",
+              "style": {
+                "transparent": true,
+                "textColor": "#FF94A3B8",
+                "titleSizePx": 16
+              }
+            },
+            {
+              "id": "ev_temp_52f9",
+              "kind": "text",
+              "flexWeight": 1,
+              "title": "Pack: {value}",
+              "telemetryKey": "hv.battery_temp_min",
+              "style": {
+                "transparent": true,
+                "textColor": "#FF94A3B8",
+                "titleSizePx": 16
+              }
+            },
+            {
+              "id": "ev_ext_87db",
+              "kind": "text",
+              "flexWeight": 1,
+              "title": "Ext: {value}",
+              "telemetryKey": "outside_temp_f",
+              "style": {
+                "transparent": true,
+                "textColor": "#FF94A3B8",
+                "titleSizePx": 16
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tile_panel_0450",
+      "type": "panel",
+      "layout": "flex_col",
+      "gapPx": 8,
+      "style": {
+        "bgColor": "#D4111D2D",
+        "bgEndColor": "#D4162840",
+        "gradientAngle": 135,
+        "pressedColor": "#EE1C3352",
+        "borderColor": "#4438BDF8",
+        "accentColor": "#FF38BDF8",
+        "borderWidthPx": 2,
+        "cornerRadiusPx": 22,
+        "paddingPx": [
+          22,
+          18,
+          22,
+          18
+        ]
+      },
+      "action": {
+        "type": "preset",
+        "cmd": "ev"
+      },
+      "children": [
+        {
+          "id": "tile_ic_82a0",
+          "kind": "icon",
+          "width": 54,
+          "height": 54,
+          "icon": "icons/apps.svg",
+          "style": {
+            "transparent": true,
+            "iconSizePx": 54
+          }
+        },
+        {
+          "id": "tile_t_e29f",
+          "kind": "text",
+          "title": "Custom Tile",
+          "style": {
+            "transparent": true,
+            "textColor": "#FFF1F5F9",
+            "titleSizePx": 25,
+            "fontWeight": "bold"
+          }
+        },
+        {
+          "id": "tile_s_ba90",
+          "kind": "text",
+          "title": "Entire panel is tap action",
+          "style": {
+            "transparent": true,
+            "textColor": "#FF94A3B8",
+            "titleSizePx": 15
+          }
+        }
+      ]
+    },
+    {
+      "id": "pill_panel_1cdf",
+      "type": "panel",
+      "layout": "flex_row",
+      "gapPx": 10,
+      "flexWeight": 1,
+      "verticalAlign": "center",
+      "style": {
+        "bgColor": "#BB10243C",
+        "borderColor": "#6638BDF8",
+        "accentColor": "#FF38BDF8",
+        "borderWidthPx": 2,
+        "cornerRadiusPx": 16,
+        "paddingPx": [
+          14,
+          6,
+          14,
+          6
+        ]
+      },
+      "action": {
+        "type": "open_themes",
+        "cmd": ""
+      },
+      "children": [
+        {
+          "id": "pill_ic_4f19",
+          "kind": "icon",
+          "width": 28,
+          "height": 28,
+          "icon": "icons/home.svg",
+          "verticalAlign": "center",
+          "style": {
+            "transparent": true,
+            "iconSizePx": 28
+          }
+        },
+        {
+          "id": "pill_txt_4ca1",
+          "type": "panel",
+          "layout": "flex_col",
+          "flexWeight": 1,
+          "verticalAlign": "center",
+          "style": {
+            "transparent": true
+          },
+          "children": [
+            {
+              "id": "pill_t_a974",
+              "kind": "text",
+              "title": "Quick Action",
+              "style": {
+                "transparent": true,
+                "textColor": "#FFF1F5F9",
+                "titleSizePx": 18,
+                "fontWeight": "bold"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "np_card_f29b",
+      "type": "panel",
+      "layout": "flex_col",
+      "gapPx": 12,
+      "width": 420,
+      "height": 258,
+      "style": {
+        "bgColor": "#CC0B101A",
+        "bgEndColor": "#D4131E30",
+        "gradientAngle": 135,
+        "borderColor": "#4438BDF8",
+        "accentColor": "#FF38BDF8",
+        "borderWidthPx": 1,
+        "cornerRadiusPx": 22,
+        "paddingPx": [
+          18,
+          16,
+          18,
+          16
+        ]
+      },
+      "children": [
+        {
+          "id": "np_hdr_f29b",
+          "type": "panel",
+          "layout": "flex_row",
+          "gapPx": 14,
+          "height": 94,
+          "verticalAlign": "center",
+          "style": {
+            "transparent": true,
+            "paddingPx": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "action": {
+            "type": "preset",
+            "cmd": "media_open"
+          },
+          "children": [
+            {
+              "id": "np_art_f29b",
+              "kind": "image",
+              "width": 90,
+              "height": 90,
+              "icon": "icons/disc.svg",
+              "telemetryKey": "media.art",
+              "scaleType": "cover",
+              "style": {
+                "bgColor": "#AA152236",
+                "borderColor": "#447DD3FC",
+                "iconTint": "#FF7DD3FC",
+                "borderWidthPx": 1,
+                "cornerRadiusPx": 16,
+                "iconSizePx": 44,
+                "paddingPx": [
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "id": "np_meta_f29b",
+              "type": "panel",
+              "layout": "flex_col",
+              "gapPx": 3,
+              "flexWeight": 1,
+              "verticalAlign": "center",
+              "style": {
+                "transparent": true,
+                "paddingPx": [
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "children": [
+                {
+                  "id": "np_src_f29b",
+                  "kind": "text",
+                  "title": "{media.source}  \u2022  {media.state}",
+                  "telemetryKey": "media.source",
+                  "style": {
+                    "transparent": true,
+                    "textColor": "#FF38BDF8",
+                    "titleSizePx": 12,
+                    "fontWeight": "bold"
+                  }
+                },
+                {
+                  "id": "np_title_f29b",
+                  "kind": "text",
+                  "title": "{value}",
+                  "telemetryKey": "media.title",
+                  "style": {
+                    "transparent": true,
+                    "textColor": "#FFF8FAFC",
+                    "titleSizePx": 22,
+                    "fontWeight": "bold"
+                  }
+                },
+                {
+                  "id": "np_artist_f29b",
+                  "kind": "text",
+                  "title": "{value}",
+                  "telemetryKey": "media.artist",
+                  "style": {
+                    "transparent": true,
+                    "textColor": "#FF94A3B8",
+                    "titleSizePx": 15
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "np_prog_grp_f29b",
+          "type": "panel",
+          "layout": "flex_col",
+          "gapPx": 4,
+          "style": {
+            "transparent": true,
+            "paddingPx": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "children": [
+            {
+              "id": "np_bar_f29b",
+              "kind": "progress_bar",
+              "height": 8,
+              "telemetryKey": "media.progress",
+              "minValue": 0,
+              "maxValue": 100,
+              "style": {
+                "bgColor": "#44334155",
+                "bgEndColor": "#FF818CF8",
+                "accentColor": "#FF38BDF8",
+                "cornerRadiusPx": 4
+              }
+            },
+            {
+              "id": "np_times_f29b",
+              "type": "panel",
+              "layout": "flex_row",
+              "height": 18,
+              "verticalAlign": "center",
+              "style": {
+                "transparent": true,
+                "paddingPx": [
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "children": [
+                {
+                  "id": "np_elapsed_f29b",
+                  "kind": "text",
+                  "title": "{value}",
+                  "telemetryKey": "media.elapsed",
+                  "style": {
+                    "transparent": true,
+                    "textColor": "#FF94A3B8",
+                    "titleSizePx": 12
+                  }
+                },
+                {
+                  "id": "np_tspace_f29b",
+                  "kind": "spacer",
+                  "flexWeight": 1
+                },
+                {
+                  "id": "np_dur_f29b",
+                  "kind": "text",
+                  "title": "{value}",
+                  "telemetryKey": "media.duration",
+                  "style": {
+                    "transparent": true,
+                    "textColor": "#FF94A3B8",
+                    "titleSizePx": 12,
+                    "textAlign": "right"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "np_btns_f29b",
+          "type": "panel",
+          "layout": "flex_row",
+          "gapPx": 10,
+          "height": 52,
+          "verticalAlign": "center",
+          "style": {
+            "transparent": true,
+            "paddingPx": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "children": [
+            {
+              "id": "np_prev_f29b",
+              "kind": "icon",
+              "height": 50,
+              "flexWeight": 1,
+              "icon": "icons/skip_prev.svg",
+              "style": {
+                "bgColor": "#88162234",
+                "pressedColor": "#CC1E3A5F",
+                "borderColor": "#3394A3B8",
+                "iconTint": "#FFE2E8F0",
+                "borderWidthPx": 1,
+                "cornerRadiusPx": 14,
+                "iconSizePx": 24
+              },
+              "action": {
+                "type": "preset",
+                "cmd": "media_prev"
+              }
+            },
+            {
+              "id": "np_play_f29b",
+              "kind": "icon",
+              "height": 50,
+              "flexWeight": 1.35,
+              "icon": "icons/play.svg",
+              "telemetryKey": "media.playing",
+              "style": {
+                "bgColor": "#CC0284C7",
+                "bgEndColor": "#CC2563EB",
+                "gradientAngle": 0,
+                "pressedColor": "#EE0369A1",
+                "borderColor": "#887DD3FC",
+                "iconTint": "#FFFFFFFF",
+                "borderWidthPx": 1,
+                "cornerRadiusPx": 14,
+                "iconSizePx": 26
+              },
+              "action": {
+                "type": "preset",
+                "cmd": "media_play_pause"
+              }
+            },
+            {
+              "id": "np_next_f29b",
+              "kind": "icon",
+              "height": 50,
+              "flexWeight": 1,
+              "icon": "icons/skip_next.svg",
+              "style": {
+                "bgColor": "#88162234",
+                "pressedColor": "#CC1E3A5F",
+                "borderColor": "#3394A3B8",
+                "iconTint": "#FFE2E8F0",
+                "borderWidthPx": 1,
+                "cornerRadiusPx": 14,
+                "iconSizePx": 24
+              },
+              "action": {
+                "type": "preset",
+                "cmd": "media_next"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "np_strip_6140",
+      "type": "panel",
+      "layout": "flex_row",
+      "gapPx": 10,
+      "width": 520,
+      "height": 96,
+      "verticalAlign": "center",
+      "style": {
+        "bgColor": "#C80B1018",
+        "bgEndColor": "#CC131C2B",
+        "gradientAngle": 0,
+        "borderColor": "#3894A3B8",
+        "accentColor": "#FF38BDF8",
+        "borderWidthPx": 1,
+        "cornerRadiusPx": 22,
+        "paddingPx": [
+          14,
+          12,
+          14,
+          12
+        ]
+      },
+      "children": [
+        {
+          "id": "nps_open_6140",
+          "type": "panel",
+          "layout": "flex_row",
+          "gapPx": 12,
+          "flexWeight": 1,
+          "verticalAlign": "center",
+          "style": {
+            "transparent": true,
+            "paddingPx": [
+              0,
+              0,
+              0,
+              0
+            ]
+          },
+          "action": {
+            "type": "preset",
+            "cmd": "media_open"
+          },
+          "children": [
+            {
+              "id": "nps_art_6140",
+              "kind": "image",
+              "width": 68,
+              "height": 68,
+              "icon": "icons/disc.svg",
+              "telemetryKey": "media.art",
+              "scaleType": "cover",
+              "style": {
+                "bgColor": "#99172336",
+                "borderColor": "#387DD3FC",
+                "iconTint": "#FF7DD3FC",
+                "borderWidthPx": 1,
+                "cornerRadiusPx": 14,
+                "iconSizePx": 34,
+                "paddingPx": [
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "id": "nps_txt_6140",
+              "type": "panel",
+              "layout": "flex_col",
+              "gapPx": 4,
+              "flexWeight": 1,
+              "verticalAlign": "center",
+              "style": {
+                "transparent": true,
+                "paddingPx": [
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "children": [
+                {
+                  "id": "nps_title_6140",
+                  "kind": "text",
+                  "title": "{value}",
+                  "telemetryKey": "media.title",
+                  "style": {
+                    "transparent": true,
+                    "textColor": "#FFF8FAFC",
+                    "titleSizePx": 19,
+                    "fontWeight": "bold"
+                  }
+                },
+                {
+                  "id": "nps_sub_6140",
+                  "kind": "text",
+                  "title": "{media.artist}  \u2022  {media.source}",
+                  "telemetryKey": "media.artist",
+                  "style": {
+                    "transparent": true,
+                    "textColor": "#FF94A3B8",
+                    "titleSizePx": 13
+                  }
+                },
+                {
+                  "id": "nps_bar_6140",
+                  "kind": "progress_bar",
+                  "height": 6,
+                  "telemetryKey": "media.progress",
+                  "minValue": 0,
+                  "maxValue": 100,
+                  "style": {
+                    "bgColor": "#44334155",
+                    "bgEndColor": "#FF34D399",
+                    "accentColor": "#FF38BDF8",
+                    "cornerRadiusPx": 3
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "nps_prev_6140",
+          "kind": "icon",
+          "width": 46,
+          "height": 46,
+          "icon": "icons/skip_prev.svg",
+          "style": {
+            "bgColor": "#661E293B",
+            "pressedColor": "#BB1E3A5F",
+            "borderColor": "#3394A3B8",
+            "iconTint": "#FFE2E8F0",
+            "borderWidthPx": 1,
+            "cornerRadiusPx": 23,
+            "iconSizePx": 20
+          },
+          "action": {
+            "type": "preset",
+            "cmd": "media_prev"
+          }
+        },
+        {
+          "id": "nps_play_6140",
+          "kind": "icon",
+          "width": 52,
+          "height": 52,
+          "icon": "icons/play.svg",
+          "telemetryKey": "media.playing",
+          "style": {
+            "bgColor": "#CC0284C7",
+            "pressedColor": "#EE0369A1",
+            "borderColor": "#887DD3FC",
+            "iconTint": "#FFFFFFFF",
+            "borderWidthPx": 1,
+            "cornerRadiusPx": 26,
+            "iconSizePx": 24
+          },
+          "action": {
+            "type": "preset",
+            "cmd": "media_play_pause"
+          }
+        },
+        {
+          "id": "nps_next_6140",
+          "kind": "icon",
+          "width": 46,
+          "height": 46,
+          "icon": "icons/skip_next.svg",
+          "style": {
+            "bgColor": "#661E293B",
+            "pressedColor": "#BB1E3A5F",
+            "borderColor": "#3394A3B8",
+            "iconTint": "#FFE2E8F0",
+            "borderWidthPx": 1,
+            "cornerRadiusPx": 23,
+            "iconSizePx": 20
+          },
+          "action": {
+            "type": "preset",
+            "cmd": "media_next"
+          }
+        }
+      ]
+    }
+  ]
+}
