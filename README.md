@@ -74,7 +74,7 @@ On compatible Gen5W hybrids, bind a text widget with `"title": "{value}"` and se
 
 1. **Create an emergency recovery USB stick first:** Place an empty file named `REVERT_LAUNCHER.txt` in the root of a spare FAT32/exFAT USB stick and keep it handy.
 2. Ensure **[NEMESIS](https://github.com/xwtk/hmg_nemesis)** is installed on your head unit (**only NEMESIS is required — HMG-API is NOT required**; existing `v0.4.x` users migrate automatically).
-3. Unzip `gen5w-launcher-0.6.5-nemesis.zip` onto the root of a USB drive (or use Studio's **Export** with **Include NEMESIS launcher installer** checked) and plug it into the head unit to install via NEMESIS.
+3. Unzip `gen5w-launcher-<version>-nemesis.zip` onto the root of a USB drive (or use Studio's **Export** with **Include NEMESIS launcher installer** checked) and plug it into the head unit to install via NEMESIS.
 4. Press the physical **HOME** button once — select **Gen5W Home** (`Just once` to preview first, or `Always` to set as your default launcher).
 5. Tap **Theme Store** to browse and install community themes on the car, or visit **[market.ioniqthemes.com](https://market.ioniqthemes.com)** on your PC to create your own themes with **Gen5W Studio**.
 
@@ -86,6 +86,8 @@ Read [the Android build guide](docs/build.md) for the SDK, signing and release i
 
 | Command | Result |
 | --- | --- |
+| `npm run version:sync` | Copy the release version and Android code from `package.json` to the lockfile and Android sources. |
+| `npm run version:check` | Check release metadata and GitHub tags that start with `v` without changing files. |
 | `npm run typecheck` | Check the editor, server, tests and scripts with strict TypeScript. |
 | `npm test` | Run the layout, preview, archive, media, HTTP and packaging tests. |
 | `npx playwright install chromium` | Install the browser for integration tests. |

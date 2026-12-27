@@ -32,6 +32,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
+import catalog from './presets.ts'
 import { Dialogs } from './Dialogs.tsx'
 import { Inspector } from './Inspector.tsx'
 import { pageTarget } from './preview/layout.ts'
@@ -381,7 +382,7 @@ function App() {
                   <Sparkles />
                   AI context
                 </button>
-                <button onClick={() => s.open('news')}>v0.6.5</button>
+                <button onClick={() => s.open('news')}>v{catalog.studioVersion}</button>
               </div>
             </aside>
           )}

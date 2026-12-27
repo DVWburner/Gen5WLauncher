@@ -4,10 +4,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { unzipSync, zipSync } from 'fflate'
+import { launcherVersion } from '../../scripts/version.ts'
 import {
   installerName,
   launcherArchives,
-  launcherVersion,
   shellScript,
   verifyInstaller,
 } from '../../scripts/android/android-package.ts'

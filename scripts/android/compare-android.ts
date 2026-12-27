@@ -2,7 +2,8 @@ import { strict as assert } from 'node:assert'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { unzipSync } from 'fflate'
-import { digest, installerName, launcherVersion, officialInstaller, packageName } from './android-package.ts'
+import { launcherVersion } from '../version.ts'
+import { digest, installerName, officialInstaller, packageName } from './android-package.ts'
 
 function compare(name: string, release: Uint8Array, built: Uint8Array) {
   const upstream = unzipSync(release)
@@ -19,7 +20,7 @@ function compare(name: string, release: Uint8Array, built: Uint8Array) {
 const version = launcherVersion()
 const name = installerName(version)
 const local = readFileSync(join('dist', name))
-const release = await officialInstaller(version)
+const release = await officialInstaller()
 assert.notEqual(
   digest(local),
   digest(release),

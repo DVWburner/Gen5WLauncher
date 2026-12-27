@@ -13,11 +13,11 @@ import {
 import { delimiter, join, resolve } from 'node:path'
 import { unzipSync, zipSync } from 'fflate'
 import { SaxesParser } from 'saxes'
+import { launcherVersion } from '../version.ts'
 import {
   digest,
   installerName,
   launcherArchives,
-  launcherVersion,
   officialInstaller,
   packageName,
   shellScript,
@@ -185,7 +185,7 @@ function emit(name: string, data: Uint8Array) {
   console.log('Built', path)
 }
 
-async function packageResources(tools: string, work: string, version: string) {
+async function packageResources(tools: string, work: string) {
   const apk = join(work, 'base.apk')
   const oem =
     process.env.GEN5W_FRAMEWORK_RES || (existsSync('oem/framework-res.apk') && 'oem/framework-res.apk')
@@ -195,7 +195,7 @@ async function packageResources(tools: string, work: string, version: string) {
     const xml = sourceText(manifest)
     if (digest(xml) !== 'f1cc73f5c120518ea2208cbdeb84d8af4ed361a9f91b1ba02cf55a5305c398c5')
       throw new Error('AndroidManifest.xml changed. Set GEN5W_FRAMEWORK_RES to compile android:disableSS.')
-    const usb = unzipSync(await officialInstaller(version))
+    const usb = unzipSync(await officialInstaller())
     const pkg = unzipSync(usb['packages/gen5w.launcher.zip'])
     reference = unzipSync(pkg['app/Gen5WLauncher.apk'])
     console.log('Using the original compiled OEM manifest from the verified upstream release.')
@@ -308,7 +308,7 @@ function signApk(tools: string, work: string, apk: string) {
 
 async function buildLauncher(version: string, work: string) {
   const tools = androidTools()
-  const { apk, generated } = await packageResources(tools, work, version)
+  const { apk, generated } = await packageResources(tools, work)
   const shared = join(work, 'shared')
   const service = join(work, 'service')
   const jar = join(work, 'home-switcher.jar')

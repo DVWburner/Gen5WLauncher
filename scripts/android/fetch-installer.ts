@@ -9,12 +9,10 @@ import {
   verifyInstaller,
 } from './android-package.ts'
 
-const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
-if (version !== pinnedVersion)
-  throw new Error('This version has no pinned installer. Run npm run build:android.')
+const version = pinnedVersion()
 const path = join('dist', installerName(version))
 const inner = join('dist', packageName(version))
-const usb = existsSync(path) ? readFileSync(path) : await officialInstaller(version)
+const usb = existsSync(path) ? readFileSync(path) : await officialInstaller()
 verifyInstaller(usb)
 const pkg = Buffer.from(unzipSync(usb)['packages/gen5w.launcher.zip'])
 if (existsSync(inner) && !readFileSync(inner).equals(pkg)) throw new Error(`Refusing to replace ${inner}`)

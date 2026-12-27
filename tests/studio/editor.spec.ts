@@ -2,6 +2,15 @@ import { test, expect } from '@playwright/test'
 import { unzipSync } from 'fflate'
 import { readFileSync } from 'node:fs'
 import sharp from 'sharp'
+import pkg from '../../package.json' with { type: 'json' }
+
+test('the version badge and AI context identify the Studio release', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'v' + pkg.version, exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'AI context' }).click()
+  expect(await page.getByLabel('Document').inputValue()).toContain('Studio v' + pkg.version + ')')
+})
+
 test('edit a layer, undo and redo, save, reload and export a theme for the launcher', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (err) => errors.push(err.message))
@@ -35,6 +44,9 @@ test('edit a layer, undo and redo, save, reload and export a theme for the launc
   }
   const files = await get('ThemePack ZIP')
   const layout = JSON.parse(new TextDecoder().decode(files['layout.json']))
+  const manifest = JSON.parse(new TextDecoder().decode(files['manifest.json']))
+  expect(manifest.theme.studioVersion).toBe(pkg.version)
+  expect(manifest.theme.version).toBe(layout.version)
   expect(layout.name).toBe('Ocean Glass')
   expect(layout.root.children.at(-1).title).toBe('Weather')
   expect(await sharp(files['thumbnail.png']).metadata()).toMatchObject({ width: 960, height: 360 })

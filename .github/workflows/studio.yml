@@ -20,6 +20,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - run: npm ci
+      - run: npm run version:check
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:host

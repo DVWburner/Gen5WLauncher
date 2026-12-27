@@ -7,7 +7,9 @@
   },
   "scripts": {
     "dev": "node --import tsx scripts/studio/dev.ts",
-    "build": "vite build",
+    "version:check": "node --import tsx scripts/version.ts check",
+    "version:sync": "node --import tsx scripts/version.ts sync",
+    "build": "npm run version:check && vite build",
     "prestart": "npm run build",
     "start": "node --import tsx studio/backend/start.ts",
     "typecheck": "tsc --noEmit",
@@ -49,5 +51,6 @@
     "vite": "^7.3.8",
     "vite-plugin-singlefile": "^2.3.4"
   },
-  "version": "0.6.5"
+  "version": "0.6.5",
+  "androidVersionCode": 33
 }

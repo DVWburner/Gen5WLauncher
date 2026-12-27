@@ -1,4 +1,4 @@
-# Gen5W Launcher & Gen5W Studio — AI Theme Authoring Context (Studio v0.6.5)
+# Gen5W Launcher & Gen5W Studio — AI Theme Authoring Context (Studio v@STUDIO_VERSION@)
 
 You are building a **ThemePack v2** theme (`layout.json` + optional assets) for **Gen5WLauncher** and **Gen5W Studio** on Hyundai / Kia / Genesis **Gen5W 12.3" widescreen head units** (`1920x720`, Android 4.4.2 KitKat API 19).
 Follow every schema, file-structure, security, and rendering rule below strictly so the generated theme opens cleanly in **Gen5W Studio** AND runs at 60 fps on the car head unit without errors.

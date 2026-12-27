@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { unzipSync, zipSync } from 'fflate'
+import metadata from '../../package.json' with { type: 'json' }
 
 export function sourceText(path: string) {
   return readFileSync(path, 'utf8')
@@ -9,19 +10,18 @@ export function sourceText(path: string) {
     .replace(/\r\n?/g, '\n')
 }
 
-export function launcherVersion() {
-  const manifest = sourceText('android/app/AndroidManifest.xml')
-  const service = sourceText('android/service/java/com/gen5w/launcher/svc/HomeSwitcher.java')
-  const version = manifest.match(/android:versionName="(\d+\.\d+\.\d+)"/)?.[1]
-  const code = manifest.match(/android:versionCode="(\d+)"/)?.[1]
-  if (!version || JSON.parse(sourceText('package.json')).version !== version)
-    throw new Error('Version mismatch between package.json and android/app/AndroidManifest.xml')
-  if (!code || service.match(/EXPECTED_APP_VERSION_CODE\s*=\s*(\d+)\s*;/)?.[1] !== code)
-    throw new Error('HomeSwitcher.EXPECTED_APP_VERSION_CODE must match android:versionCode')
-  return version
+const pinned = {
+  version: '0.6.5',
+  androidVersionCode: 33,
+  sha256: 'a08f5949a1c5419940001ce8a1dbd623f526830447a0631761ce91716db4f6be',
 }
 
-export const pinnedVersion = '0.6.5'
+export function pinnedVersion() {
+  if (metadata.version !== pinned.version || metadata.androidVersionCode !== pinned.androidVersionCode)
+    throw new Error('No pinned installer for this version. Build with GEN5W_FRAMEWORK_RES.')
+  return metadata.version
+}
+
 export const packageName = (version: string) => `gen5w-launcher-${version}-nemesis-package.zip`
 export const installerName = (version: string) => `gen5w-launcher-${version}-nemesis.zip`
 
@@ -30,13 +30,12 @@ export function digest(bytes: Uint8Array | string) {
 }
 
 export function verifyInstaller(bytes: Buffer) {
-  if (digest(bytes) !== 'a08f5949a1c5419940001ce8a1dbd623f526830447a0631761ce91716db4f6be')
-    throw new Error('Installer differs from the pinned upstream v0.6.5 release')
+  if (digest(bytes) !== pinned.sha256)
+    throw new Error(`Installer differs from the pinned upstream v${pinned.version} release`)
 }
 
-export async function officialInstaller(version: string) {
-  if (version !== pinnedVersion)
-    throw new Error('No pinned installer for this version. Build with GEN5W_FRAMEWORK_RES.')
+export async function officialInstaller() {
+  const version = pinnedVersion()
   const name = installerName(version)
   const cache = join('.build-tools', name)
   if (existsSync(cache)) {

@@ -2,6 +2,19 @@
 
 Run `npm ci` in the checkout before you use these commands. Studio can edit and export themes without Java or the Android SDK.
 
+## Change the release version
+
+1. Edit `version` in the root `package.json`. Use three numbers such as `0.6.6`, without a `v` prefix.
+2. Increase `androidVersionCode` in the same file. For example, use `34` after `33`.
+3. Run `npm run version:sync` to update `package-lock.json`, `AndroidManifest.xml`, and `HomeSwitcher.java`.
+4. Run `npm run version:check` and commit the updated files together.
+
+Studio uses the package version for its version button, AI authoring context, catalog, exported `studioVersion`, and ZIP filename. Each theme keeps its own version and revision. The Android build uses the same release version for the launcher and NEMESIS package.
+
+For GitHub tags that start with `v`, the check requires an exact match such as `v0.6.6`. The check leaves the working tree unchanged. It does not create a tag or publish a release.
+
+For a new launcher version, supply the OEM resources and signing key described below and run `npm run release`. This bundles the freshly built installer with Studio. The published installer has its own version and SHA-256 pin. Changing the project version does not change which upstream binary is trusted.
+
 ## Get the published installer
 
 Run `npm run installer` to get the original signed [v0.6.5 release](https://github.com/DVWburner/Gen5WLauncher/releases/tag/v0.6.5). The command checks the SHA-256 digest, caches the download under `.build-tools/`, and writes two files.

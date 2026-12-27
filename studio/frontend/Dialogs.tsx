@@ -6,9 +6,11 @@ import { buildNode, composites, find, layouts, validate } from './tree.ts'
 import c from './presets.ts'
 import { captureThumbnail } from './preview/index.tsx'
 import { defaults } from './preview/telemetry.ts'
-import authoring from './authoring.md?raw'
+import authoringTemplate from './authoring.md?raw'
 import news from '../../CHANGELOG.md?raw'
 import { Store } from './Store.tsx'
+
+const authoring = authoringTemplate.replaceAll('@STUDIO_VERSION@', c.studioVersion)
 
 type Props = { s: Studio }
 async function thumbnail() {
