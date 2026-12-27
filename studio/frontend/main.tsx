@@ -211,6 +211,7 @@ function Stage({ s }: { s: Studio }) {
           </div>
           <Preview
             theme={t}
+            assets={s.pack!.assets}
             asset={(path) =>
               '/api/packs/' +
               s.pack!.key +

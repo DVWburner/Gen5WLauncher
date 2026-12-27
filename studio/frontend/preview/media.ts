@@ -16,6 +16,10 @@ type GifDecoder = {
 const maxIconSize = 512
 let serial = 0
 
+function isFrameName(file: unknown): file is string {
+  return typeof file === 'string' && /^[^/\\]+\.(jpe?g|png|webp)$/i.test(file)
+}
+
 function previewSvg(svg: string) {
   if (!/<svg[^>]+xmlns\s*=/.test(svg)) svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')
   const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
@@ -46,10 +50,10 @@ export class Media {
   get ready() {
     return !this.waiting
   }
-  private asset: (path: string) => string
-  constructor(asset: (path: string) => string) {
-    this.asset = asset
-  }
+  constructor(
+    private readonly asset: (path: string) => string,
+    private readonly assets: readonly string[],
+  ) {}
 
   close() {
     this.abort.abort()
@@ -85,13 +89,25 @@ export class Media {
       const entry: Sequence = { frames: [], fps: 16, loop: true, buffer: new Map() }
       this.waiting = true
       this.sequences.set(folder, entry)
-      this.fetch(folder + '/frames.json')
+      const prefix = folder + '/'
+      const manifest = prefix + 'frames.json'
+      if (!this.assets.includes(manifest)) {
+        entry.frames = this.assets
+          .filter((path) => path.startsWith(prefix))
+          .map((path) => path.slice(prefix.length))
+          .filter(isFrameName)
+          .sort((a, b) => {
+            const left = a.toUpperCase()
+            const right = b.toUpperCase()
+            return left < right ? -1 : left > right ? 1 : 0
+          })
+        return
+      }
+      this.fetch(manifest)
         .then((r) => r.json())
         .then((data) => {
           if (Array.isArray(data.frames)) {
-            entry.frames = data.frames.filter(
-              (file: unknown) => typeof file === 'string' && /^[^/\\]+\.(jpe?g|png|webp)$/i.test(file),
-            )
+            entry.frames = data.frames.filter(isFrameName)
             entry.loop = data.loop !== false
             entry.fps = Number(data.fps) || 16
           }
@@ -175,7 +191,7 @@ export class Media {
     }
     if (!img.src || !img.complete) this.waiting = true
     if (!img.complete || !img.naturalWidth) return
-    if (!tint) return img
+    if (!tint || tint === '#00000000') return img
     const key = path + ':' + tint
     let canvas = this.tinted.get(key)
     if (!canvas) {

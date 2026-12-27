@@ -7,6 +7,7 @@ import { sensors } from './telemetry.ts'
 
 type Props = {
   theme: Theme
+  assets: readonly string[]
   asset: (path: string) => string
   selected: string
   onSelect: (id: string) => void
@@ -50,6 +51,7 @@ function ancestor(box: Box | undefined, match: (b: Box) => boolean): Box | undef
 }
 export function Preview({
   theme,
+  assets,
   asset,
   selected,
   onSelect,
@@ -94,7 +96,7 @@ export function Preview({
   })
   useEffect(() => {
     const ctx = canvas.current!.getContext('2d', { alpha: false })!
-    const media = new Media(scene.current.asset)
+    const media = new Media(scene.current.asset, assets)
     const start = performance.now()
     let last = -Infinity,
       handle = 0
@@ -118,7 +120,7 @@ export function Preview({
       cancelAnimationFrame(handle)
       media.close()
     }
-  }, [mediaKey, simulate])
+  }, [mediaKey, assets, simulate])
   const width = theme.referenceWidth || 1920,
     height = theme.referenceHeight || 720
   const bar = theme.tokens.showSystemBar ? 90 : 0
