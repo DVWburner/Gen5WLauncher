@@ -152,9 +152,19 @@ TIMED_OUT=0
 
 rm -f "$TMP_JAR" "$DALVIK_CACHE_ENTRY" 2>/dev/null
 
-# 3. Write DONE.txt so the user knows the capture completed and flushed safely
+# 3. Report process status. A returned process is not proof of remote cleanup.
+if [ "$TIMED_OUT" -eq 0 ] && [ "$PROBE_RC" -eq 0 ] && [ -f "$OUT_DIR/SUMMARY.txt" ]; then
+    RUN_STATUS="PROCESS_RETURNED"
+    EXIT_STATUS=0
+else
+    RUN_STATUS="REVIEW_REQUIRED"
+    EXIT_STATUS=1
+fi
 {
-    echo "GEN5W ICE / N-SERIES ENGINE DIAGNOSTIC COMPLETE"
+    echo "GEN5W ICE / N-SERIES ENGINE DIAGNOSTIC STATUS"
+    echo "Result:       $RUN_STATUS"
+    echo "Timed out:    $TIMED_OUT"
+    echo "Remote detach: not verified"
     echo "==============================================="
     echo "Finished:  $(date 2>&1)"
     echo "Folder:    $OUT_DIR"
@@ -169,10 +179,10 @@ rm -f "$TMP_JAR" "$DALVIK_CACHE_ENTRY" 2>/dev/null
     else
         echo "NOTE: SUMMARY.txt was not generated; please check 00_probe_run_log.txt."
     fi
-} > "$OUT_DIR/DONE.txt" 2>&1
+} > "$OUT_DIR/RUN_STATUS.txt" 2>&1
 
 sync
 sync
 
-echo "Done! Diagnostic saved to: $OUT_DIR (safe to unplug USB)."
-exit 0
+echo "Diagnostic status: $RUN_STATUS. Logs: $OUT_DIR"
+exit "$EXIT_STATUS"

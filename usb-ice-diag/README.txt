@@ -10,8 +10,9 @@ SAFETY GUARANTEE:
 - 100% READ-ONLY: Does NOT install anything permanently and does NOT modify
   /system, /data, vehicle settings, or ECU/CAN states.
 - Invokes ONLY safe read-only getters (never setters, resets, or commands).
-- Captures ~7 seconds of live read-only callbacks and cleanly unregisters every
-  listener in a guaranteed finally block before exiting.
+- Captures ~7 seconds of live callbacks and attempts to unregister every
+  acknowledged listener in a finally block before exiting (check RUN_STATUS.txt
+  and callbacks.txt for registration/unregister acknowledgments).
 - Finishes automatically in ~12-15 seconds.
 
 HOW TO USE
@@ -43,5 +44,6 @@ HOW TO USE
    about 15 seconds until it finishes.
 7. Unplug the USB drive. You will find a new folder on the USB drive named:
      gen5w-ice-probe-YYYYMMDD-HHMMSS/
-   Verify DONE.txt is inside, zip up that folder (along with your car model/year
-   and the live gauge numbers you noted), and share it!
+   Check RUN_STATUS.txt inside (it reports Result: PROCESS_RETURNED or
+   REVIEW_REQUIRED), zip up that folder (along with your car model/year and the
+   live gauge numbers you noted), and share it!

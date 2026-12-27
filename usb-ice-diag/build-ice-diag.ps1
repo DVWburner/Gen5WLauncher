@@ -69,6 +69,116 @@ function Assert-NoHmgApiRefs([string[]]$Paths) {
     }
 }
 
+function Resolve-ModernD8Jar([string[]]$BuildToolsRoots) {
+    $candidates = @()
+    foreach ($root in $BuildToolsRoots) {
+        if (-not $root -or -not (Test-Path $root)) { continue }
+        foreach ($dir in (Get-ChildItem -Path $root -Directory -ErrorAction SilentlyContinue)) {
+            if ($dir.Name -match '^(\d+)\.(\d+)\.(\d+)$') {
+                $ver = [version]$dir.Name
+                # build-tools 28.0.3 ships D8 v1.0.35 which has an upstream FileWriter.writeSignature bug
+                # (hashes dex[32 : len-52] via `endOfFile - 84` instead of `endOfFile - 32`).
+                # Require build-tools >= 29.0.0 for D8.
+                if ($ver.Major -ge 29) {
+                    $d8 = Join-Path $dir.FullName "lib\d8.jar"
+                    if (Test-Path $d8) {
+                        $candidates += [pscustomobject]@{
+                            Version = $ver
+                            Name    = $dir.Name
+                            JarPath = (Resolve-Path $d8).Path
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if ($candidates.Count -eq 0) { return $null }
+    return ($candidates | Sort-Object Version -Descending | Select-Object -First 1)
+}
+
+function Assert-ValidDex035Jar([string]$JarPath) {
+    if (-not ([System.Management.Automation.PSTypeName]'Gen5WDexAdler32').Type) {
+        Add-Type -TypeDefinition @"
+public static class Gen5WDexAdler32 {
+    public static uint Compute(byte[] data, int offset, int length) {
+        const uint MOD_ADLER = 65521;
+        uint a = 1;
+        uint b = 0;
+        int end = offset + length;
+        for (int i = offset; i < end; i++) {
+            a = (a + data[i]) % MOD_ADLER;
+            b = (b + a) % MOD_ADLER;
+        }
+        return (b << 16) | a;
+    }
+}
+"@
+    }
+
+    $dexBytes = $null
+    $dexZip = [System.IO.Compression.ZipFile]::OpenRead($JarPath)
+    try {
+        if ($dexZip.Entries.Count -ne 1 -or $dexZip.Entries[0].FullName -ne "classes.dex") {
+            $names = ($dexZip.Entries | ForEach-Object { $_.FullName }) -join ", "
+            throw "ice-probe.jar must contain only 'classes.dex'; found: $names"
+        }
+        $es = $dexZip.Entries[0].Open()
+        $ms = New-Object System.IO.MemoryStream
+        try {
+            $es.CopyTo($ms)
+            $dexBytes = $ms.ToArray()
+        } finally {
+            $ms.Dispose()
+            $es.Dispose()
+        }
+    } finally {
+        $dexZip.Dispose()
+    }
+
+    if ($dexBytes.Length -lt 112) {
+        throw "DEX header truncated ($($dexBytes.Length) bytes)"
+    }
+    $expectedMagic = [byte[]](0x64, 0x65, 0x78, 0x0A, 0x30, 0x33, 0x35, 0x00)
+    for ($i = 0; $i -lt 8; $i++) {
+        if ($dexBytes[$i] -ne $expectedMagic[$i]) {
+            throw "DEX magic is not 'dex\n035\0'"
+        }
+    }
+
+    $storedAdler = [System.BitConverter]::ToUInt32($dexBytes, 8)
+    $calcAdler = [Gen5WDexAdler32]::Compute($dexBytes, 12, $dexBytes.Length - 12)
+    if ($storedAdler -ne $calcAdler) {
+        throw ("DEX Adler-32 mismatch: stored=0x{0:x8} computed=0x{1:x8}" -f $storedAdler, $calcAdler)
+    }
+
+    $declaredSize = [System.BitConverter]::ToUInt32($dexBytes, 32)
+    $headerSize = [System.BitConverter]::ToUInt32($dexBytes, 36)
+    $endianTag = [System.BitConverter]::ToUInt32($dexBytes, 40)
+    if ($declaredSize -ne [uint32]$dexBytes.Length) {
+        throw "DEX declared file_size ($declaredSize) != actual length ($($dexBytes.Length))"
+    }
+    if ($headerSize -ne 112) {
+        throw "DEX header_size ($headerSize) != 112"
+    }
+    if ($endianTag -ne [uint32]0x12345678) {
+        throw ("DEX endian_tag (0x{0:x8}) != 0x12345678" -f $endianTag)
+    }
+
+    $sha1 = [System.Security.Cryptography.SHA1]::Create()
+    try {
+        $calcShaBytes = $sha1.ComputeHash($dexBytes, 32, $dexBytes.Length - 32)
+    } finally {
+        $sha1.Dispose()
+    }
+    $storedShaHex = ([System.BitConverter]::ToString($dexBytes, 12, 20) -replace '-', '').ToLowerInvariant()
+    $calcShaHex = ([System.BitConverter]::ToString($calcShaBytes) -replace '-', '').ToLowerInvariant()
+    if ($storedShaHex -ne $calcShaHex) {
+        throw "DEX header SHA-1 mismatch: stored=$storedShaHex computed=$calcShaHex"
+    }
+
+    Write-Output ("DEX OK: dex\n035\0 size=$($dexBytes.Length) adler32=0x{0:x8} sha1=$calcShaHex" -f $calcAdler)
+}
+
 $JdkBin = Resolve-ExistingPath @(
     $(if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME "bin" } else { $null }),
     (Join-Path $RepoRoot ".build-tools\jdk\jdk-11.0.21+9\bin"),
@@ -82,15 +192,27 @@ $Java = Join-Path $JdkBin "java.exe"
 $AndroidJar = Resolve-ExistingPath @(
     $(if ($env:ANDROID_HOME) { Join-Path $env:ANDROID_HOME "platforms\android-28\android.jar" } else { $null }),
     (Join-Path $RepoRoot ".build-tools\android-sdk\platforms\android-28\android.jar"),
-    (Join-Path $SiblingThemerTools "android-sdk\platforms\android-28\android.jar")
+    (Join-Path $SiblingThemerTools "android-sdk\platforms\android-28\android.jar"),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Android\Sdk\platforms\android-28\android.jar" } else { $null })
 ) "android.jar"
 
-$Bt = Resolve-ExistingPath @(
-    $(if ($env:ANDROID_HOME) { Join-Path $env:ANDROID_HOME "build-tools\28.0.3" } else { $null }),
-    (Join-Path $RepoRoot ".build-tools\android-sdk\build-tools\28.0.3"),
-    (Join-Path $SiblingThemerTools "android-sdk\build-tools\28.0.3")
-) "build-tools 28.0.3"
-$D8Jar = Join-Path $Bt "lib\d8.jar"
+$BuildToolsRoots = @(
+    $(if ($env:ANDROID_HOME) { Join-Path $env:ANDROID_HOME "build-tools" } else { $null }),
+    (Join-Path $RepoRoot ".build-tools\android-sdk\build-tools"),
+    (Join-Path $SiblingThemerTools "android-sdk\build-tools"),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "Android\Sdk\build-tools" } else { $null })
+)
+$ModernD8 = Resolve-ModernD8Jar $BuildToolsRoots
+$DxJar = $null
+if ($null -eq $ModernD8) {
+    $Bt28 = Resolve-ExistingPath @(
+        $(if ($env:ANDROID_HOME) { Join-Path $env:ANDROID_HOME "build-tools\28.0.3" } else { $null }),
+        (Join-Path $RepoRoot ".build-tools\android-sdk\build-tools\28.0.3"),
+        (Join-Path $SiblingThemerTools "android-sdk\build-tools\28.0.3")
+    ) "build-tools >= 29 (d8.jar) or 28.0.3 (dx.jar)"
+    $DxJar = Join-Path $Bt28 "lib\dx.jar"
+    if (-not (Test-Path $DxJar)) { throw "Could not locate dx.jar in $Bt28" }
+}
 
 $SrcFile = Join-Path $DiagRoot "java\com\gen5w\diag\IceProbeMain.java"
 $NemesisDataSrc = Join-Path $DiagRoot "NEMESIS.data"
@@ -117,25 +239,39 @@ $InputJar = Join-Path $WorkDir "ice-probe-jvm.jar"
 if ($LASTEXITCODE -ne 0) { throw "jar failed with exit code $LASTEXITCODE" }
 
 $OutDexJar = Join-Path $StageDir "ice-probe.jar"
-& $Java -Xmx512M -jar $D8Jar --release --min-api 19 --lib $AndroidJar --output $OutDexJar $InputJar
-if ($LASTEXITCODE -ne 0) { throw "d8 failed with exit code $LASTEXITCODE" }
+if ($null -ne $ModernD8) {
+    Write-Output "Dexing with D8 from build-tools $($ModernD8.Name) ($($ModernD8.JarPath))"
+    & $Java -Xmx512M -cp $ModernD8.JarPath com.android.tools.r8.D8 --release --min-api 19 --lib $AndroidJar --output $OutDexJar $InputJar
+    if ($LASTEXITCODE -ne 0) { throw "d8 failed with exit code $LASTEXITCODE" }
+} else {
+    Write-Output "Dexing with DX fallback from build-tools 28.0.3 ($DxJar; skipping buggy D8 v1.0.35)"
+    $RawDex = Join-Path $WorkDir "classes.dex"
+    & $Java -Xmx512M -jar $DxJar --dex --min-sdk-version=19 "--output=$RawDex" $InputJar
+    if ($LASTEXITCODE -ne 0) { throw "dx failed with exit code $LASTEXITCODE" }
+    $jfs = [System.IO.File]::Open($OutDexJar, [System.IO.FileMode]::Create)
+    $jzip = New-Object System.IO.Compression.ZipArchive($jfs, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $je = $jzip.CreateEntry("classes.dex", [System.IO.Compression.CompressionLevel]::Optimal)
+        $je.ExternalAttributes = (0x81A4 -shl 16)
+        $jes = $je.Open()
+        $jis = [System.IO.File]::OpenRead($RawDex)
+        try { $jis.CopyTo($jes) } finally { $jis.Dispose(); $jes.Dispose() }
+    } finally {
+        $jzip.Dispose()
+        $jfs.Dispose()
+    }
+}
 
 Write-Utf8Lf (Join-Path $StageDir "NEMESIS.data") ([System.IO.File]::ReadAllText($NemesisDataSrc, [System.Text.Encoding]::UTF8))
 Write-Utf8Lf (Join-Path $StageDir "NEMESIS.sh") ([System.IO.File]::ReadAllText($NemesisShSrc, [System.Text.Encoding]::UTF8))
 Write-Utf8Lf (Join-Path $StageDir "README.txt") ([System.IO.File]::ReadAllText($ReadmeSrc, [System.Text.Encoding]::UTF8))
 
 Assert-NoCrBytes (Join-Path $StageDir "NEMESIS.data")
+Assert-NoCrBytes (Join-Path $StageDir "README.txt")
 Assert-KitKatShellCompatible (Join-Path $StageDir "NEMESIS.sh")
 
-# Verify classes.dex exists inside ice-probe.jar
-$dexZip = [System.IO.Compression.ZipFile]::OpenRead($OutDexJar)
-try {
-    if ($null -eq $dexZip.GetEntry("classes.dex")) {
-        throw "classes.dex missing inside ice-probe.jar"
-    }
-} finally {
-    $dexZip.Dispose()
-}
+# Verify classes.dex exists as the sole member of ice-probe.jar and passes all DEX 035 header checks
+Assert-ValidDex035Jar $OutDexJar
 
 $DistDir = Join-Path $RepoRoot "dist"
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
@@ -171,7 +307,7 @@ try {
     foreach ($e in $verifyZip.Entries) {
         if ($e.FullName.Contains('\')) { throw "Backslash found in ZIP entry: $($e.FullName)" }
         $entryNames += $e.FullName
-        if ($e.FullName -eq "NEMESIS.data" -or $e.FullName -eq "NEMESIS.sh") {
+        if ($e.FullName -eq "NEMESIS.data" -or $e.FullName -eq "NEMESIS.sh" -or $e.FullName -eq "README.txt") {
             $s = $e.Open()
             $ms = New-Object System.IO.MemoryStream
             try {

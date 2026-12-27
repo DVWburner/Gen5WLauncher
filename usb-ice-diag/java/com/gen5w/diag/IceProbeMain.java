@@ -44,7 +44,7 @@ import dalvik.system.DexFile;
 import dalvik.system.PathClassLoader;
 
 /**
- * Standalone, 100% READ-ONLY Gen5W ICE / Turbo / N-Series engine diagnostic probe.
+ * Gen5W ICE / Turbo / N-Series engine diagnostic probe.
  * Targets Android 4.4.2 KitKat (API 19), Java 8 bytecode, zero external dependencies.
  *
  * Usage on Gen5W head unit:
@@ -232,6 +232,7 @@ public final class IceProbeMain {
         final Binder tokenBinder;
         final String tag;
         final AtomicInteger eventCount = new AtomicInteger(0);
+        boolean registrationAcknowledged = false;
         boolean unregisteredOk = false;
         String unregisterNote = "";
 
@@ -252,6 +253,9 @@ public final class IceProbeMain {
         final List<String> hscanChangingIds = new ArrayList<String>();
         int totalGettersInvoked = 0;
         int totalGettersSucceeded = 0;
+        int listenerAttempts = 0;
+        boolean callbackPhaseFailed = false;
+        boolean cleanupUnconfirmed = false;
         int totalListenersRegistered = 0;
         int totalListenersUnregistered = 0;
         int totalCallbackEvents = 0;
@@ -274,7 +278,7 @@ public final class IceProbeMain {
         if (!outDir.exists()) {
             outDir.mkdirs();
         }
-        System.out.println("[IceProbeMain] Starting 100% read-only ICE/N-Series probe -> " + outDir.getAbsolutePath());
+        System.out.println("[IceProbeMain] Starting ICE/N-Series diagnostic probe -> " + outDir.getAbsolutePath());
 
         SummaryData summary = new SummaryData();
         initServiceManager();
@@ -284,12 +288,17 @@ public final class IceProbeMain {
         phase2DiscoverFrameworkClasses(new File(outDir, "framework_classes.txt"), summary);
         phase3ProbeReadOnlyGetters(new File(outDir, "getters.txt"), matchedServices, summary);
         phase4CaptureLiveCallbacks(new File(outDir, "callbacks.txt"), matchedServices, summary);
-        phase5ProbeHscan(new File(outDir, "hscan.txt"), summary);
+        if (!summary.callbackPhaseFailed && !summary.cleanupUnconfirmed) {
+            phase5ProbeHscan(new File(outDir, "hscan.txt"), summary);
+        }
         phase6WriteSummary(new File(outDir, "SUMMARY.txt"), summary);
 
         long totalElapsed = nowMs() - sStartMs;
-        System.out.println("[IceProbeMain] Finished cleanly in " + totalElapsed + "ms (listeners cleaned up: "
-                + summary.totalListenersUnregistered + "/" + summary.totalListenersRegistered + ").");
+        System.out.println("[IceProbeMain] Run ended in " + totalElapsed + "ms (unregister acknowledgments: "
+                + summary.totalListenersUnregistered + "/" + summary.listenerAttempts + " attempts; remote detach not verified).");
+        if (summary.callbackPhaseFailed || summary.cleanupUnconfirmed) {
+            System.exit(3);
+        }
     }
 
     // =========================================================================
@@ -1072,26 +1081,38 @@ public final class IceProbeMain {
                     }
                 };
 
+                RegisteredListener rl = new RegisteredListener(pair, listenerBinder, tokenBinder, tag);
+                registered.add(rl);
+                summary.listenerAttempts++;
                 try {
                     boolean ok = transactRegisterOrUnregister(pair.serviceBinder, pair.serviceDescriptor,
                             pair.regTxCode, pair.regStyle, listenerBinder, tokenBinder, tag);
-                    RegisteredListener rl = new RegisteredListener(pair, listenerBinder, tokenBinder, tag);
-                    registered.add(rl);
+                    if (!ok) {
+                        summary.callbackPhaseFailed = true;
+                        summary.cleanupUnconfirmed = true;
+                        capturing.set(false);
+                        setupLog.add("  REGISTER_UNCONFIRMED " + pair.serviceName + "." + pair.regMethodName);
+                        break;
+                    }
+                    rl.registrationAcknowledged = true;
                     summary.totalListenersRegistered++;
                     setupLog.add("  REGISTERED   " + pair.serviceName + "." + pair.regMethodName
                             + "(" + pair.listenerDescriptor + ") tx=" + pair.regTxCode + " style=" + pair.regStyle
                             + " ok=" + ok + " [unreg=" + pair.unregMethodName + " tx=" + pair.unregTxCode + "]");
                 } catch (Throwable t) {
+                    summary.callbackPhaseFailed = true;
+                    summary.cleanupUnconfirmed = true;
+                    capturing.set(false);
                     setupLog.add("  REGISTER_ERR " + pair.serviceName + "." + pair.regMethodName
                             + " -> " + t.getClass().getSimpleName() + ": " + t.getMessage());
+                    break;
                 }
             }
 
-            setupLog.add("  --- Listening passively for " + captureWindowMs + "ms (" + registered.size() + " active listeners) ---");
-            System.out.println("[IceProbeMain] Phase 4: capturing live callbacks for " + captureWindowMs
-                    + "ms across " + registered.size() + " listeners...");
-
-            if (!registered.isEmpty() && captureWindowMs > 0L) {
+            if (!summary.callbackPhaseFailed && summary.totalListenersRegistered > 0 && captureWindowMs > 0L) {
+                setupLog.add("  --- Listening passively for " + captureWindowMs + "ms (" + summary.totalListenersRegistered + " acknowledged listeners) ---");
+                System.out.println("[IceProbeMain] Phase 4: capturing live callbacks for " + captureWindowMs
+                        + "ms across " + summary.totalListenersRegistered + " acknowledged listeners...");
                 long sleepEnd = nowMs() + captureWindowMs;
                 while (nowMs() < sleepEnd) {
                     long rem = sleepEnd - nowMs();
@@ -1099,24 +1120,40 @@ public final class IceProbeMain {
                     try {
                         Thread.sleep(Math.min(250L, rem));
                     } catch (InterruptedException ie) {
+                        summary.callbackPhaseFailed = true;
                         break;
                     }
                 }
             }
         } catch (Throwable t) {
+            summary.callbackPhaseFailed = true;
             setupLog.add("  CAPTURE_ERR: " + t);
         } finally {
             // Stop recording before unregistering to avoid races
             capturing.set(false);
-            // GUARANTEED UNREGISTER OF EVERY REGISTERED LISTENER
+            // Attempt cleanup once for acknowledged registrations.
             for (RegisteredListener rl : registered) {
+                if (!rl.registrationAcknowledged) {
+                    summary.cleanupUnconfirmed = true;
+                    rl.unregisterNote = "NOT_ATTEMPTED (registration unconfirmed)";
+                    summary.listenerCleanupAudit.add(rl.pair.serviceName + "." + rl.pair.unregMethodName
+                            + "(" + rl.pair.listenerDescriptor + ") -> " + rl.unregisterNote);
+                    continue;
+                }
                 try {
                     boolean ok = transactRegisterOrUnregister(rl.pair.serviceBinder, rl.pair.serviceDescriptor,
                             rl.pair.unregTxCode, rl.pair.unregStyle, rl.listenerBinder, rl.tokenBinder, rl.tag);
-                    rl.unregisteredOk = true;
-                    rl.unregisterNote = "OK (transact=" + ok + ")";
-                    summary.totalListenersUnregistered++;
+                    rl.unregisteredOk = ok;
+                    rl.unregisterNote = ok ? "API_ACKNOWLEDGED (remote detach unverified)" : "UNCONFIRMED (transact=false)";
+                    if (ok) {
+                        summary.totalListenersUnregistered++;
+                    } else {
+                        summary.cleanupUnconfirmed = true;
+                        summary.callbackPhaseFailed = true;
+                    }
                 } catch (Throwable t) {
+                    summary.cleanupUnconfirmed = true;
+                    summary.callbackPhaseFailed = true;
                     rl.unregisteredOk = false;
                     rl.unregisterNote = "ERR: " + t.getClass().getSimpleName() + ": " + t.getMessage();
                 }
@@ -1125,14 +1162,17 @@ public final class IceProbeMain {
             }
         }
 
-        // Write callbacks.txt cleanly after all listeners are unregistered
+        // Write callbacks.txt after cleanup attempts, including uncertain outcomes.
         PrintWriter pw = null;
         try {
             pw = openWriter(outFile);
             pw.println("=== PHASE 4: BRIEF LIVE READ-ONLY CALLBACK CAPTURE ===");
             pw.println("CaptureWindowMs: " + captureWindowMs);
-            pw.println("RegisteredListeners: " + summary.totalListenersRegistered);
-            pw.println("UnregisteredListeners: " + summary.totalListenersUnregistered);
+            pw.println("RegistrationAttempts: " + summary.listenerAttempts);
+            pw.println("RegistrationAcknowledgments: " + summary.totalListenersRegistered);
+            pw.println("UnregisterAcknowledgments: " + summary.totalListenersUnregistered);
+            pw.println("CleanupUnconfirmed: " + summary.cleanupUnconfirmed);
+            pw.println("RemoteDetachVerified: false");
             pw.println("TotalEventsCaptured: " + events.size() + " (raw counter=" + totalEventCounter.get() + ")");
             pw.println();
 
@@ -1142,7 +1182,7 @@ public final class IceProbeMain {
             }
             pw.println();
 
-            pw.println("--- GUARANTEED UNREGISTER AUDIT (finally block) ---");
+            pw.println("--- UNREGISTER ATTEMPT AUDIT (finally block) ---");
             for (String line : summary.listenerCleanupAudit) {
                 pw.println("  " + line);
             }
@@ -1219,8 +1259,9 @@ public final class IceProbeMain {
             }
 
             System.out.println("[IceProbeMain] Phase 4 complete: captured " + events.size() + " callback events; "
-                    + summary.totalListenersUnregistered + "/" + summary.totalListenersRegistered + " unregistered.");
+                    + summary.totalListenersUnregistered + "/" + summary.listenerAttempts + " unregister acknowledgments.");
         } catch (Throwable t) {
+            summary.callbackPhaseFailed = true;
             if (pw != null) t.printStackTrace(pw);
             System.err.println("[IceProbeMain] Phase 4 error: " + t);
         } finally {
@@ -1727,10 +1768,14 @@ public final class IceProbeMain {
             pw.println("GEN5W ICE / TURBO / N-SERIES ENGINE DIAGNOSTIC SUMMARY");
             pw.println("=================================================================");
             pw.println("ElapsedMs:             " + (nowMs() - sStartMs));
-            pw.println("Safety Mode:           100% READ-ONLY (strict allowlist + denylist)");
+            pw.println("Probe Scope:           existing discovery filters; service effects not verified");
             pw.println("Getters Invoked:       " + summary.totalGettersInvoked + " (" + summary.totalGettersSucceeded + " succeeded)");
-            pw.println("Listeners Registered:  " + summary.totalListenersRegistered);
-            pw.println("Listeners Unregistered:" + summary.totalListenersUnregistered + " (guaranteed finally cleanup)");
+            pw.println("Registration Attempts: " + summary.listenerAttempts);
+            pw.println("Registration Acks:     " + summary.totalListenersRegistered);
+            pw.println("Unregister Acks:       " + summary.totalListenersUnregistered);
+            pw.println("Callback Phase Failed: " + summary.callbackPhaseFailed);
+            pw.println("Cleanup Unconfirmed:   " + summary.cleanupUnconfirmed);
+            pw.println("Remote Detach Verified: false");
             pw.println("Callback Events:       " + summary.totalCallbackEvents);
             pw.println("HSCAN CAN IDs:         " + summary.hscanUniqueIds + " (" + summary.hscanChangingIds.size() + " changing live)");
             pw.println();
