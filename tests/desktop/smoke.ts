@@ -1,0 +1,313 @@
+// Run after the desktop build with node --import tsx tests/desktop/smoke.ts [ThemePack.zip ...]
+// Set STUDIO_EXECUTABLE to test an unpacked build and STUDIO_EVIDENCE to keep screenshots and exports.
+import assert from 'node:assert/strict'
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join, relative, resolve } from 'node:path'
+import { expect as check } from '@playwright/test'
+import { _electron, type ElectronApplication } from 'playwright'
+import sharp from 'sharp'
+import pkg from '../../package.json' with { type: 'json' }
+import { archive, digest, junk, parseJson, unzip, type Files } from '../../studio/backend/packs-archive.ts'
+import { layoutFrom, referenced, slug } from '../../studio/backend/packs-layout.ts'
+
+const expect = check.configure({ timeout: 20000 })
+const temp = mkdtempSync(join(tmpdir(), 'studio-desktop-'))
+const evidence = process.env.STUDIO_EVIDENCE
+const executablePath = process.env.STUDIO_EXECUTABLE
+
+function folder(name: string) {
+  const dir = join(temp, name)
+  mkdirSync(dir)
+  return dir
+}
+const starter = resolve('android/app/assets/packs/default')
+function bundledZip() {
+  const files: Files = new Map()
+  for (const entry of readdirSync(starter, { recursive: true, withFileTypes: true })) {
+    const file = join(entry.parentPath, entry.name)
+    const path = relative(starter, file).replaceAll('\\', '/')
+    if (entry.isFile() && !junk(path)) files.set(path, readFileSync(file))
+  }
+  const zip = join(temp, 'default.zip')
+  writeFileSync(zip, archive(files))
+  return zip
+}
+async function verifyExport(path: string, original: Files) {
+  const { layout, files } = referenced(layoutFrom(parseJson(original.get('layout.json')!)), original)
+  const output = await unzip(readFileSync(path))
+  const actual = JSON.parse(output.get('layout.json')!.toString())
+  assert.ok(Number.isFinite(Date.parse(actual.updatedAt)))
+  assert.deepEqual(actual, {
+    ...layout,
+    id: slug(layout.id),
+    createdAt: layout.createdAt || actual.updatedAt,
+    updatedAt: actual.updatedAt,
+    minAppVersion: layout.minAppVersion || '0.4.0',
+    compatibleVersions: layout.compatibleVersions?.length
+      ? layout.compatibleVersions
+      : [actual.minAppVersion + '+'],
+  })
+  assert.deepEqual(
+    [...output.keys()].sort(),
+    ['layout.json', 'manifest.json', 'thumbnail.png', ...files.keys()].sort(),
+  )
+  for (const [name, bytes] of files) assert.equal(digest(output.get(name)!), digest(bytes), name)
+  const manifest = JSON.parse(output.get('manifest.json')!.toString())
+  assert.equal(manifest.theme.studioVersion, pkg.version)
+  assert.equal(manifest.theme.name, layout.name)
+  output.delete('manifest.json')
+  assert.deepEqual(
+    manifest.files,
+    [...output].map(([path, data]) => ({ path, size: data.length, sha256: digest(data) })),
+  )
+  const image = sharp(output.get('thumbnail.png')!)
+  const { width, height, format } = await image.metadata()
+  assert.deepEqual([width, height, format], [960, 360, 'png'])
+  assert.ok(
+    (await image.stats()).channels.some((c) => c.max > c.min),
+    'Blank preview',
+  )
+  console.log(layout.name, 'passed,', files.size, 'referenced assets matched')
+}
+
+async function smoke(app: ElectronApplication) {
+  const page = await app.firstWindow({ timeout: 30000 })
+  page.setDefaultTimeout(20000)
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const dialog = page.getByRole('dialog')
+  const canvas = page.locator('canvas[data-preview]')
+  async function preview(name: string) {
+    await expect(dialog).toBeHidden()
+    await expect(page.locator('progress')).toHaveCount(0)
+    await expect(canvas).toBeVisible()
+    await expect(canvas).toHaveAttribute('aria-label', 'Theme preview, ' + name)
+    await expect(canvas).toHaveAttribute('data-loading', 'false')
+    await expect(page.getByRole('alert')).toBeHidden()
+  }
+  const choose = (path: string | null) =>
+    app.evaluateHandle(({ dialog }, path) => {
+      const state = { calls: 0 }
+      dialog.showOpenDialog = async () => {
+        state.calls++
+        return { canceled: path === null, filePaths: path ? [path] : [] }
+      }
+      return state
+    }, path)
+  const screenshot = async (name: string) => {
+    if (evidence) await page.screenshot({ path: join(evidence, name + '.png') })
+  }
+  async function checkScreen(name: string) {
+    const backdrop = await dialog.evaluate((el) => getComputedStyle(el, '::backdrop').backgroundColor)
+    assert.equal(
+      backdrop,
+      await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor),
+    )
+    await screenshot(name)
+  }
+  const original = folder('First theme')
+  const copy = folder('Copy')
+  const occupied = folder('Occupied')
+  const layout = (dir: string) => JSON.parse(readFileSync(join(dir, 'layout.json'), 'utf8'))
+  writeFileSync(join(occupied, 'keep.txt'), 'existing data')
+
+  await expect(page.getByRole('heading', { name: 'Open project' })).toBeVisible()
+  await expect(button('Open folder')).toBeVisible()
+  await expect(page).toHaveURL(/^studio:\/\/app\//)
+  assert.ok(await page.evaluate(() => window.isSecureContext))
+  await screenshot('welcome')
+  const useDefault = button('Start with template')
+  for (const action of [button('Open folder'), useDefault]) {
+    const cancellation = await choose(null)
+    await action.click()
+    await expect.poll(async () => (await cancellation.jsonValue()).calls).toBe(1)
+    await expect(page.locator('progress')).toHaveCount(0)
+    await expect(page.getByRole('alert')).toBeHidden()
+    await expect(canvas).toHaveCount(0)
+  }
+  await choose(occupied)
+  await useDefault.click()
+  await expect(page.getByRole('alert')).toContainText(/empty/i)
+  assert.deepEqual(readdirSync(occupied), ['keep.txt'])
+  assert.equal(readFileSync(join(occupied, 'keep.txt'), 'utf8'), 'existing data')
+
+  const ev = folder('Default EV')
+  await choose(ev)
+  await useDefault.click()
+  await preview('Obsidian Circuit EV')
+  assert.deepEqual(layout(ev), layoutFrom(layout(starter)))
+  for (const path of ['icons/car.svg', 'anim/wave/frames.json', 'anim/wave/f_0001.jpg']) {
+    assert.deepEqual(readFileSync(join(ev, path)), readFileSync(join(starter, path)))
+  }
+  await screenshot('default-ev')
+  console.log('Passed default EV theme creation, preview and copied assets')
+
+  await button('Theme').click()
+  await page.getByLabel('Name', { exact: true }).fill('My EV')
+  await button('Open').click()
+  await expect(dialog.getByRole('heading', { name: 'Open project' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Theme Store' })).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'Recent projects' })).toBeVisible()
+  await expect.poll(() => layout(ev).name).toBe('My EV')
+  await screenshot('open')
+  await page.keyboard.press('Escape')
+  await preview('My EV')
+  await expect(page.getByTitle('Undo', { exact: true })).toBeEnabled()
+  await button('Open').click()
+  await dialog.getByRole('button', { name: /My EV.*Current/ }).click()
+  await preview('My EV')
+  await expect(page.getByTitle('Undo', { exact: true })).toBeEnabled()
+  await button('Open').click()
+  await expect(dialog).toBeVisible()
+  await button('Layer').click()
+  await expect(dialog).toBeHidden()
+  await button('Theme').click()
+  await page.getByLabel('Name', { exact: true }).fill('Saved EV')
+  await button('Open').click()
+  await choose(folder('Another EV'))
+  await useDefault.click()
+  await preview('Obsidian Circuit EV')
+  assert.equal(layout(ev).name, 'Saved EV')
+  await button('New').click()
+  await expect(page.getByLabel('Theme name')).toBeVisible()
+  await checkScreen('new')
+  await button('Close').click()
+  await preview('Obsidian Circuit EV')
+  console.log('Passed Open, recent themes, cancel, template switch with pending edits and New')
+
+  await button('Open').click()
+  await button('New theme').click()
+  await page.getByLabel('Theme name').fill('Morning')
+  await choose(occupied)
+  await button('Create theme').click()
+  await expect(page.getByRole('alert')).toContainText(/empty/i)
+  assert.deepEqual(readdirSync(occupied), ['keep.txt'])
+  assert.equal(readFileSync(join(occupied, 'keep.txt'), 'utf8'), 'existing data')
+  await choose(original)
+  await button('Create theme').click()
+  await preview('Morning')
+  assert.equal(layout(original).name, 'Morning')
+  await button('Theme').click()
+  await page.getByLabel('Name', { exact: true }).fill('Midnight')
+  await expect.poll(() => layout(original).name).toBe('Midnight')
+  await page.getByTitle('Save as', { exact: true }).click()
+  await page.getByLabel('Theme name').fill('Sunrise')
+  await choose(copy)
+  await button('Create theme').click()
+  await preview('Sunrise')
+  assert.equal(layout(copy).name, 'Sunrise')
+  assert.deepEqual(layout(copy).root, layout(original).root)
+  assert.deepEqual(readFileSync(join(copy, 'icons/car.svg')), readFileSync(join(original, 'icons/car.svg')))
+  await button('Open').click()
+  await choose(original)
+  await button('Open folder').click()
+  await preview('Midnight')
+  console.log('Passed cancellation, occupied folder, creation, autosave, Save as and reopen')
+
+  for (const [i, zip] of [bundledZip(), ...process.argv.slice(2)].entries()) {
+    const source = await unzip(readFileSync(zip))
+    const name = layoutFrom(parseJson(source.get('layout.json')!)).name
+    const id = i + '-' + basename(zip, '.zip')
+    const destination = folder('import-' + i)
+    await button('Open').click()
+    await choose(destination)
+    await page.locator('input[accept=".zip"]').setInputFiles(zip)
+    await preview(name)
+    assert.equal(layout(destination).name, name)
+    await screenshot(id)
+    const output = join(temp, id + '.zip')
+    const download = await app.evaluateHandle(({ dialog, BrowserWindow }, filePath) => {
+      dialog.showSaveDialogSync = () => filePath
+      const status = { state: 'pending' }
+      BrowserWindow.getAllWindows()[0].webContents.session.once('will-download', (_event, item) => {
+        item.once('done', (_event, state) => {
+          status.state = state
+        })
+      })
+      return status
+    }, output)
+    await button('Export').click()
+    await button('ThemePack ZIP').click()
+    await expect(dialog).toBeHidden()
+    await expect.poll(async () => (await download.jsonValue()).state).toBe('completed')
+    if (evidence) copyFileSync(output, join(evidence, basename(output)))
+    await verifyExport(output, source)
+  }
+  assert.deepEqual(errors, [])
+}
+
+const profile = folder('profile')
+const launch = () =>
+  _electron.launch({
+    executablePath,
+    chromiumSandbox: !(process.platform === 'linux' && process.env.CI === 'true'),
+    args: [...(executablePath ? [] : ['.']), '--user-data-dir=' + profile],
+  })
+
+async function storeDownload(app: ElectronApplication) {
+  const page = await app.firstWindow()
+  await page.getByRole('button', { name: 'Theme Store', exact: true }).click()
+  await page.getByRole('button', { name: 'Download and edit' }).click()
+  await expect(page.locator('canvas[data-preview]')).toHaveAttribute(
+    'aria-label',
+    'Theme preview, Store sample',
+  )
+  assert.equal(
+    JSON.parse(readFileSync(join(temp, 'Themes', 'Store sample', 'layout.json'), 'utf8')).name,
+    'Store sample',
+  )
+}
+
+let app: ElectronApplication | undefined
+try {
+  if (evidence) mkdirSync(evidence, { recursive: true })
+  app = await launch()
+  await smoke(app)
+  if (!process.argv[2]) {
+    const destination = folder('Themes')
+    writeFileSync(join(destination, 'notes.txt'), 'keep')
+    const theme = { name: 'Store sample', id: 'sample', downloadUrl: '/downloads/sample.zip' }
+    const layout = { ...JSON.parse(readFileSync(join(temp, 'First theme', 'layout.json'), 'utf8')), ...theme }
+    const zip = archive(new Map([['layout.json', Buffer.from(JSON.stringify(layout))]]))
+    await app.evaluate(
+      ({ dialog }, { destination, theme, zip }) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [destination] })
+        globalThis.fetch = async (input) =>
+          String(input).endsWith(theme.downloadUrl)
+            ? new Response(Uint8Array.from(Buffer.from(zip, 'base64')))
+            : Response.json({ themes: [theme] })
+      },
+      { destination, theme, zip: zip.toString('base64') },
+    )
+    await storeDownload(app)
+    await app.close()
+    app = await launch()
+    const page = await app.firstWindow()
+    await expect(page.getByRole('heading', { name: 'Open project' })).toBeVisible()
+    const recent = page.getByRole('listitem')
+    await expect(recent.first()).toContainText('Store sample')
+    await expect(page.locator('canvas[data-preview]')).toHaveCount(0)
+    if (evidence) await page.screenshot({ path: join(evidence, 'recent-projects.png') })
+    await page.getByPlaceholder('Filter local themes').fill('store sample')
+    await expect(recent).toHaveCount(1)
+    await recent.getByRole('button', { name: /^Store sample/ }).click()
+    await expect(page.locator('canvas[data-preview]')).toHaveAttribute(
+      'aria-label',
+      'Theme preview, Store sample',
+    )
+    console.log('Passed store download, startup without autoload and reopening a recent project')
+  }
+} finally {
+  await app?.close()
+  rmSync(temp, { force: true, recursive: true, maxRetries: 3 })
+}

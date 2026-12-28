@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "jsx": "react-jsx",
+    "module": "NodeNext",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true,
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "*.config.ts",
+    "scripts/**/*.ts",
+    "tests/**/*.ts",
+    "studio/backend/**/*.ts",
+    "studio/shared/**/*.ts",
+    "studio/frontend/**/*.ts",
+    "studio/frontend/**/*.tsx",
+    "studio/desktop/**/*.ts"
+  ]
+}

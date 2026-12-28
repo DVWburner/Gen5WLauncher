@@ -1,0 +1,63 @@
+{
+  "name": "gen5w-launcher-studio",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.14"
+  },
+  "scripts": {
+    "version:check": "node --import tsx scripts/version.ts check",
+    "version:sync": "node --import tsx scripts/version.ts sync",
+    "build": "electron-vite build",
+    "prestart": "npm run build",
+    "start": "electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*/*.test.ts",
+    "test:browser": "npm run build && playwright test",
+    "package": "npm run build && electron-builder --publish never",
+    "build:android": "node --import tsx scripts/android/build-android.ts launcher",
+    "test:host": "node --import tsx scripts/android/build-android.ts host",
+    "build:map": "node --import tsx scripts/android/build-android.ts map",
+    "build:sensor": "node --import tsx scripts/android/build-android.ts sensor",
+    "release": "node --import tsx scripts/android/build-android.ts release",
+    "compare:android": "node --import tsx scripts/android/compare-android.ts",
+    "postinstall": "install-electron",
+    "test:desktop": "node --import tsx tests/desktop/smoke.ts"
+  },
+  "dependencies": {
+    "fastify": "^5.12.10",
+    "fflate": "^0.8.4",
+    "saxes": "^6.0.0",
+    "sharp": "^0.35.6",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/yauzl": "^3.4.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "electron-vite": "6.0.0",
+    "immer": "^11.2.26",
+    "lucide-react": "^1.96.0",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^7.18.8",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "version": "0.6.5",
+  "androidVersionCode": 33,
+  "main": "out/main/index.js",
+  "productName": "Gen5W Studio",
+  "description": "Create and edit themes for Gen5W Launcher",
+  "author": "Gen5W Launcher contributors"
+}

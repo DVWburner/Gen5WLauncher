@@ -1,0 +1,145 @@
+import { app, BrowserWindow, dialog, protocol, session } from 'electron'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { createStudio, type DesktopOptions } from '../backend/app.ts'
+
+const origin = 'studio://app'
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'studio', privileges: { standard: true, secure: true, supportFetchAPI: true } },
+])
+
+const titles = {
+  open: 'Open a theme folder containing layout.json',
+  create: 'Choose an empty folder for your new theme',
+  duplicate: 'Choose an empty folder for the copy',
+  download: 'Choose where to create the theme folder',
+  import: 'Choose an empty folder for the import',
+}
+
+function registerStudio(win: BrowserWindow, profile: Electron.Session) {
+  const root = app.getAppPath()
+  const chooseFolder: DesktopOptions['chooseFolder'] = async (purpose) => {
+    const open = purpose === 'open'
+    const result = await dialog.showOpenDialog(win, {
+      title: titles[purpose],
+      buttonLabel: open ? 'Open theme' : purpose === 'download' ? 'Save here' : 'Use empty folder',
+      properties: open ? ['openDirectory'] : ['openDirectory', 'createDirectory'],
+    })
+    return result.canceled ? undefined : result.filePaths[0]
+  }
+  const studio = createStudio(join(app.getPath('userData'), 'library'), {
+    starter: join(root, 'android/app/assets/packs/default'),
+    chooseFolder,
+  })
+  const html = readFileSync(join(root, 'studio/dist/index.html'), 'utf8')
+  const hashes = Array.from(
+    html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi),
+    ([, code]) =>
+      "'sha256-" + createHash('sha256').update(code.replace(/\r\n?/g, '\n')).digest('base64') + "'",
+  )
+  profile.protocol.handle('studio', async (request) => {
+    const { host, pathname, search } = new URL(request.url)
+    const source = request.headers.get('origin')
+    if (host !== 'app' || (source && source !== origin)) return new Response(null, { status: 403 })
+    const { method } = request
+    if (pathname === '/' && method === 'GET')
+      return new Response(html, {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'content-security-policy': [
+            "default-src 'self'",
+            'script-src ' + hashes.join(' '),
+            "style-src 'self' 'unsafe-inline'",
+            "img-src 'self' data: blob:",
+            "media-src 'self' blob: data:",
+            "font-src 'self' data:",
+            "frame-ancestors 'none'",
+            "object-src 'none'",
+            "base-uri 'none'",
+            "form-action 'none'",
+          ].join('; '),
+        },
+      })
+    if (!pathname.startsWith('/api/') || !['GET', 'POST', 'PUT', 'DELETE'].includes(method))
+      return new Response(null, { status: 404 })
+    const headers: Record<string, string> = {}
+    for (const key of ['content-type', 'authorization']) {
+      const value = request.headers.get(key)
+      if (value) headers[key] = value
+    }
+    const reply = await studio.inject({
+      method: method as 'GET' | 'POST' | 'PUT' | 'DELETE',
+      url: pathname + search,
+      headers,
+      payload: request.body ? Buffer.from(await request.arrayBuffer()) : undefined,
+    })
+    const result = new Headers()
+    for (const [key, value] of Object.entries(reply.headers))
+      if (value !== undefined) result.set(key, String(value))
+    return new Response(reply.statusCode === 204 ? null : new Uint8Array(reply.rawPayload), {
+      status: reply.statusCode,
+      headers: result,
+    })
+  })
+  win.on('closed', () => {
+    profile.protocol.unhandle('studio')
+    void studio.close()
+  })
+}
+
+async function start() {
+  const profile = session.fromPartition('persist:studio', { cache: false })
+  profile.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  profile.setPermissionCheckHandler(() => false)
+  const win = new BrowserWindow({
+    width: 1500,
+    height: 960,
+    minWidth: 960,
+    minHeight: 640,
+    show: false,
+    backgroundColor: '#0e141e',
+    autoHideMenuBar: true,
+    webPreferences: { session: profile, sandbox: true, contextIsolation: true, nodeIntegration: false },
+  })
+  registerStudio(win, profile)
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (event) => event.preventDefault())
+  win.webContents.on('will-prevent-unload', (event) => {
+    if (
+      dialog.showMessageBoxSync(win, {
+        message: 'Discard unsaved changes?',
+        type: 'warning',
+        buttons: ['Keep editing', 'Discard changes'],
+        cancelId: 0,
+        defaultId: 0,
+      }) === 1
+    )
+      event.preventDefault()
+  })
+  profile.on('will-download', (event, item) => {
+    const path = dialog.showSaveDialogSync(win, {
+      defaultPath: join(app.getPath('downloads'), basename(item.getFilename())),
+    })
+    if (path) item.setSavePath(path)
+    else event.preventDefault()
+  })
+  win.once('ready-to-show', () => win.show())
+  await win.loadURL(origin + '/')
+}
+
+app.on('window-all-closed', () => app.quit())
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win?.isMinimized()) win.restore()
+    win?.focus()
+  })
+  void app
+    .whenReady()
+    .then(start)
+    .catch((error) => {
+      dialog.showErrorBox('Cannot open Gen5W Studio', String(error))
+      app.quit()
+    })
+} else app.quit()

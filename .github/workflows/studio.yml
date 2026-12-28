@@ -1,0 +1,121 @@
+name: Studio
+on:
+  push:
+    branches: ['**']
+    tags: ['studio-v*', 'v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - if: github.ref_type != 'tag'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: npm ci
+      - if: github.ref_type != 'tag'
+        run: npm run version:check
+      - run: npm run typecheck
+      - if: github.ref_type != 'tag'
+        run: npm test
+      - if: github.ref_type == 'tag'
+        run: node --import tsx --test tests/studio/*.test.ts
+      - if: github.ref_type != 'tag'
+        run: npm run test:host
+      - if: runner.os == 'Linux'
+        run: npx playwright install --with-deps chromium
+      - if: runner.os == 'Windows'
+        run: npx playwright install chromium
+      - run: npm run test:browser
+      - name: Check SVG rendering in Firefox
+        if: runner.os == 'Linux'
+        run: |
+          npx playwright install --with-deps firefox
+          npx playwright test --browser=firefox -g "tinted SVG"
+
+  package:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: x64, app: linux-unpacked/gen5w-studio }
+          - { runner: ubuntu-24.04-arm, arch: arm64, app: linux-arm64-unpacked/gen5w-studio }
+          - { runner: windows-latest, arch: x64, app: win-unpacked/Gen5W Studio.exe }
+          - { runner: windows-11-arm, arch: arm64, app: win-arm64-unpacked/Gen5W Studio.exe }
+          - { runner: macos-26-intel, arch: x64, app: mac/Gen5W Studio.app/Contents/MacOS/Gen5W Studio }
+          - { runner: macos-26, arch: arm64, app: mac-arm64/Gen5W Studio.app/Contents/MacOS/Gen5W Studio }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check native architecture and release tag
+        shell: bash
+        run: |
+          test "$(node -p process.arch)" = "${{ matrix.arch }}"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            test "${GITHUB_REF_NAME#studio-}" = "v$(node -p 'require("./package.json").version')"
+          fi
+      - run: npm ci
+      - run: npm run package
+      - name: Exercise the packaged Studio
+        env:
+          STUDIO_EXECUTABLE: ${{ github.workspace }}/dist/studio/${{ matrix.app }}
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a npm run test:desktop
+          else
+            npm run test:desktop
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Studio-${{ runner.os }}-${{ matrix.arch }}
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            dist/studio/Gen5W-Studio-*.exe
+            dist/studio/Gen5W-Studio-*.AppImage
+            dist/studio/Gen5W-Studio-*.zip
+
+  publish:
+    needs: [test, package]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Studio-*
+          merge-multiple: true
+          path: release
+      - name: Publish six portable downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          files=(release/Gen5W-Studio-*)
+          test "${#files[@]}" = 6
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" --verify-tag --generate-notes
+          fi

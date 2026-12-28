@@ -1,0 +1,28 @@
+appId: com.gen5w.studio
+productName: Gen5W Studio
+directories:
+  output: dist/studio
+  buildResources: studio/desktop
+files:
+  - out/main/**
+  - studio/dist/index.html
+  - android/app/assets/packs/default/**
+  - LICENSE
+asarUnpack:
+  - node_modules/@img/**
+  - node_modules/sharp/**
+npmRebuild: false
+publish: null
+artifactName: Gen5W-Studio-${version}-${os}-${arch}.${ext}
+win:
+  target: portable
+mac:
+  target: zip
+  identity: '-'
+  hardenedRuntime: false
+  notarize: false
+  category: public.app-category.graphics-design
+linux:
+  executableName: gen5w-studio
+  target: AppImage
+  category: Graphics

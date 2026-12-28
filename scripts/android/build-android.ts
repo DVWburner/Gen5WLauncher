@@ -1,0 +1,339 @@
+import { randomBytes } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { delimiter, dirname, join, resolve } from 'node:path'
+import { unzipSync, zipSync } from 'fflate'
+import { SaxesParser } from 'saxes'
+import { launcherSigning, verifyPublisher, type Signing } from './signing.ts'
+import { launcherVersion } from '../version.ts'
+import { installerName, launcherArchives, packageName, shellScript, sourceText } from './android-package.ts'
+
+const toolsHome = process.env.JAVA_HOME
+const javaTool = (name: string) => (toolsHome ? join(toolsHome, 'bin', name) : name)
+const sdk = resolve(process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || '.build-tools/android-sdk')
+const platform28 = join(sdk, 'platforms/android-28/android.jar')
+const android = existsSync(platform28) ? platform28 : join(sdk, 'platforms/android-19/android.jar')
+const launcher = 'android/app/java/com/gen5w/launcher'
+const ipc = 'android/shared/java/com/gen5w/launcher/ipc'
+
+function run(exe: string, ...args: string[]) {
+  execFileSync(exe, args, { stdio: 'inherit' })
+}
+
+function sources(dir: string) {
+  return readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .filter((name) => name.endsWith('.java'))
+    .sort()
+    .map((name) => join(dir, name))
+}
+
+function compile(dest: string, files: string[], classpath: string[] = []) {
+  mkdirSync(dest, { recursive: true })
+  run(
+    javaTool('javac'),
+    '--release',
+    '8',
+    '-encoding',
+    'UTF-8',
+    '-Xlint:-options',
+    '-nowarn',
+    ...(classpath.length ? ['-cp', classpath.join(delimiter)] : []),
+    '-d',
+    dest,
+    ...files,
+  )
+}
+
+function verifySources() {
+  for (const path of [
+    'android/shared/java',
+    'android/service/java',
+    'android/app/java',
+    'tests/android/host',
+  ].flatMap(sources)) {
+    if (/\bhmgapi\.(client|engine)\b/i.test(sourceText(path)))
+      throw new Error(`Unexpected HMG-API reference in ${path}`)
+  }
+  const assets = 'android/app/assets/packs/default'
+  JSON.parse(sourceText(join(assets, 'layout.json')))
+  for (const name of readdirSync(join(assets, 'icons')).filter((name) => name.endsWith('.svg'))) {
+    let root = ''
+    const parser = new SaxesParser({ xmlns: true })
+    parser.on('opentag', (tag) => {
+      root ||= tag.local
+    })
+    parser.write(sourceText(join(assets, 'icons', name))).close()
+    if (root !== 'svg') throw new Error(`Invalid SVG in ${name}`)
+  }
+}
+
+function hostTests(dir: string) {
+  compile(dir, [
+    ...[
+      'TemperatureNormalizer',
+      'NowPlayingNormalizer',
+      'AppSearchMatcher',
+      'DriverProfileNormalizer',
+      'HybridEconomy',
+      'VisibilityRuleEvaluator',
+      'UtilityModeSpec',
+      'WindowCommandSpec',
+    ].map((name) => `${ipc}/${name}.java`),
+    ...['StoreTlsHelper', 'StoreThemeListing', 'ThemeStoreClient'].map(
+      (name) => `${launcher}/store/${name}.java`,
+    ),
+    `${launcher}/render/SafeThemeZipExtractor.java`,
+    ...sources('tests/android/host'),
+    ...sources(`${launcher}/model`),
+  ])
+  for (const test of [
+    'ThemeStoreHostTest',
+    'com.gen5w.launcher.ipc.HybridEconomyTest',
+    'VisibilityRuleEvaluatorTest',
+  ])
+    run(javaTool('java'), '-cp', dir, test)
+}
+
+function androidTools() {
+  if (!existsSync(android))
+    throw new Error('Set ANDROID_HOME to an SDK with Android Platform 28 or 19 and Build Tools.')
+  const dir = join(sdk, 'build-tools')
+  const versions = existsSync(dir)
+    ? readdirSync(dir)
+        .filter((v) => existsSync(join(dir, v, 'lib/d8.jar')))
+        .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+    : []
+  const version = process.env.GEN5W_BUILD_TOOLS || versions.at(-1)
+  if (!version || !existsSync(join(dir, version, 'lib/d8.jar')))
+    throw new Error('Install Android Build Tools with D8.')
+  return join(dir, version)
+}
+
+function dex(tools: string, work: string, target: string, ...classes: string[]) {
+  const version = process.env.GEN5W_D8_VERSION
+  const d8 = join(version ? join(sdk, 'build-tools', version) : tools, 'lib/d8.jar')
+  const input = join(work, 'input.jar')
+  run(javaTool('jar'), 'cf', input, ...classes.flatMap((dir) => ['-C', dir, '.']))
+  run(
+    javaTool('java'),
+    '-Xmx1024M',
+    '-cp',
+    d8,
+    'com.android.tools.r8.D8',
+    '--release',
+    '--min-api',
+    '19',
+    '--lib',
+    android,
+    '--output',
+    target,
+    input,
+  )
+}
+
+const diagnostics = {
+  map: { dir: 'tools/map-diagnostic', name: 'map-probe.jar', output: 'Gen5W-Map-Probe-USB.zip' },
+  sensor: {
+    dir: 'tools/sensor-diagnostic',
+    name: 'sensor-diag.jar',
+    output: 'Gen5W-Sensor-Diagnostic-USB.zip',
+  },
+}
+
+function buildDiagnostic(target: keyof typeof diagnostics, work: string) {
+  const { dir, name, output } = diagnostics[target]
+  const tools = androidTools()
+  const classes = join(work, 'classes')
+  compile(classes, sources(join(dir, 'java')), [android])
+  const jar = join(work, name)
+  dex(tools, work, jar, classes)
+  const data = readFileSync(jar)
+  if (!unzipSync(data)['classes.dex']) throw new Error(`Missing classes.dex in ${name}`)
+  const archive = zipSync(
+    {
+      [name]: data,
+      'NEMESIS.data': Buffer.from(sourceText(join(dir, 'NEMESIS.data'))),
+      'NEMESIS.sh': [shellScript(join(dir, 'NEMESIS.sh')), { attrs: 0o100755 << 16 }],
+      'README.txt': Buffer.from(sourceText(join(dir, 'README.txt'))),
+    },
+    { os: 3, attrs: 0o100644 << 16 },
+  )
+  emit(output, archive)
+}
+
+function emit(name: string, data: Uint8Array, output = 'dist') {
+  mkdirSync(output, { recursive: true })
+  const path = join(output, name)
+  const temp = join(work, name)
+  writeFileSync(temp, data)
+  renameSync(temp, path)
+  console.log('Built', path)
+}
+
+function frameworkResources() {
+  const candidates = [
+    process.env.GEN5W_FRAMEWORK_RES,
+    'oem/framework-res.apk',
+    '../Gen5WThemer/oem-dump/Gen5W_Theme_Dump/04_apks/framework/framework-res.apk',
+  ]
+  for (const file of candidates) {
+    if (file && statSync(file, { throwIfNoEntry: false })?.isFile()) return file
+  }
+  throw new Error(
+    'Missing stock Gen5W framework-res.apk. Set GEN5W_FRAMEWORK_RES or place the file at oem/framework-res.apk.',
+  )
+}
+
+function packageResources(tools: string, work: string, framework: string) {
+  console.log('Compiling the manifest with', framework)
+  const aapt = join(tools, 'aapt')
+  const apk = join(work, 'base.apk')
+  const generated = join(work, 'gen')
+  mkdirSync(generated)
+  run(
+    aapt,
+    'package',
+    '-f',
+    '-m',
+    '-J',
+    generated,
+    '-S',
+    'android/app/res',
+    '-A',
+    'android/app/assets',
+    '-M',
+    'android/app/AndroidManifest.xml',
+    '-I',
+    framework,
+    '-F',
+    apk,
+  )
+  return { apk, generated }
+}
+
+function signApk(tools: string, work: string, apk: string, signing: Signing) {
+  const aligned = join(work, 'aligned.apk')
+  const signed = join(work, 'Gen5WLauncher.apk')
+  run(join(tools, 'zipalign'), '-f', '4', apk, aligned)
+  const { key } = signing
+  if (signing.kind === 'development') {
+    const { passwordFile } = signing
+    mkdirSync(dirname(key), { recursive: true, mode: 0o700 })
+    if (!existsSync(passwordFile)) {
+      if (existsSync(key)) throw new Error(`Restore ${passwordFile} for the existing development keystore.`)
+      writeFileSync(passwordFile, randomBytes(32).toString('hex'), { mode: 0o600, flag: 'wx' })
+    }
+    if (!existsSync(key))
+      run(
+        javaTool('keytool'),
+        '-genkeypair',
+        '-keystore',
+        key,
+        '-storetype',
+        'PKCS12',
+        '-storepass:file',
+        passwordFile,
+        '-alias',
+        'gen5wlauncher',
+        '-keyalg',
+        'RSA',
+        '-keysize',
+        '2048',
+        '-validity',
+        '10000',
+        '-dname',
+        'CN=Gen5W Launcher',
+      )
+  }
+  const signer = join(tools, 'lib/apksigner.jar')
+  run(
+    javaTool('java'),
+    '-jar',
+    signer,
+    'sign',
+    '--ks',
+    key,
+    '--ks-pass',
+    signing.kind === 'development' ? 'file:' + signing.passwordFile : 'env:GEN5W_KEYSTORE_PASS',
+    '--min-sdk-version',
+    '19',
+    '--v1-signing-enabled',
+    'true',
+    '--v2-signing-enabled',
+    'false',
+    '--out',
+    signed,
+    aligned,
+  )
+  const report = execFileSync(
+    javaTool('java'),
+    ['-jar', signer, 'verify', '--print-certs', '--verbose', '--min-sdk-version', '19', signed],
+    { encoding: 'utf8' },
+  )
+  process.stdout.write(report)
+  if (signing.kind === 'release') verifyPublisher(report)
+  run(join(tools, 'zipalign'), '-c', '4', signed)
+  const tree = execFileSync(join(tools, 'aapt'), ['dump', 'xmltree', signed, 'AndroidManifest.xml'], {
+    encoding: 'utf8',
+  })
+  if ((tree.match(/0x0101040f.*0xffffffff/g) ?? []).length !== 2)
+    throw new Error('Expected android:disableSS=true on both activities')
+  for (const name of [
+    'android.intent.category.HOME',
+    'ThemeManagerActivity',
+    'android.permission.INTERNET',
+    'android.intent.category.LAUNCHER',
+  ])
+    if (!tree.includes(name)) throw new Error(`Missing ${name} in compiled manifest`)
+  return readFileSync(signed)
+}
+
+function buildLauncher(version: string, work: string, signing: Signing, framework: string) {
+  const tools = androidTools()
+  const { apk, generated } = packageResources(tools, work, framework)
+  const shared = join(work, 'shared')
+  const service = join(work, 'service')
+  const jar = join(work, 'home-switcher.jar')
+  const classes = join(work, 'app')
+  compile(shared, sources('android/shared/java'), [android])
+  compile(service, sources('android/service/java'), [android, shared])
+  dex(tools, work, jar, service, shared)
+  compile(classes, [...sources('android/app/java'), ...sources(generated)], [android, shared])
+  dex(tools, work, work, classes, shared)
+  run(javaTool('jar'), 'uf', apk, '-C', work, 'classes.dex')
+  const signed = signApk(tools, work, apk, signing)
+  return launcherArchives(version, signed, readFileSync(jar))
+}
+
+const target = process.argv[2] ?? 'launcher'
+if (process.argv.length > 3) throw new Error('Expected a single Android build target.')
+mkdirSync('build', { recursive: true })
+const work = mkdtempSync(join('build', 'android-'))
+try {
+  if (target === 'map' || target === 'sensor') buildDiagnostic(target, work)
+  else if (target === 'host' || target === 'launcher' || target === 'package' || target === 'release') {
+    const inputs =
+      target === 'host' ? undefined : { signing: launcherSigning(target), framework: frameworkResources() }
+    const version = launcherVersion()
+    verifySources()
+    hostTests(join(work, 'host'))
+    if (inputs) {
+      const { signing, framework } = inputs
+      const { inner, usb } = buildLauncher(version, work, signing, framework)
+      emit(packageName(version), inner, signing.output)
+      emit(installerName(version), usb, signing.output)
+    }
+  } else throw new Error('Expected launcher, package, release, host, map or sensor')
+} finally {
+  rmSync(work, { recursive: true, force: true })
+}

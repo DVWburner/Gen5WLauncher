@@ -1,0 +1,4 @@
+*.sh text eol=lf
+android/app/assets/**/*.json text eol=lf
+android/app/assets/**/*.svg text eol=lf
+android/app/**/*.xml text eol=lf
