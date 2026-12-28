@@ -579,7 +579,7 @@ export function paint(
   t: number,
   pressed: string,
 ) {
-  ctx.resetTransform()
+  ctx.setTransform(ctx.canvas.width / 1920, 0, 0, ctx.canvas.height / 720, 0, 0)
   ctx.fillStyle = '#05070b'
   ctx.fillRect(0, 0, 1920, 720)
   const bar = theme.tokens.showSystemBar ? 90 : 0

@@ -19,6 +19,7 @@ import { type Files, PackError, parseJson, record, safePath } from './packs-arch
 export type Purpose = 'create' | 'duplicate' | 'download' | 'import' | 'open'
 export type DesktopOptions = {
   chooseFolder: (purpose: Purpose) => Promise<string | undefined>
+  openFolder: (path: string) => Promise<void>
   starter: string
 }
 export class Cancelled extends Error {}

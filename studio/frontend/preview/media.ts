@@ -53,6 +53,7 @@ export class Media {
   constructor(
     private readonly asset: (path: string) => string,
     private readonly assets: readonly string[],
+    private readonly still = false,
   ) {}
 
   close() {
@@ -125,7 +126,7 @@ export class Media {
     for (const i of seq.buffer.keys()) {
       if ((i - index + count) % count > 4) seq.buffer.delete(i)
     }
-    for (let n = 0; n < Math.min(count, 5); n++) {
+    for (let n = 0; n < Math.min(count, this.still ? 1 : 5); n++) {
       const i = (index + n) % count
       if (!seq.buffer.has(i)) seq.buffer.set(i, this.load(folder + '/' + seq.frames[i]))
     }
@@ -142,13 +143,16 @@ export class Media {
       video.muted = true
       video.playsInline = true
       video.src = this.asset(path)
-      video.play().catch(() => {})
+      if (!this.still) video.play().catch(() => {})
       this.videos.set(path, video)
     }
     video.playbackRate = clamp(speed, 0.25, 4)
-    return video.readyState >= 2 ? video : undefined
+    if (video.readyState >= 2) return video
+    if (this.still) this.waiting = true
+    return undefined
   }
   gif(path: string) {
+    if (this.still) return this.image(path)
     const Decoder = (
       window as Window & { ImageDecoder?: new (o: { data: ArrayBuffer; type: string }) => GifDecoder }
     ).ImageDecoder

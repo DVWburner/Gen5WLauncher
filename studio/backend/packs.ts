@@ -10,7 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { basename, join, dirname, extname } from 'node:path'
+import { join, dirname, extname } from 'node:path'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import sharp from 'sharp'
 import {
@@ -244,7 +244,7 @@ export function registerPacks(app: FastifyInstance, source: string | Workspace) 
   type Params = { Params: { key: string } }
   type Post = Params & { Body: Record<string, unknown> }
   app.get('/api/workspace', async () => ({ desktop: !!desktop }))
-  if (desktop)
+  if (desktop) {
     app.post('/api/packs/open', async () =>
       root.open((dir, key) => {
         const result = detail(dir, key, starter)
@@ -253,6 +253,11 @@ export function registerPacks(app: FastifyInstance, source: string | Workspace) 
         return result
       }),
     )
+    app.post<Params>('/api/packs/:key/open-folder', async (req) => {
+      await desktop.openFolder(root.directory(req.params.key))
+      return { ok: true }
+    })
+  }
   app.get('/api/packs', async () =>
     root
       .keys()
@@ -260,7 +265,7 @@ export function registerPacks(app: FastifyInstance, source: string | Workspace) 
         try {
           const path = root.directory(key)
           const { name, id } = layoutFrom(parseJson(read(path, meta)))
-          return [{ key, name, id, folder: desktop ? basename(path) : undefined }]
+          return [{ key, name, id, folder: desktop ? path : undefined }]
         } catch (error) {
           if (!desktop) throw error
           return []

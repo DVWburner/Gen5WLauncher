@@ -26,7 +26,7 @@ export function useStudio() {
   const [entries, list] = useState<Entry[]>([])
   const [current, set] = useState<Snapshot>()
   const [dialog, open] = useState<Dialog>()
-  const modal = dialog !== undefined && dialog !== 'welcome'
+  const pauseAutosave = dialog !== undefined && dialog !== 'welcome'
   const [notice, notify] = useState('')
   const [error, fail] = useState('')
   const [activity, lock] = useState<Activity>()
@@ -127,10 +127,10 @@ export function useStudio() {
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
   useEffect(() => {
-    if (!dirty || busy || modal || error) return
+    if (!dirty || busy || pauseAutosave || error) return
     const timer = setTimeout(() => void run(save), 900)
     return () => clearTimeout(timer)
-  }, [theme, dirty, busy, modal, error, pack])
+  }, [theme, dirty, busy, pauseAutosave, error, pack])
   useEffect(() => {
     if (!notice) return
     const id = setTimeout(() => notify(''), 4000)
@@ -216,7 +216,7 @@ export function useStudio() {
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (modal || busy || (e.target as HTMLElement).closest('dialog')) return
+      if (dialog || busy) return
       const mod = e.metaKey || e.ctrlKey
       const k = e.key.toLowerCase()
       if (mod && k === 's') {

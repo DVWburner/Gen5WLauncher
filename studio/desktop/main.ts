@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, protocol, session } from 'electron'
+import { app, BrowserWindow, dialog, protocol, session, shell } from 'electron'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
@@ -31,6 +31,10 @@ function registerStudio(win: BrowserWindow, profile: Electron.Session) {
   const studio = createStudio(join(app.getPath('userData'), 'library'), {
     starter: join(root, 'android/app/assets/packs/default'),
     chooseFolder,
+    async openFolder(path) {
+      const error = await shell.openPath(path)
+      if (error) throw new Error(error)
+    },
   })
   const html = readFileSync(join(root, 'studio/dist/index.html'), 'utf8')
   const hashes = Array.from(

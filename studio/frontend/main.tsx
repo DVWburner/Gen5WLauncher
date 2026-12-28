@@ -276,6 +276,7 @@ function App() {
       }}
       onDrop={(e) => {
         e.preventDefault()
+        if (s.dialog === 'welcome') return
         const files = Array.from(e.dataTransfer.files)
         if (files.length)
           void s.switchProject(async () => {

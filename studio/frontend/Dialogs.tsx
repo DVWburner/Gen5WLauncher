@@ -5,6 +5,7 @@ import {
   FolderOpen,
   GalleryVerticalEnd,
   Plus,
+  Search,
   Store as StoreIcon,
   X,
   Trash2,
@@ -14,6 +15,7 @@ import { type Studio } from './useStudio.ts'
 import { buildNode, composites, find, layouts, validate } from './tree.ts'
 import c from './presets.ts'
 import { captureThumbnail } from './preview/index.tsx'
+import { ProjectPreview } from './preview/ProjectPreview.tsx'
 import { defaults } from './preview/telemetry.ts'
 import authoringTemplate from './authoring.md?raw'
 import news from '../../CHANGELOG.md?raw'
@@ -126,7 +128,7 @@ function CloseButton({ s }: Props) {
 export function Welcome({ s }: Props) {
   return (
     <>
-      <div className="row">
+      <div className="row welcome-header">
         <div className="brand">
           <GalleryVerticalEnd /> Gen5W <span>Studio</span>
         </div>
@@ -136,10 +138,12 @@ export function Welcome({ s }: Props) {
         </button>
         {s.dialog === 'welcome' && <CloseButton s={s} />}
       </div>
-      <h1>{titles.welcome}</h1>
-      <p>Studio saves changes automatically in the folder you choose.</p>
-      <fieldset disabled={s.busy}>
-        <ThemeActions s={s} />
+      <fieldset disabled={s.busy} className="project-columns">
+        <div className="project-actions">
+          <h1>{titles.welcome}</h1>
+          <p>Studio saves changes automatically in the folder you choose.</p>
+          <ThemeActions s={s} />
+        </div>
         {!!s.entries.length && <Library s={s} />}
       </fieldset>
     </>
@@ -213,7 +217,7 @@ function ThemeActions({ s }: Props) {
       <section>
         <div>
           <h2>Open</h2>
-          Edit a folder containing layout.json in place.
+          Edit a theme folder containing layout.json in place.
         </div>
         {open}
       </section>
@@ -237,9 +241,16 @@ function Library({ s }: Props) {
     : recentOnly
       ? ordered
       : s.entries
-  const matches = entries.filter((e) => e.name.toLowerCase().includes(query.toLowerCase()))
+  const filter = query.trim().toLowerCase()
+  const matches = entries.filter(
+    (e) => e.name.toLowerCase().includes(filter) || e.folder?.toLowerCase().includes(filter),
+  )
   return (
-    <div className="project-list">
+    <div
+      className="project-list"
+      role={s.desktop ? 'region' : undefined}
+      aria-label={s.desktop ? 'Recent projects' : undefined}
+    >
       {!s.desktop && (
         <>
           <ThemeActions s={s} />
@@ -247,25 +258,34 @@ function Library({ s }: Props) {
         </>
       )}
       <div className="row">
-        {s.desktop && <h2>Recent projects</h2>}
-        <input
-          aria-label="Filter local themes"
-          placeholder="Filter local themes"
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
+        {s.desktop && (
+          <h2>
+            Recent projects <span className="project-count">{matches.length}</span>
+          </h2>
+        )}
+        <div className="project-filter">
+          {s.desktop && <Search aria-hidden="true" />}
+          <input
+            type="search"
+            aria-label="Filter local themes"
+            placeholder="Filter local themes"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+        </div>
         {!s.desktop && (
           <button className={recentOnly ? 'active' : ''} onClick={() => showRecent(!recentOnly)}>
             Recent
           </button>
         )}
       </div>
-      <ul>
-        {!matches.length && <li className="py-2 text-slate-400">No matching themes.</li>}
+      <ul className={s.desktop ? 'project-cards' : undefined}>
+        {!matches.length && <li className="col-span-full py-2 text-slate-400">No matching themes.</li>}
         {matches.map((e) => (
-          <li key={e.key} className="row">
+          <li key={e.key} className={s.desktop ? 'project-card' : 'row'}>
             <button
-              className="min-w-0 grow"
+              className="project-open min-w-0 grow"
+              title={e.name}
               aria-current={e.key === s.pack?.key}
               onClick={() => {
                 if (e.key === s.pack?.key) return s.open(undefined)
@@ -275,11 +295,34 @@ function Library({ s }: Props) {
                 })
               }}
             >
-              <span className="truncate">{e.name}</span>
-              {e.folder !== e.name && <small className="truncate">{e.folder ?? e.id}</small>}
-              {e.key === s.pack?.key && <span className="text-teal-300">Current</span>}
+              {s.desktop && (
+                <ProjectPreview
+                  projectKey={e.key}
+                  activeTheme={e.key === s.pack?.key ? s.theme : undefined}
+                  activeAssets={e.key === s.pack?.key ? s.pack.assets : undefined}
+                />
+              )}
+              <span className="project-meta">
+                <span className="truncate">{e.name}</span>
+                <small className="truncate" title={e.folder}>
+                  <bdi dir="ltr">{e.folder ?? e.id}</bdi>
+                </small>
+              </span>
+              {e.key === s.pack?.key && <span className="project-current">Current</span>}
             </button>
+            {s.desktop && (
+              <button
+                className="project-folder"
+                title="Open in file manager"
+                aria-label={'Open folder for ' + e.name}
+                onClick={() => void s.run(() => api('packs/' + e.key + '/open-folder', {}))}
+              >
+                <FolderOpen />
+              </button>
+            )}
             <button
+              className="project-remove"
+              title={s.desktop ? 'Remove from recent projects' : 'Remove from library'}
               aria-label={'Remove ' + e.name}
               disabled={!s.desktop && e.key === s.pack?.key}
               onClick={() => {
@@ -738,15 +781,13 @@ export function Dialogs({ s }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const d = s.dialog
   useEffect(() => {
-    if (d === 'welcome') ref.current?.show()
-    else if (d) ref.current?.showModal()
+    if (d) ref.current?.showModal()
   }, [d])
   if (!d) return null
   return (
     <dialog
       key={d}
       ref={ref}
-      closedby={d === 'welcome' ? 'any' : undefined}
       onCancel={(e) => {
         e.preventDefault()
         if (!s.busy) s.open(undefined)

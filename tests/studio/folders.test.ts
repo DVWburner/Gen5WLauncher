@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -28,6 +29,9 @@ function fixture(t: TestContext) {
   const calls: string[] = []
   const options: DesktopOptions = {
     starter: resolve('android/app/assets/packs/default'),
+    openFolder: async (path) => {
+      calls.push(path)
+    },
     chooseFolder: async (purpose) => {
       calls.push(purpose)
       return choices.shift()
@@ -72,6 +76,21 @@ test('desktop saves directly into the chosen folder and reopens it by opaque key
   assert.equal((await reopened.inject({ method: 'DELETE', url })).statusCode, 200)
   assert.equal((await reopened.inject(url)).statusCode, 404)
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).name, 'Updated')
+})
+
+test('the file manager opens only a registered project folder', async (t) => {
+  const { app, post, folder, choices, calls } = fixture(t)
+  const selected = folder('My theme')
+  const other = folder('Other')
+  choices.push(selected)
+  const { key } = (await post('packs')).json()
+  const url = 'packs/' + key + '/open-folder'
+  const path = realpathSync.native(selected)
+  assert.equal((await app.inject('/api/packs')).json()[0].folder, path)
+  assert.equal((await post(url, { path: other })).statusCode, 200)
+  renameSync(selected, selected + '-moved')
+  assert.equal((await post(url)).statusCode, 404)
+  assert.deepEqual(calls, ['create', path])
 })
 
 test('desktop cancellation, invalid paths and occupied folders never write a theme', async (t) => {

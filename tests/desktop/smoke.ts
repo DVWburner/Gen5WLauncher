@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -17,7 +18,7 @@ import { _electron, type ElectronApplication } from 'playwright'
 import sharp from 'sharp'
 import pkg from '../../package.json' with { type: 'json' }
 import { archive, digest, junk, parseJson, unzip, type Files } from '../../studio/backend/packs-archive.ts'
-import { layoutFrom, referenced, slug } from '../../studio/backend/packs-layout.ts'
+import { blank, layoutFrom, referenced, slug } from '../../studio/backend/packs-layout.ts'
 
 const expect = check.configure({ timeout: 20000 })
 const temp = mkdtempSync(join(tmpdir(), 'studio-desktop-'))
@@ -154,11 +155,25 @@ async function smoke(app: ElectronApplication) {
 
   await button('Theme').click()
   await page.getByLabel('Name', { exact: true }).fill('My EV')
+  const undo = await page.getByTitle('Undo', { exact: true }).boundingBox()
+  assert.ok(undo)
   await button('Open').click()
   await expect(dialog.getByRole('heading', { name: 'Open project' })).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Theme Store' })).toBeVisible()
   await expect(dialog.getByRole('heading', { name: 'Recent projects' })).toBeVisible()
+  const localPreview = dialog.getByRole('listitem').locator('canvas')
+  await expect(localPreview).toBeVisible()
+  const pixels = await sharp(await localPreview.screenshot()).stats()
+  assert.ok(
+    pixels.channels.some((c) => c.max > c.min),
+    'Expected a rendered EV preview without a thumbnail',
+  )
   await expect.poll(() => layout(ev).name).toBe('My EV')
+  assert.match(await dialog.evaluate((el) => getComputedStyle(el, '::backdrop').backdropFilter), /blur\(/)
+  await page.mouse.click(undo.x + undo.width / 2, undo.y + undo.height / 2)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(dialog).toBeVisible()
+  await expect(canvas).toHaveAttribute('aria-label', 'Theme preview, My EV')
   await screenshot('open')
   await page.keyboard.press('Escape')
   await preview('My EV')
@@ -169,9 +184,8 @@ async function smoke(app: ElectronApplication) {
   await expect(page.getByTitle('Undo', { exact: true })).toBeEnabled()
   await button('Open').click()
   await expect(dialog).toBeVisible()
-  await button('Layer').click()
-  await expect(dialog).toBeHidden()
-  await button('Theme').click()
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await preview('My EV')
   await page.getByLabel('Name', { exact: true }).fill('Saved EV')
   await button('Open').click()
   await choose(folder('Another EV'))
@@ -277,8 +291,25 @@ try {
     const destination = folder('Themes')
     writeFileSync(join(destination, 'notes.txt'), 'keep')
     const theme = { name: 'Store sample', id: 'sample', downloadUrl: '/downloads/sample.zip' }
-    const layout = { ...JSON.parse(readFileSync(join(temp, 'First theme', 'layout.json'), 'utf8')), ...theme }
-    const zip = archive(new Map([['layout.json', Buffer.from(JSON.stringify(layout))]]))
+    const layout = blank(theme.name)
+    layout.id = theme.id
+    layout.background = {
+      ...layout.background,
+      type: 'bitmap',
+      bitmapAsset: 'img/background.png',
+      dimColor: '#00000000',
+    }
+    const png = (background: string) =>
+      sharp({ create: { width: 32, height: 12, channels: 3, background } })
+        .png()
+        .toBuffer()
+    const zip = archive(
+      new Map([
+        ['layout.json', Buffer.from(JSON.stringify(layout))],
+        ['img/background.png', await png('#123456')],
+        ['thumbnail.png', await png('#ff0000')],
+      ]),
+    )
     await app.evaluate(
       ({ dialog }, { destination, theme, zip }) => {
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [destination] })
@@ -291,12 +322,38 @@ try {
     )
     await storeDownload(app)
     await app.close()
+    writeFileSync(join(destination, theme.name, 'img/background.png'), await png('#3468ac'))
     app = await launch()
     const page = await app.firstWindow()
     await expect(page.getByRole('heading', { name: 'Open project' })).toBeVisible()
     const recent = page.getByRole('listitem')
     await expect(recent.first()).toContainText('Store sample')
+    const location = realpathSync.native(join(destination, theme.name))
+    const folderLabel = recent.first().getByText(location, { exact: true })
+    await expect(folderLabel).toBeVisible()
+    await expect(recent.first().getByTitle(location, { exact: true })).toBeVisible()
+    const opened = await app.evaluateHandle(({ shell }) => {
+      const paths: string[] = []
+      shell.openPath = async (path) => {
+        paths.push(path)
+        return ''
+      }
+      return paths
+    })
+    await recent.first().getByRole('button', { name: 'Open folder for Store sample' }).click()
+    await expect.poll(() => opened.jsonValue()).toEqual([location])
+    await expect(page.locator('progress')).toHaveCount(0)
     await expect(page.locator('canvas[data-preview]')).toHaveCount(0)
+    const card = recent.first().locator('canvas')
+    await expect(card).toBeVisible()
+    const color = await card.evaluate((el: HTMLCanvasElement) =>
+      Array.from(el.getContext('2d')!.getImageData(el.width / 2, el.height / 2, 1, 1).data),
+    )
+    assert.deepEqual(
+      color,
+      [0x34, 0x68, 0xac, 255],
+      'Expected the edited local background, ignoring the bundled thumbnail',
+    )
     if (evidence) await page.screenshot({ path: join(evidence, 'recent-projects.png') })
     await page.getByPlaceholder('Filter local themes').fill('store sample')
     await expect(recent).toHaveCount(1)
