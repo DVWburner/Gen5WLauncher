@@ -12,6 +12,7 @@ public final class AnimationSpec {
     public String idleEffect = "none"; // none | glow | pulse | breathe | float | shimmer | border_glow | ev_reactive
     public float idleSpeed = 1.0f;
     public float idleIntensity = 1.0f;
+    public AnimSpeedSpec animSpeed = new AnimSpeedSpec();
 
     public static AnimationSpec fromJson(JSONObject obj) {
         AnimationSpec spec = new AnimationSpec();
@@ -24,6 +25,7 @@ public final class AnimationSpec {
         spec.idleEffect = obj.optString("idleEffect", spec.idleEffect);
         spec.idleSpeed = (float) Math.max(0.2, Math.min(4.0, obj.optDouble("idleSpeed", spec.idleSpeed)));
         spec.idleIntensity = (float) Math.max(0.1, Math.min(2.0, obj.optDouble("idleIntensity", spec.idleIntensity)));
+        spec.animSpeed = AnimSpeedSpec.fromJson(obj);
         return spec;
     }
 }

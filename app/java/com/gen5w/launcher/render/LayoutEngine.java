@@ -32,6 +32,8 @@ import com.gen5w.launcher.ipc.TelemetryModel;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
 import com.gen5w.launcher.ipc.VisibilityRuleEvaluator;
 import com.gen5w.launcher.model.ActionSpec;
+import com.gen5w.launcher.model.AnimSpeedSpec;
+import com.gen5w.launcher.model.ClockFormatter;
 import com.gen5w.launcher.model.DistanceUnitNormalizer;
 import com.gen5w.launcher.model.IndicatorStyle;
 import com.gen5w.launcher.model.LayoutNode;
@@ -40,12 +42,13 @@ import com.gen5w.launcher.model.ThemePack;
 import com.gen5w.launcher.model.WidgetSpec;
 import com.gen5w.launcher.model.WidgetStyle;
 
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -60,15 +63,39 @@ public final class LayoutEngine {
 
     public static Set<String> collectTelemetryKeys(ThemePack pack) {
         Set<String> out = new LinkedHashSet<String>();
-        if (pack != null && pack.root != null) {
-            collectKeysRecursive(pack.root, out);
+        if (pack != null) {
+            if (pack.background != null) {
+                collectAnimSpeedKey(pack.background.animSpeed, out);
+            }
+            if (pack.otherBackground() != null) {
+                collectAnimSpeedKey(pack.otherBackground().animSpeed, out);
+            }
+            if (pack.root != null) {
+                collectKeysRecursive(pack.root, out);
+            }
         }
         return out;
+    }
+
+    private static void collectAnimSpeedKey(AnimSpeedSpec spec, Set<String> out) {
+        if (spec != null && spec.hasSpeedKey()) {
+            out.add(TelemetryModel.canonicalKey(spec.speedKey));
+        }
     }
 
     private static void collectKeysRecursive(LayoutNode node, Set<String> out) {
         if (node == null) {
             return;
+        }
+        if (node.style != null) {
+            collectAnimSpeedKey(node.style.animSpeed, out);
+        }
+        if (node.otherStyle() != null) {
+            collectAnimSpeedKey(node.otherStyle().animSpeed, out);
+        }
+        collectAnimSpeedKey(node.animSpeed, out);
+        if (node.animation != null) {
+            collectAnimSpeedKey(node.animation.animSpeed, out);
         }
         if (node.visibleWhen != null && !node.visibleWhen.trim().isEmpty()) {
             for (String ruleKey : VisibilityRuleEvaluator.extractKeys(node.visibleWhen)) {
@@ -145,6 +172,7 @@ public final class LayoutEngine {
     public static final class Bindings {
         public final List<TextView> clockTimes = new ArrayList<TextView>();
         public final List<TextView> clockDates = new ArrayList<TextView>();
+        public final List<ClockBinding> clocks = new ArrayList<ClockBinding>();
         public final List<BadgeBinding> telemetryBadges = new ArrayList<BadgeBinding>();
         public final List<DynamicTextBinding> dynamicTexts = new ArrayList<DynamicTextBinding>();
         public final List<ProgressBarBinding> progressBars = new ArrayList<ProgressBarBinding>();
@@ -153,6 +181,8 @@ public final class LayoutEngine {
         public final List<AlbumArtView> albumArts = new ArrayList<AlbumArtView>();
         public final List<PlayPauseIconBinding> playPauseIcons = new ArrayList<PlayPauseIconBinding>();
         public final List<InteractiveCardFrame> evReactiveCards = new ArrayList<InteractiveCardFrame>();
+        public final List<InteractiveCardFrame> speedLinkedCards = new ArrayList<InteractiveCardFrame>();
+        public final List<SpeedLinkedAnimBinding> speedLinkedAnims = new ArrayList<SpeedLinkedAnimBinding>();
         public final List<SwitcherBinding> switcherPills = new ArrayList<SwitcherBinding>();
         public final List<DynamicShortcutBinding> dynamicShortcuts = new ArrayList<DynamicShortcutBinding>();
         public final List<VisibilityBinding> visibilityBindings = new ArrayList<VisibilityBinding>();
@@ -177,8 +207,6 @@ public final class LayoutEngine {
         private Runnable mapStateListener;
         private Runnable swipeSettledCallback;
         private String lastReportedMapSource = "none";
-        private final SimpleDateFormat clockTimeFormat = new SimpleDateFormat("h:mm a", Locale.US);
-        private final SimpleDateFormat clockDateFormat = new SimpleDateFormat("EEE, MMM d", Locale.US);
 
         public void setMapStateListener(Runnable listener) {
             this.mapStateListener = listener;
@@ -290,15 +318,29 @@ public final class LayoutEngine {
             }
         }
 
+        public boolean hasSecondsClock() {
+            for (ClockBinding cb : clocks) {
+                if (cb.formatter.usesSeconds) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         public void updateClock() {
-            if (clockTimes.isEmpty() && clockDates.isEmpty()) {
+            if (clocks.isEmpty()) {
                 return;
             }
             Date now = new Date();
-            String t = clockTimeFormat.format(now);
-            String d = clockDateFormat.format(now).toUpperCase(Locale.US);
-            for (TextView tv : clockTimes) setTextIfChanged(tv, t);
-            for (TextView tv : clockDates) setTextIfChanged(tv, d);
+            for (ClockBinding cb : clocks) {
+                setTextIfChanged(cb.primaryView, cb.formatter.formatPrimary(now));
+                if (cb.dateView != null) {
+                    String d = cb.formatter.formatDate(now);
+                    if (d != null) {
+                        setTextIfChanged(cb.dateView, d);
+                    }
+                }
+            }
         }
 
         public void updateNowPlayingArt(Bitmap art) {
@@ -389,6 +431,13 @@ public final class LayoutEngine {
             for (InteractiveCardFrame cf : evReactiveCards) {
                 int c = s.isChargingActive() ? 0xFF10B981 : (s.isReady() ? 0xFF38BDF8 : 0xFF64748B);
                 cf.setDynamicGlowColor(c);
+            }
+            BackgroundHostView.dispatchTelemetryToAttached(s, preferMph);
+            for (InteractiveCardFrame cf : speedLinkedCards) {
+                cf.updateTelemetry(s, preferMph);
+            }
+            for (SpeedLinkedAnimBinding sa : speedLinkedAnims) {
+                sa.updateTelemetry(s, preferMph);
             }
             boolean isMediaPlaying = "1".equals(s.getRaw("media.playing"));
             for (PlayPauseIconBinding pp : playPauseIcons) {
@@ -1327,6 +1376,41 @@ public final class LayoutEngine {
         }
     }
 
+    public static final class ClockBinding {
+        final WidgetSpec spec;
+        final TextView primaryView;
+        final TextView dateView; // null in single-line custom clockFormat mode or showDate==false
+        final ClockFormatter formatter;
+
+        ClockBinding(WidgetSpec spec, TextView primaryView, TextView dateView, ClockFormatter formatter) {
+            this.spec = spec;
+            this.primaryView = primaryView;
+            this.dateView = dateView;
+            this.formatter = formatter;
+        }
+    }
+
+    public static final class SpeedLinkedAnimBinding {
+        final LayoutNode node;
+        final AnimatedMediaLayer layer;
+
+        SpeedLinkedAnimBinding(LayoutNode node, AnimatedMediaLayer layer) {
+            this.node = node;
+            this.layer = layer;
+        }
+
+        void updateTelemetry(TelemetryModel.Snapshot s, boolean preferMph) {
+            AnimSpeedSpec speedSpec = node != null ? node.effectiveAnimSpeed() : null;
+            if (speedSpec != null && speedSpec.isActive()) {
+                Map<String, String> values = s != null ? s.allValues : Collections.<String, String>emptyMap();
+                float staticFps = (node.style != null && node.style.bgAnimFps > 0) ? (float) node.style.bgAnimFps : 15f;
+                layer.setDynamicFps(speedSpec.evaluateFps(values, preferMph, staticFps));
+            } else {
+                layer.clearDynamicFps();
+            }
+        }
+    }
+
     public static final class BadgeBinding {
         final WidgetSpec spec;
         final TextView valueView;
@@ -2050,6 +2134,7 @@ public final class LayoutEngine {
                 anim.setGif(assets, w.animIcon, 0);
             } else {
                 anim.setFrames(assets, w.animIcon, w.style.bgAnimFps, "cover".equalsIgnoreCase(w.scaleType), 0);
+                registerSpeedLinkedAnimIfNeeded(w, anim);
             }
             registerMediaLayerAnim(anim);
             mediaView = anim;
@@ -2151,23 +2236,31 @@ public final class LayoutEngine {
                 | resolveHorizontalGravity(w.style.textAlign, Gravity.LEFT));
         applyInsetsOrDefault(ll, w.style, w.style.transparent ? 0 : 12, w.style.transparent ? 0 : 6);
 
+        ClockFormatter formatter = ClockFormatter.create(w.clockFormat, w.clockUppercase);
+        int textGravity = resolveHorizontalGravity(w.style.textAlign, Gravity.LEFT);
+
         TextView time = new TextView(context);
         tint(time, w, TEXT);
         applyTextTypography(time, w.style, 28f, false, true);
-        time.setText("--:--");
-
-        TextView date = new TextView(context);
-        tint(date, w, ACCENT);
-        applyTextTypography(date, w.style, 14f, true, false);
-        date.setText("---");
-
-        int textGravity = resolveHorizontalGravity(w.style.textAlign, Gravity.LEFT);
         time.setGravity(textGravity);
-        date.setGravity(textGravity);
+        time.setText("--:--");
         ll.addView(time);
-        ll.addView(date);
+
+        TextView date = null;
+        if (!formatter.singleLine && w.showDate) {
+            date = new TextView(context);
+            tint(date, w, ACCENT);
+            applyTextTypography(date, w.style, 14f, true, false);
+            date.setGravity(textGravity);
+            date.setText("---");
+            ll.addView(date);
+        }
+
+        bindings.clocks.add(new ClockBinding(w, time, date, formatter));
         bindings.clockTimes.add(time);
-        bindings.clockDates.add(date);
+        if (date != null) {
+            bindings.clockDates.add(date);
+        }
 
         boolean ownAction = !ancestorHandlesClicks && hasAction(w.action);
         View host = wrapContainerEffectsIfNeeded(ll, w, !ownAction);
@@ -2498,6 +2591,7 @@ public final class LayoutEngine {
                 anim.setGif(assets, ref, 0);
             } else {
                 anim.setFrames(assets, ref, w.style.bgAnimFps, false, 0);
+                registerSpeedLinkedAnimIfNeeded(w, anim);
             }
             registerMediaLayerAnim(anim);
             return anim;
@@ -2576,6 +2670,15 @@ public final class LayoutEngine {
         return iv;
     }
 
+    private void registerSpeedLinkedAnimIfNeeded(LayoutNode node, AnimatedMediaLayer anim) {
+        if (node == null || anim == null || !node.hasAnySpeedLinkedAnim()) {
+            return;
+        }
+        SpeedLinkedAnimBinding binding = new SpeedLinkedAnimBinding(node, anim);
+        binding.updateTelemetry(TelemetryModel.Snapshot.EMPTY, bindings.preferMph);
+        bindings.speedLinkedAnims.add(binding);
+    }
+
     private View wrapContainerEffectsIfNeeded(View content, final LayoutNode node, boolean respectTransparentSkip) {
         WidgetStyle st = node.style;
         String fx = node.animation != null && node.animation.idleEffect != null ? node.animation.idleEffect : "none";
@@ -2589,8 +2692,14 @@ public final class LayoutEngine {
         final InteractiveCardFrame frame = new InteractiveCardFrame(context);
         frame.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        frame.configureVisualEffects(st, node.animation, assets, smin(effectiveCornerRadiusPx(st)));
+        AnimSpeedSpec nodeFallbackSpeed = (node.animSpeed != null && node.animSpeed.hasSpeedKey())
+                ? node.animSpeed
+                : (node.animation != null ? node.animation.animSpeed : null);
+        frame.configureVisualEffects(st, node.animation, nodeFallbackSpeed, assets, smin(effectiveCornerRadiusPx(st)));
         registerCardFrameAnim(frame);
+        if (node.hasAnySpeedLinkedAnim()) {
+            bindings.speedLinkedCards.add(frame);
+        }
         final boolean updateGlowColor = !"ev_reactive".equals(fx);
         if (!updateGlowColor) {
             bindings.evReactiveCards.add(frame);

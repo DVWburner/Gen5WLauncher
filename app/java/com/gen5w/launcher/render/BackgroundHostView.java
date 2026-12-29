@@ -14,7 +14,16 @@ import android.view.View;
 import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 
+import com.gen5w.launcher.ipc.TelemetryModel;
+import com.gen5w.launcher.model.AnimSpeedSpec;
 import com.gen5w.launcher.model.BackgroundSpec;
+
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Renders the home backdrop across procedural shaders (solid, gradient, aurora, grid, mesh),
@@ -22,11 +31,15 @@ import com.gen5w.launcher.model.BackgroundSpec;
  * Automatically pauses animations whenever hidden behind another app.
  */
 public final class BackgroundHostView extends FrameLayout {
+    private static final List<WeakReference<BackgroundHostView>> ACTIVE_HOSTS = new ArrayList<WeakReference<BackgroundHostView>>();
+
     private BackgroundSpec spec = new BackgroundSpec();
     private Bitmap bitmap;
     private final ProceduralBackdropView proceduralView;
     private final AnimatedMediaLayer mediaLayer;
     private final View scrimOverlay;
+    private TelemetryModel.Snapshot lastSnapshot = TelemetryModel.Snapshot.EMPTY;
+    private boolean lastPreferMph = false;
 
     public BackgroundHostView(Context context) {
         super(context);
@@ -40,6 +53,52 @@ public final class BackgroundHostView extends FrameLayout {
 
         mediaLayer.setVisibility(GONE);
         scrimOverlay.setVisibility(GONE);
+        registerHost(this);
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        registerHost(this);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        unregisterHost(this);
+        super.onDetachedFromWindow();
+    }
+
+    private static void registerHost(BackgroundHostView host) {
+        for (Iterator<WeakReference<BackgroundHostView>> it = ACTIVE_HOSTS.iterator(); it.hasNext(); ) {
+            BackgroundHostView existing = it.next().get();
+            if (existing == null) {
+                it.remove();
+            } else if (existing == host) {
+                return;
+            }
+        }
+        ACTIVE_HOSTS.add(new WeakReference<BackgroundHostView>(host));
+    }
+
+    private static void unregisterHost(BackgroundHostView host) {
+        for (Iterator<WeakReference<BackgroundHostView>> it = ACTIVE_HOSTS.iterator(); it.hasNext(); ) {
+            BackgroundHostView existing = it.next().get();
+            if (existing == null || existing == host) {
+                it.remove();
+            }
+        }
+    }
+
+    /** Delivers telemetry updates from {@link LayoutEngine.Bindings} to active background hosts without modifying MainActivity. */
+    static void dispatchTelemetryToAttached(TelemetryModel.Snapshot snapshot, boolean preferMph) {
+        for (Iterator<WeakReference<BackgroundHostView>> it = ACTIVE_HOSTS.iterator(); it.hasNext(); ) {
+            BackgroundHostView host = it.next().get();
+            if (host == null) {
+                it.remove();
+            } else {
+                host.updateTelemetry(snapshot, preferMph);
+            }
+        }
     }
 
     public void setSpec(BackgroundSpec nextSpec, AssetResolver assets) {
@@ -53,6 +112,7 @@ public final class BackgroundHostView extends FrameLayout {
         if ("animated_frames".equals(this.spec.type)) {
             mediaLayer.setVisibility(VISIBLE);
             mediaLayer.setFrames(assets, this.spec.framesDir, this.spec.fps, true, 0);
+            applySpeedLinkedFps(lastSnapshot, lastPreferMph);
             scrimOverlay.setBackgroundColor(this.spec.dimColor);
             scrimOverlay.setVisibility((this.spec.dimColor >>> 24) > 0 ? VISIBLE : GONE);
         } else if ("animated_gif".equals(this.spec.type)) {
@@ -71,6 +131,26 @@ public final class BackgroundHostView extends FrameLayout {
             mediaLayer.clear();
             mediaLayer.setVisibility(GONE);
             scrimOverlay.setVisibility(GONE);
+        }
+    }
+
+    public void updateTelemetry(TelemetryModel.Snapshot snapshot, boolean preferMph) {
+        this.lastSnapshot = snapshot != null ? snapshot : TelemetryModel.Snapshot.EMPTY;
+        this.lastPreferMph = preferMph;
+        applySpeedLinkedFps(this.lastSnapshot, preferMph);
+    }
+
+    private void applySpeedLinkedFps(TelemetryModel.Snapshot snapshot, boolean preferMph) {
+        if (spec == null || !"animated_frames".equals(spec.type)) {
+            return;
+        }
+        AnimSpeedSpec speedSpec = spec.animSpeed;
+        if (speedSpec != null && speedSpec.isActive()) {
+            Map<String, String> values = snapshot != null ? snapshot.allValues : Collections.<String, String>emptyMap();
+            float effFps = speedSpec.evaluateFps(values, preferMph, (float) spec.fps);
+            mediaLayer.setDynamicFps(effFps);
+        } else {
+            mediaLayer.clearDynamicFps();
         }
     }
 

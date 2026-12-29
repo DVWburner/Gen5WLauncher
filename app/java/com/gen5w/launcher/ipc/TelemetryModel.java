@@ -164,7 +164,7 @@ public final class TelemetryModel {
         if ("engine.oil_temp_f".equals(k) || "engine.oil_temp_c".equals(k)) return "engine.oil_temp";
         if ("engine.coolant_temp_f".equals(k) || "engine.coolant_temp_c".equals(k)) return "engine.coolant_temp";
         if ("fuel_range".equals(k) || "fuel.range_mi".equals(k) || "fuel.range_km".equals(k)) return "fuel.range";
-        if ("speed_mph".equals(k) || "speed_kmh".equals(k)) return "speed";
+        if ("speed_mph".equals(k) || "speed_kmh".equals(k) || "car.speed".equals(k)) return "speed";
         if ("odometer_mi".equals(k) || "odometer_km".equals(k)) return "odometer";
         if ("media_title".equals(k)) return "media.title";
         if ("media_artist".equals(k)) return "media.artist";

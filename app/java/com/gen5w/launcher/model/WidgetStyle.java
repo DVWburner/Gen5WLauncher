@@ -36,6 +36,7 @@ public final class WidgetStyle {
     public String bgBitmapAsset = "";
     public String bgAnimAsset = ""; // frames directory (with frames.json or images) or .gif/.mp4
     public int bgAnimFps = 15;
+    public AnimSpeedSpec animSpeed = new AnimSpeedSpec();
     public int bgDimAlpha = 95;
     /** Recolors the phone's map on a live_map widget, or null: 4 rows of r, g, b, a, offset (0..255). */
     public float[] phoneColorMatrix;
@@ -93,6 +94,7 @@ public final class WidgetStyle {
         s.bgBitmapAsset = obj.optString("bgBitmapAsset", "");
         s.bgAnimAsset = obj.optString("bgAnimAsset", obj.optString("animAsset", ""));
         s.bgAnimFps = Math.max(1, Math.min(30, obj.optInt("bgAnimFps", obj.optInt("animFps", s.bgAnimFps))));
+        s.animSpeed = AnimSpeedSpec.fromJson(obj);
         s.bgDimAlpha = Math.max(0, Math.min(230, obj.optInt("bgDimAlpha", s.bgDimAlpha)));
         s.phoneColorMatrix = parseColorMatrix(obj.optJSONArray("phoneColorMatrix"));
         s.phoneDayColorMatrix = parseColorMatrix(obj.optJSONArray("phoneDayColorMatrix"));
@@ -120,6 +122,9 @@ public final class WidgetStyle {
             return false;
         }
         if (day.has("bgDimAlpha") && !day.isNull("bgDimAlpha")) {
+            return true;
+        }
+        if (AnimSpeedSpec.hasAnyDayOverride(day)) {
             return true;
         }
         for (String key : DAY_STRING_KEYS) {
@@ -162,6 +167,7 @@ public final class WidgetStyle {
                 if (day.has("bgDimAlpha") && !day.isNull("bgDimAlpha")) {
                     merged.put("bgDimAlpha", day.optInt("bgDimAlpha", 95));
                 }
+                AnimSpeedSpec.mergeDayOverrides(merged, day);
             }
         } catch (Exception e) {
             return fromJson(style);
