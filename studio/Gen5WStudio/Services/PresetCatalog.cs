@@ -112,7 +112,11 @@ public static class PresetCatalog
         new("Media Playing", "media.playing"),
         new("Low Battery (< 20%)", "hv.soc < 20"),
         new("Climate On", "climate.on"),
-        new("Utility Mode Active", "hv.utility_mode")
+        new("Utility Mode Active", "hv.utility_mode"),
+        new("Engine Running", "engine.running"),
+        new("N Mode Active", "engine.drive_mode == 'N'"),
+        new("Low Fuel Warning", "fuel.low_warn"),
+        new("Check Engine MIL Active", "engine.mil")
     };
 
     public static IReadOnlyList<string> ThemeCategories { get; } = new List<string>
@@ -464,6 +468,26 @@ public static class PresetCatalog
         new("hev.average", "Hybrid Average Fuel Economy (Auto Car MPG / km/L / L/100km; optional unit override)", "", 0, 60),
         new("hev.secondary", "Hybrid Current Drive Fuel Economy (Auto Car Unit; optional unit override)", "", 0, 60),
         new("hev.secondary_label", "Hybrid Secondary Economy Label (Drive Avg)", "", 0, 1),
+
+        TelemetrySensorOption.Category("GAS / ICE & PERFORMANCE (N-SERIES)"),
+        new("engine.rpm", "Engine RPM", "rpm", 0, 8000),
+        new("engine.oil_temp", "Engine Oil Temp (Auto °C / °F from Car)", "", 0, 150),
+        new("engine.coolant_temp", "Engine Coolant Temp (Auto °C / °F from Car)", "", 0, 150),
+        new("engine.boost_psi", "Estimated Turbo Boost (PSI)", "psi", 0, 25),
+        new("engine.power_hp", "Estimated Engine Power (HP)", "hp", 0, 350),
+        new("engine.torque_lbft", "Estimated Engine Torque (lb-ft)", "lb-ft", 0, 350),
+        new("engine.g_long", "Longitudinal G-Force (G)", "G", -2, 2),
+        new("engine.g_lat", "Lateral G-Force (G)", "G", -2, 2),
+        new("engine.drive_mode", "Drive Mode (NORMAL / SPORT / ECO / N / CUSTOM)", "", 0, 13),
+        new("engine.running", "Engine Running (RUNNING / OFF)", "", 0, 1),
+        new("engine.mil", "Check Engine Light MIL (OK / CHECK ENG)", "", 0, 1),
+        new("engine.oil_status", "Engine Oil Status (raw)", "", 0, 3),
+        new("fuel.level", "Fuel Tank Level (%)", "%", 0, 100),
+        new("fuel.disp_level", "Fuel Display Level", "", 0, 100),
+        new("fuel.range", "Fuel Range / DTE (Auto mi / km from Car)", "", 0, 600),
+        new("fuel.avg_economy", "Average Fuel Economy", "", 0, 60),
+        new("fuel.low_warn", "Low Fuel Warning (OK / LOW)", "", 0, 1),
+        new("gear.position", "Gear Position (P / R / N / D)", "", 0, 7),
 
         TelemetrySensorOption.Category("SPEED, DRIVE, GEAR & PEDALS"),
         new("speed", "Vehicle Speed (Uses Theme Unit)", "", 0, 180),
