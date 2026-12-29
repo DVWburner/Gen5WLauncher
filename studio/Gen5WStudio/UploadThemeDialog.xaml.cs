@@ -37,6 +37,9 @@ public partial class UploadThemeDialog : Window
     public bool MetadataModified { get; private set; }
     internal int SavedSnapshotCount => _savedSnapshots.Count;
     internal int SelectedScreenshotCount => _extraScreenshots.Count;
+    internal string UploadButtonLabel => UploadStoreBtn.Content?.ToString() ?? "";
+    internal bool IsUnselectAllVisible => UnselectAllSnapshotsBtn.Visibility == Visibility.Visible && UnselectAllSnapshotsBtn.IsEnabled;
+    internal bool IsSelectAllVisible => SelectAllSnapshotsBtn.Visibility == Visibility.Visible && SelectAllSnapshotsBtn.IsEnabled;
 
     public UploadThemeDialog(
         ThemePackModel currentPack,
@@ -63,7 +66,10 @@ public partial class UploadThemeDialog : Window
         PopulateFields();
         DisplayThumbnail(_thumbnailPng);
         ReloadSavedSnapshotsFromTray();
-        RefreshMediaGalleryUi();
+        if (_savedSnapshots.Count > 0)
+            SelectAllSavedSnapshotsUpToLimit();
+        else
+            RefreshMediaGalleryUi();
         RunAudit();
         LoadLocalSessionOnly();
 
@@ -353,9 +359,31 @@ public partial class UploadThemeDialog : Window
         return added;
     }
 
+    internal int UnselectAllSavedSnapshots()
+    {
+        int removed = _extraScreenshots.RemoveAll(s => !string.IsNullOrWhiteSpace(s.SourceSnapshotId));
+        if (removed > 0)
+        {
+            RefreshMediaGalleryUi();
+            StatusText.Text = $"Unselected {removed} saved snapshot(s) from Store gallery (files kept in tray).";
+        }
+        return removed;
+    }
+
+    internal void SetPreviewVideoForTest(StoreUploadVideo? video)
+    {
+        _previewVideo = video;
+        RefreshMediaGalleryUi();
+    }
+
     private void OnSelectAllSnapshotsClick(object sender, RoutedEventArgs e)
     {
         SelectAllSavedSnapshotsUpToLimit();
+    }
+
+    private void OnUnselectAllSnapshotsClick(object sender, RoutedEventArgs e)
+    {
+        UnselectAllSavedSnapshots();
     }
 
     private void OnClearSnapshotsClick(object sender, RoutedEventArgs e)
@@ -387,13 +415,18 @@ public partial class UploadThemeDialog : Window
             count > 0 ? "#FF38BDF8" : "#FF94A3B8"));
 
         bool hasAny = count > 0;
-        ClearSnapshotsBtn.Visibility = hasAny ? Visibility.Visible : Visibility.Collapsed;
-        SelectAllSnapshotsBtn.Visibility = hasAny ? Visibility.Visible : Visibility.Collapsed;
+        bool hasSelectedTray = hasAny && _extraScreenshots.Any(s => !string.IsNullOrWhiteSpace(s.SourceSnapshotId));
         bool hasUnselected = hasAny && _savedSnapshots.Any(s => FindSelectedIndexForSnapshot(s.Id) < 0);
-        SelectAllSnapshotsBtn.IsEnabled = hasUnselected && _extraScreenshots.Count < StoreMediaHelper.MaxScreenshotCount;
+        bool canSelectMore = hasUnselected && _extraScreenshots.Count < StoreMediaHelper.MaxScreenshotCount;
+
+        ClearSnapshotsBtn.Visibility = hasAny ? Visibility.Visible : Visibility.Collapsed;
+        SelectAllSnapshotsBtn.Visibility = (hasAny && (canSelectMore || !hasSelectedTray)) ? Visibility.Visible : Visibility.Collapsed;
+        SelectAllSnapshotsBtn.IsEnabled = canSelectMore;
+        UnselectAllSnapshotsBtn.Visibility = hasSelectedTray ? Visibility.Visible : Visibility.Collapsed;
+        UnselectAllSnapshotsBtn.IsEnabled = hasSelectedTray;
 
         SavedSnapshotsHintText.Text = hasAny
-            ? $"Check up to {StoreMediaHelper.MaxScreenshotCount} snapshots below to include in your Store gallery, or click Cover to promote one as thumbnail.png."
+            ? $"First {StoreMediaHelper.MaxScreenshotCount} snapshots are auto-selected for upload \u2014 uncheck any you want to skip, or click Cover to promote one as thumbnail.png."
             : "No saved snapshots yet \u2014 use \U0001F4F7 Snap on the editor toolbar to capture Day/Night views & pages as you design.";
         SavedSnapshotsHintText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
             hasAny ? "#FFCBD5E1" : "#FF64748B"));
@@ -746,7 +779,24 @@ public partial class UploadThemeDialog : Window
             VideoStatusNoteText.Visibility = Visibility.Visible;
         }
 
+        UploadStoreBtn.Content = BuildUploadButtonLabel();
         UpdateUploadSizeMeter();
+    }
+
+    private string BuildUploadButtonLabel()
+    {
+        int shotCount = _extraScreenshots.Count;
+        bool hasVideo = _previewVideo != null;
+        if (shotCount == 0 && !hasVideo)
+            return "Upload to Theme Store";
+
+        var mediaParts = new List<string>(2);
+        if (shotCount > 0)
+            mediaParts.Add(shotCount == 1 ? "1 shot" : $"{shotCount} shots");
+        if (hasVideo)
+            mediaParts.Add("1 video");
+
+        return $"Upload to Theme Store (+{string.Join(", ", mediaParts)})";
     }
 
     private StoreUploadMediaPayload? BuildMediaPayloadOrNull()

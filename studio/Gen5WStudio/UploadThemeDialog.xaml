@@ -207,6 +207,10 @@
                                                         Background="#FF0E4A6F" BorderBrush="#FF38BDF8" Margin="0,0,5,0" Visibility="Collapsed"
                                                         ToolTip="Include up to 5 saved snapshots in your Store gallery with one click"
                                                         Click="OnSelectAllSnapshotsClick"/>
+                                                <Button x:Name="UnselectAllSnapshotsBtn" Content="Unselect All" Padding="8,2.5" FontSize="10.5"
+                                                        Background="#FF334155" BorderBrush="#FF64748B" Margin="0,0,5,0" Visibility="Collapsed"
+                                                        ToolTip="Deselect all saved snapshots from this upload without deleting them from disk"
+                                                        Click="OnUnselectAllSnapshotsClick"/>
                                                 <Button x:Name="ClearSnapshotsBtn" Content="Clear Tray" Padding="8,2.5" FontSize="10.5"
                                                         Background="#FF7F1D1D" BorderBrush="#FFEF4444" Visibility="Collapsed"
                                                         ToolTip="Delete all saved editor snapshots for this theme"
@@ -348,9 +352,7 @@
         </Grid>
 
         <!-- FOOTER ACTIONS -->
-        <DockPanel Grid.Row="3" Margin="0,12,0,0" LastChildFill="False">
-            <TextBlock x:Name="StatusText" DockPanel.Dock="Left" Text="Ready to verify &amp; package active theme."
-                       Foreground="#FFCBD5E1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="520"/>
+        <DockPanel Grid.Row="3" Margin="0,12,0,0" LastChildFill="True">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                 <Button x:Name="SaveZipBtn" Content="Save Safe Theme .zip..." Margin="0,0,8,0"
                         Background="#FF1D4ED8" BorderBrush="#FF3B82F6" Click="OnSaveZipClick"/>
@@ -358,6 +360,8 @@
                         Background="#FF065F46" BorderBrush="#FF10B981" Click="OnUploadClick"/>
                 <Button Content="Close" Click="OnCloseClick"/>
             </StackPanel>
+            <TextBlock x:Name="StatusText" Text="Ready to verify &amp; package active theme."
+                       Foreground="#FFCBD5E1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
         </DockPanel>
     </Grid>
 </Window>

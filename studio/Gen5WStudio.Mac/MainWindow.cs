@@ -2770,8 +2770,13 @@ public sealed class MainWindow : Window
                 if (!string.Equals(snapPreviewBtn.Content?.ToString(), "\U0001F4F7 Snap", StringComparison.Ordinal))
                     throw new InvalidOperationException($"Mac snapPreviewBtn badge did not reset after clear: '{snapPreviewBtn.Content}'.");
 
-                var macPkgSnap1 = ThemeSnapshotTrayService.SaveSnapshot(v14Pack.Id, studioCanvas.CaptureThumbnailPng(1280, 480), "Wayfinder \u00B7 Day", "Wayfinder", isDayMode: true);
-                var macPkgSnap2 = ThemeSnapshotTrayService.SaveSnapshot(v14Pack.Id, studioCanvas.CaptureThumbnailPng(1280, 480), "Wayfinder \u00B7 Night", "Wayfinder", isDayMode: false);
+                byte[] macSnapPng = studioCanvas.CaptureThumbnailPng(1280, 480);
+                var macPkgSnap1 = ThemeSnapshotTrayService.SaveSnapshot(v14Pack.Id, macSnapPng, "Wayfinder \u00B7 Day", "Wayfinder", isDayMode: true);
+                var macPkgSnap2 = ThemeSnapshotTrayService.SaveSnapshot(v14Pack.Id, macSnapPng, "Wayfinder \u00B7 Night", "Wayfinder", isDayMode: false);
+                ThemeSnapshotTrayService.SaveSnapshot(v14Pack.Id, macSnapPng, "Apps \u00B7 Day", "Apps", isDayMode: true);
+                ThemeSnapshotTrayService.SaveSnapshot(v14Pack.Id, macSnapPng, "Apps \u00B7 Night", "Apps", isDayMode: false);
+                ThemeSnapshotTrayService.SaveSnapshot(v14Pack.Id, macSnapPng, "Media \u00B7 Day", "Media", isDayMode: true);
+                var macPkgSnap6 = ThemeSnapshotTrayService.SaveSnapshot(v14Pack.Id, macSnapPng, "Media \u00B7 Night", "Media", isDayMode: false);
 
                 var postSnapMacAudit = ThemePackageService.AuditWorkspaceTheme(v14Pack, macMediaTmp);
                 if (!postSnapMacAudit.IsSafe || postSnapMacAudit.ExcludedUnusedFiles.Any(f => f.Contains("snapshot", StringComparison.OrdinalIgnoreCase)))
@@ -2780,14 +2785,50 @@ public sealed class MainWindow : Window
                 var macUploadDlg = new UploadThemeDialog(
                     v14Pack, macMediaTmp, thumbPng, () => thumbPng, _ => true,
                     snapCanvasFn: () => studioCanvas.CaptureThumbnailPng(1280, 480));
-                if (macUploadDlg.SavedSnapshotCount != 2 || macUploadDlg.SelectedScreenshotCount != 0)
-                    throw new InvalidOperationException($"Mac UploadThemeDialog snapshot tray init failed: saved={macUploadDlg.SavedSnapshotCount}, selected={macUploadDlg.SelectedScreenshotCount}.");
-                if (macUploadDlg.SelectAllSavedSnapshotsUpToLimit() != 2 || macUploadDlg.SelectedScreenshotCount != 2)
-                    throw new InvalidOperationException("Mac UploadThemeDialog SelectAllSavedSnapshotsUpToLimit failed.");
+                if (macUploadDlg.SavedSnapshotCount != 6 || macUploadDlg.SelectedScreenshotCount != 5)
+                    throw new InvalidOperationException($"Mac UploadThemeDialog auto-select init failed: saved={macUploadDlg.SavedSnapshotCount}, selected={macUploadDlg.SelectedScreenshotCount}.");
+                if (!string.Equals(macUploadDlg.UploadButtonLabel, "Upload to Theme Store (+5 shots)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Mac UploadThemeDialog Upload button label mismatch on auto-select: '{macUploadDlg.UploadButtonLabel}'.");
+                if (!macUploadDlg.IsUnselectAllVisible || macUploadDlg.IsSelectAllVisible)
+                    throw new InvalidOperationException("Mac UploadThemeDialog expected Unselect All visible and Select All hidden/disabled when 5/5 auto-selected.");
+                if (macUploadDlg.ToggleSnapshotSelection(macPkgSnap6, true))
+                    throw new InvalidOperationException("Mac UploadThemeDialog should reject selecting 6th snapshot while 5 are already selected.");
+                if (!macUploadDlg.ToggleSnapshotSelection(macPkgSnap2, false) || macUploadDlg.SelectedScreenshotCount != 4)
+                    throw new InvalidOperationException("Mac UploadThemeDialog ToggleSnapshotSelection(false) failed.");
+                if (!string.Equals(macUploadDlg.UploadButtonLabel, "Upload to Theme Store (+4 shots)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Mac UploadThemeDialog Upload button label mismatch after uncheck: '{macUploadDlg.UploadButtonLabel}'.");
+                if (!macUploadDlg.IsSelectAllVisible || !macUploadDlg.IsUnselectAllVisible)
+                    throw new InvalidOperationException("Mac UploadThemeDialog expected both Select All and Unselect All active on partial selection.");
+                if (!macUploadDlg.ToggleSnapshotSelection(macPkgSnap6, true) || macUploadDlg.SelectedScreenshotCount != 5)
+                    throw new InvalidOperationException("Mac UploadThemeDialog re-checking 6th snapshot into freed slot failed.");
+                if (!string.Equals(macUploadDlg.UploadButtonLabel, "Upload to Theme Store (+5 shots)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Mac UploadThemeDialog Upload button label mismatch after re-check: '{macUploadDlg.UploadButtonLabel}'.");
                 if (!macUploadDlg.PromoteSnapshotToCover(macPkgSnap1))
                     throw new InvalidOperationException("Mac UploadThemeDialog PromoteSnapshotToCover failed.");
-                if (!macUploadDlg.ToggleSnapshotSelection(macPkgSnap2, false) || macUploadDlg.SelectedScreenshotCount != 1)
-                    throw new InvalidOperationException("Mac UploadThemeDialog ToggleSnapshotSelection(false) failed.");
+                if (macUploadDlg.UnselectAllSavedSnapshots() != 5 || macUploadDlg.SelectedScreenshotCount != 0 || macUploadDlg.SavedSnapshotCount != 6)
+                    throw new InvalidOperationException("Mac UploadThemeDialog UnselectAllSavedSnapshots failed or unexpectedly deleted tray files.");
+                if (!string.Equals(macUploadDlg.UploadButtonLabel, "Upload to Theme Store", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Mac UploadThemeDialog Upload button label mismatch after Unselect All: '{macUploadDlg.UploadButtonLabel}'.");
+                if (macUploadDlg.IsUnselectAllVisible || !macUploadDlg.IsSelectAllVisible)
+                    throw new InvalidOperationException("Mac UploadThemeDialog expected Select All visible and Unselect All hidden after Unselect All.");
+                if (!macUploadDlg.ToggleSnapshotSelection(macPkgSnap1, true) || macUploadDlg.SelectedScreenshotCount != 1)
+                    throw new InvalidOperationException("Mac UploadThemeDialog ToggleSnapshotSelection(true) single select failed.");
+                if (!string.Equals(macUploadDlg.UploadButtonLabel, "Upload to Theme Store (+1 shot)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Mac UploadThemeDialog Upload button singular label mismatch: '{macUploadDlg.UploadButtonLabel}'.");
+                if (macUploadDlg.SelectAllSavedSnapshotsUpToLimit() != 4 || macUploadDlg.SelectedScreenshotCount != 5)
+                    throw new InvalidOperationException("Mac UploadThemeDialog SelectAllSavedSnapshotsUpToLimit failed.");
+                if (!string.Equals(macUploadDlg.UploadButtonLabel, "Upload to Theme Store (+5 shots)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Mac UploadThemeDialog Upload button label mismatch after Select All: '{macUploadDlg.UploadButtonLabel}'.");
+
+                macUploadDlg.SetPreviewVideoForTest(new StoreUploadVideo { FileName = "demo.mp4", Bytes = new byte[1024], DurationMs = 3000, Width = 960, Height = 360, Codec = "h264" });
+                if (!string.Equals(macUploadDlg.UploadButtonLabel, "Upload to Theme Store (+5 shots, 1 video)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Mac UploadThemeDialog Upload button label mismatch with shots+video: '{macUploadDlg.UploadButtonLabel}'.");
+                macUploadDlg.UnselectAllSavedSnapshots();
+                if (!string.Equals(macUploadDlg.UploadButtonLabel, "Upload to Theme Store (+1 video)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Mac UploadThemeDialog Upload button label mismatch with video-only: '{macUploadDlg.UploadButtonLabel}'.");
+                macUploadDlg.SetPreviewVideoForTest(null);
+                if (!string.Equals(macUploadDlg.UploadButtonLabel, "Upload to Theme Store", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Mac UploadThemeDialog Upload button label mismatch after clearing media: '{macUploadDlg.UploadButtonLabel}'.");
                 macUploadDlg.Close();
             }
             finally

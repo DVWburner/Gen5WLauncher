@@ -6279,9 +6279,14 @@ public partial class MainWindow : Window
                 if (!string.Equals(SnapPreviewBtn.Content?.ToString(), "\U0001F4F7 Snap", StringComparison.Ordinal))
                     throw new InvalidOperationException($"SnapPreviewBtn badge did not reset after clear: '{SnapPreviewBtn.Content}'.");
 
-                // Save two snapshots on pkgPack so UploadThemeDialog loads and selects them cleanly
-                var pkgSnap1 = ThemeSnapshotTrayService.SaveSnapshot(pkgPack.Id, StudioCanvas.CaptureThumbnailPng(1280, 480), "Wayfinder \u00B7 Day", "Wayfinder", isDayMode: true);
-                var pkgSnap2 = ThemeSnapshotTrayService.SaveSnapshot(pkgPack.Id, StudioCanvas.CaptureThumbnailPng(1280, 480), "Wayfinder \u00B7 Night", "Wayfinder", isDayMode: false);
+                // Save 6 snapshots on pkgPack so UploadThemeDialog auto-checks the first 5 on open
+                byte[] snapPngBytes = StudioCanvas.CaptureThumbnailPng(1280, 480);
+                var pkgSnap1 = ThemeSnapshotTrayService.SaveSnapshot(pkgPack.Id, snapPngBytes, "Wayfinder \u00B7 Day", "Wayfinder", isDayMode: true);
+                var pkgSnap2 = ThemeSnapshotTrayService.SaveSnapshot(pkgPack.Id, snapPngBytes, "Wayfinder \u00B7 Night", "Wayfinder", isDayMode: false);
+                ThemeSnapshotTrayService.SaveSnapshot(pkgPack.Id, snapPngBytes, "Apps \u00B7 Day", "Apps", isDayMode: true);
+                ThemeSnapshotTrayService.SaveSnapshot(pkgPack.Id, snapPngBytes, "Apps \u00B7 Night", "Apps", isDayMode: false);
+                ThemeSnapshotTrayService.SaveSnapshot(pkgPack.Id, snapPngBytes, "Media \u00B7 Day", "Media", isDayMode: true);
+                var pkgSnap6 = ThemeSnapshotTrayService.SaveSnapshot(pkgPack.Id, snapPngBytes, "Media \u00B7 Night", "Media", isDayMode: false);
 
                 // Ensure zero snapshot files polluted pkgWsDir
                 var postSnapAudit = ThemePackageService.AuditWorkspaceTheme(pkgPack, pkgWsDir);
@@ -6290,14 +6295,50 @@ public partial class MainWindow : Window
 
                 var mediaUploadDlg = new UploadThemeDialog(
                     pkgPack, pkgWsDir, thumbPng, () => thumbPng, snapCanvasScreenshot: () => StudioCanvas.CaptureThumbnailPng(1280, 480));
-                if (mediaUploadDlg.SavedSnapshotCount != 2 || mediaUploadDlg.SelectedScreenshotCount != 0)
-                    throw new InvalidOperationException($"UploadThemeDialog snapshot tray init failed: saved={mediaUploadDlg.SavedSnapshotCount}, selected={mediaUploadDlg.SelectedScreenshotCount}.");
-                if (mediaUploadDlg.SelectAllSavedSnapshotsUpToLimit() != 2 || mediaUploadDlg.SelectedScreenshotCount != 2)
-                    throw new InvalidOperationException("UploadThemeDialog SelectAllSavedSnapshotsUpToLimit failed.");
+                if (mediaUploadDlg.SavedSnapshotCount != 6 || mediaUploadDlg.SelectedScreenshotCount != 5)
+                    throw new InvalidOperationException($"UploadThemeDialog auto-select init failed: saved={mediaUploadDlg.SavedSnapshotCount}, selected={mediaUploadDlg.SelectedScreenshotCount}.");
+                if (!string.Equals(mediaUploadDlg.UploadButtonLabel, "Upload to Theme Store (+5 shots)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"UploadThemeDialog Upload button label mismatch on auto-select: '{mediaUploadDlg.UploadButtonLabel}'.");
+                if (!mediaUploadDlg.IsUnselectAllVisible || mediaUploadDlg.IsSelectAllVisible)
+                    throw new InvalidOperationException("UploadThemeDialog expected Unselect All visible and Select All hidden/disabled when 5/5 auto-selected.");
+                if (mediaUploadDlg.ToggleSnapshotSelection(pkgSnap6, true))
+                    throw new InvalidOperationException("UploadThemeDialog should reject selecting 6th snapshot while 5 are already selected.");
+                if (!mediaUploadDlg.ToggleSnapshotSelection(pkgSnap2, false) || mediaUploadDlg.SelectedScreenshotCount != 4)
+                    throw new InvalidOperationException("UploadThemeDialog ToggleSnapshotSelection(false) failed.");
+                if (!string.Equals(mediaUploadDlg.UploadButtonLabel, "Upload to Theme Store (+4 shots)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"UploadThemeDialog Upload button label mismatch after uncheck: '{mediaUploadDlg.UploadButtonLabel}'.");
+                if (!mediaUploadDlg.IsSelectAllVisible || !mediaUploadDlg.IsUnselectAllVisible)
+                    throw new InvalidOperationException("UploadThemeDialog expected both Select All and Unselect All active on partial selection.");
+                if (!mediaUploadDlg.ToggleSnapshotSelection(pkgSnap6, true) || mediaUploadDlg.SelectedScreenshotCount != 5)
+                    throw new InvalidOperationException("UploadThemeDialog re-checking 6th snapshot into freed slot failed.");
+                if (!string.Equals(mediaUploadDlg.UploadButtonLabel, "Upload to Theme Store (+5 shots)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"UploadThemeDialog Upload button label mismatch after re-check: '{mediaUploadDlg.UploadButtonLabel}'.");
                 if (!mediaUploadDlg.PromoteSnapshotToCover(pkgSnap1))
                     throw new InvalidOperationException("UploadThemeDialog PromoteSnapshotToCover failed.");
-                if (!mediaUploadDlg.ToggleSnapshotSelection(pkgSnap2, false) || mediaUploadDlg.SelectedScreenshotCount != 1)
-                    throw new InvalidOperationException("UploadThemeDialog ToggleSnapshotSelection(false) failed.");
+                if (mediaUploadDlg.UnselectAllSavedSnapshots() != 5 || mediaUploadDlg.SelectedScreenshotCount != 0 || mediaUploadDlg.SavedSnapshotCount != 6)
+                    throw new InvalidOperationException("UploadThemeDialog UnselectAllSavedSnapshots failed or unexpectedly deleted tray files.");
+                if (!string.Equals(mediaUploadDlg.UploadButtonLabel, "Upload to Theme Store", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"UploadThemeDialog Upload button label mismatch after Unselect All: '{mediaUploadDlg.UploadButtonLabel}'.");
+                if (mediaUploadDlg.IsUnselectAllVisible || !mediaUploadDlg.IsSelectAllVisible)
+                    throw new InvalidOperationException("UploadThemeDialog expected Select All visible and Unselect All hidden after Unselect All.");
+                if (!mediaUploadDlg.ToggleSnapshotSelection(pkgSnap1, true) || mediaUploadDlg.SelectedScreenshotCount != 1)
+                    throw new InvalidOperationException("UploadThemeDialog ToggleSnapshotSelection(true) single select failed.");
+                if (!string.Equals(mediaUploadDlg.UploadButtonLabel, "Upload to Theme Store (+1 shot)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"UploadThemeDialog Upload button singular label mismatch: '{mediaUploadDlg.UploadButtonLabel}'.");
+                if (mediaUploadDlg.SelectAllSavedSnapshotsUpToLimit() != 4 || mediaUploadDlg.SelectedScreenshotCount != 5)
+                    throw new InvalidOperationException("UploadThemeDialog SelectAllSavedSnapshotsUpToLimit failed.");
+                if (!string.Equals(mediaUploadDlg.UploadButtonLabel, "Upload to Theme Store (+5 shots)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"UploadThemeDialog Upload button label mismatch after Select All: '{mediaUploadDlg.UploadButtonLabel}'.");
+
+                mediaUploadDlg.SetPreviewVideoForTest(new StoreUploadVideo { FileName = "demo.mp4", Bytes = new byte[1024], DurationMs = 3000, Width = 960, Height = 360, Codec = "h264" });
+                if (!string.Equals(mediaUploadDlg.UploadButtonLabel, "Upload to Theme Store (+5 shots, 1 video)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"UploadThemeDialog Upload button label mismatch with shots+video: '{mediaUploadDlg.UploadButtonLabel}'.");
+                mediaUploadDlg.UnselectAllSavedSnapshots();
+                if (!string.Equals(mediaUploadDlg.UploadButtonLabel, "Upload to Theme Store (+1 video)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"UploadThemeDialog Upload button label mismatch with video-only: '{mediaUploadDlg.UploadButtonLabel}'.");
+                mediaUploadDlg.SetPreviewVideoForTest(null);
+                if (!string.Equals(mediaUploadDlg.UploadButtonLabel, "Upload to Theme Store", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"UploadThemeDialog Upload button label mismatch after clearing media: '{mediaUploadDlg.UploadButtonLabel}'.");
                 mediaUploadDlg.Close();
             }
             finally

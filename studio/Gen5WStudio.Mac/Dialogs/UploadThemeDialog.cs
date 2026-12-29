@@ -45,13 +45,14 @@ public sealed class UploadThemeDialog : Window
     private readonly TextBlock thumbInfoText = new() { Foreground = UiHelpers.TextMuted, FontSize = 11 };
     private readonly TextBlock auditText = new() { TextWrapping = TextWrapping.Wrap, FontSize = 11.5 };
     private readonly TextBlock accountText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock statusText = new() { Foreground = UiHelpers.TextMuted, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock statusText = new() { Foreground = UiHelpers.TextMuted, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 12, 0) };
 
     private readonly TextBlock savedSnapshotsHeaderText = new() { FontWeight = FontWeight.SemiBold, FontSize = 11.5, Foreground = UiHelpers.AccentBrush, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock savedSnapshotsHintText = new() { Foreground = UiHelpers.TextMuted, FontSize = 10.5, TextWrapping = TextWrapping.Wrap };
     private readonly WrapPanel savedSnapshotsWrap = new() { Orientation = Orientation.Horizontal };
     private readonly ScrollViewer savedSnapshotsScroll;
     private readonly Button selectAllSnapshotsBtn;
+    private readonly Button unselectAllSnapshotsBtn;
     private readonly Button clearSnapshotsBtn;
 
     private readonly TextBlock screenshotsCountText = new() { FontWeight = FontWeight.SemiBold, FontSize = 11.5, Foreground = UiHelpers.TextPrimary, VerticalAlignment = VerticalAlignment.Center };
@@ -81,6 +82,9 @@ public sealed class UploadThemeDialog : Window
     public bool MetadataModified { get; private set; }
     internal int SavedSnapshotCount => savedSnapshots.Count;
     internal int SelectedScreenshotCount => extraScreenshots.Count;
+    internal string UploadButtonLabel => uploadBtn.Content?.ToString() ?? "";
+    internal bool IsUnselectAllVisible => unselectAllSnapshotsBtn.IsVisible && unselectAllSnapshotsBtn.IsEnabled;
+    internal bool IsSelectAllVisible => selectAllSnapshotsBtn.IsVisible && selectAllSnapshotsBtn.IsEnabled;
 
     public UploadThemeDialog(
         ThemePackModel pack,
@@ -148,6 +152,13 @@ public sealed class UploadThemeDialog : Window
         selectAllSnapshotsBtn.Padding = new Thickness(8, 3);
         selectAllSnapshotsBtn.IsVisible = false;
         selectAllSnapshotsBtn.Click += (_, _) => SelectAllSavedSnapshotsUpToLimit();
+
+        unselectAllSnapshotsBtn = UiHelpers.StyledButton("Unselect All", "#FF334155", "#FF64748B",
+            "Deselect all saved snapshots from this upload without deleting them from disk");
+        unselectAllSnapshotsBtn.FontSize = 10.5;
+        unselectAllSnapshotsBtn.Padding = new Thickness(8, 3);
+        unselectAllSnapshotsBtn.IsVisible = false;
+        unselectAllSnapshotsBtn.Click += (_, _) => UnselectAllSavedSnapshots();
 
         clearSnapshotsBtn = UiHelpers.StyledButton("Clear Tray", "#FF7F1D1D", "#FFEF4444",
             "Delete all saved editor snapshots for this theme");
@@ -248,7 +259,7 @@ public sealed class UploadThemeDialog : Window
         revDock.Children.Add(revisionBox);
 
         var trayHeader = new DockPanel();
-        var trayBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { selectAllSnapshotsBtn, clearSnapshotsBtn } };
+        var trayBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { selectAllSnapshotsBtn, unselectAllSnapshotsBtn, clearSnapshotsBtn } };
         DockPanel.SetDock(trayBtns, Dock.Right);
         trayHeader.Children.Add(trayBtns);
         trayHeader.Children.Add(savedSnapshotsHeaderText);
@@ -369,7 +380,10 @@ public sealed class UploadThemeDialog : Window
 
         UpdateThumbPreview();
         ReloadSavedSnapshotsFromTray();
-        RefreshMediaGalleryUi();
+        if (savedSnapshots.Count > 0)
+            SelectAllSavedSnapshotsUpToLimit();
+        else
+            RefreshMediaGalleryUi();
         RefreshAudit();
         RefreshSession();
     }
@@ -524,6 +538,23 @@ public sealed class UploadThemeDialog : Window
         return added;
     }
 
+    internal int UnselectAllSavedSnapshots()
+    {
+        int removed = extraScreenshots.RemoveAll(s => !string.IsNullOrWhiteSpace(s.SourceSnapshotId));
+        if (removed > 0)
+        {
+            RefreshMediaGalleryUi();
+            statusText.Text = $"Unselected {removed} saved snapshot(s) from Store gallery (files kept in tray).";
+        }
+        return removed;
+    }
+
+    internal void SetPreviewVideoForTest(StoreUploadVideo? video)
+    {
+        previewVideo = video;
+        RefreshMediaGalleryUi();
+    }
+
     private async Task OnClearSnapshotsAsync()
     {
         if (savedSnapshots.Count == 0) return;
@@ -550,13 +581,18 @@ public sealed class UploadThemeDialog : Window
         savedSnapshotsHeaderText.Foreground = count > 0 ? UiHelpers.AccentBrush : UiHelpers.TextMuted;
 
         bool hasAny = count > 0;
-        clearSnapshotsBtn.IsVisible = hasAny;
-        selectAllSnapshotsBtn.IsVisible = hasAny;
+        bool hasSelectedTray = hasAny && extraScreenshots.Any(s => !string.IsNullOrWhiteSpace(s.SourceSnapshotId));
         bool hasUnselected = hasAny && savedSnapshots.Any(s => FindSelectedIndexForSnapshot(s.Id) < 0);
-        selectAllSnapshotsBtn.IsEnabled = hasUnselected && extraScreenshots.Count < StoreMediaHelper.MaxScreenshotCount;
+        bool canSelectMore = hasUnselected && extraScreenshots.Count < StoreMediaHelper.MaxScreenshotCount;
+
+        clearSnapshotsBtn.IsVisible = hasAny;
+        selectAllSnapshotsBtn.IsVisible = hasAny && (canSelectMore || !hasSelectedTray);
+        selectAllSnapshotsBtn.IsEnabled = canSelectMore;
+        unselectAllSnapshotsBtn.IsVisible = hasSelectedTray;
+        unselectAllSnapshotsBtn.IsEnabled = hasSelectedTray;
 
         savedSnapshotsHintText.Text = hasAny
-            ? $"Check up to {StoreMediaHelper.MaxScreenshotCount} snapshots below to include in your Store gallery, or click Cover to promote one as thumbnail.png."
+            ? $"First {StoreMediaHelper.MaxScreenshotCount} snapshots are auto-selected for upload \u2014 uncheck any you want to skip, or click Cover to promote one as thumbnail.png."
             : "No saved snapshots yet \u2014 use \U0001F4F7 Snap on the editor toolbar to capture Day/Night views & pages as you design.";
         savedSnapshotsHintText.Foreground = hasAny ? UiHelpers.TextPrimary : UiHelpers.TextMuted;
 
@@ -871,7 +907,24 @@ public sealed class UploadThemeDialog : Window
             videoStatusNoteText.IsVisible = true;
         }
 
+        uploadBtn.Content = BuildUploadButtonLabel();
         UpdateUploadSizeMeter();
+    }
+
+    private string BuildUploadButtonLabel()
+    {
+        int shotCount = extraScreenshots.Count;
+        bool hasVideo = previewVideo != null;
+        if (shotCount == 0 && !hasVideo)
+            return "Upload to Theme Store";
+
+        var mediaParts = new List<string>(2);
+        if (shotCount > 0)
+            mediaParts.Add(shotCount == 1 ? "1 shot" : $"{shotCount} shots");
+        if (hasVideo)
+            mediaParts.Add("1 video");
+
+        return $"Upload to Theme Store (+{string.Join(", ", mediaParts)})";
     }
 
     private StoreUploadMediaPayload? BuildMediaPayloadOrNull()
