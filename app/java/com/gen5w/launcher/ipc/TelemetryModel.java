@@ -392,6 +392,8 @@ public final class TelemetryModel {
             return null;
         }
         SwitcherClient.VehicleReply cached = SwitcherClient.fetchVehicleBlocking();
+        RadioAudio.observe();
+        Boolean managerMute = cached.ok && !cached.values.containsKey("audio.muted") ? RadioAudio.read() : null;
         if (!runToken.get()) {
             return null;
         }
@@ -401,7 +403,11 @@ public final class TelemetryModel {
                 switcherConsecutiveMisses = 0;
                 HybridEconomy.clear(mergedValues);
                 IceEngineNormalizer.clearIceKeys(mergedValues);
+                mergedValues.remove("audio.muted");
                 mergeValidReadingsLocked(mergedValues, cached.values);
+                if (managerMute != null) {
+                    mergedValues.put("audio.muted", managerMute.booleanValue() ? "1" : "0");
+                }
                 return maybeBuildChangedSnapshotLocked(true, "");
             }
 

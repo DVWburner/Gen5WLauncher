@@ -30,6 +30,7 @@ import com.gen5w.launcher.ipc.HybridEconomy;
 import com.gen5w.launcher.ipc.SwitcherClient;
 import com.gen5w.launcher.ipc.TelemetryModel;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
+import com.gen5w.launcher.ipc.UserMute;
 import com.gen5w.launcher.ipc.VisibilityRuleEvaluator;
 import com.gen5w.launcher.model.ActionSpec;
 import com.gen5w.launcher.model.AnimSpeedSpec;
@@ -440,8 +441,10 @@ public final class LayoutEngine {
                 sa.updateTelemetry(s, preferMph);
             }
             boolean isMediaPlaying = "1".equals(s.getRaw("media.playing"));
+            String mediaSource = s.getRaw("media.source_id");
+            String audioMute = s.getRaw("audio.muted");
             for (PlayPauseIconBinding pp : playPauseIcons) {
-                pp.setPlaying(isMediaPlaying);
+                pp.update(mediaSource, isMediaPlaying, audioMute);
             }
             for (EvHeroBinding h : evHeroes) {
                 float pct = s.parseHvSocPercent(-1f);
@@ -2627,6 +2630,33 @@ public final class LayoutEngine {
         return iconDrawable;
     }
 
+    private static final String SPEAKER_BASE_PATH = "M3 10 H8 L14 5 V23 L8 18 H3 Z ";
+    private static final String SPEAKER_AUDIBLE_PATH = SPEAKER_BASE_PATH
+            + "M17 10 Q21 14 17 18 L18.5 19.5 Q24 14 18.5 8.5 Z M20 7 Q27 14 20 21 L21.5 22.5 Q30 14 21.5 5.5 Z";
+    private static final String SPEAKER_SILENT_PATH = SPEAKER_BASE_PATH
+            + "M16 11 L17.5 9.5 L20.5 12.5 L23.5 9.5 L25 11 L22 14 L25 17 L23.5 18.5 L20.5 15.5 L17.5 18.5 L16 17 L19 14 Z";
+
+    private static Drawable transportGlyph(String path, int tint) throws Exception {
+        Drawable icon = MiniSvgDrawable.parse(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='168' height='168' viewBox='0 0 28 28'><path fill='#FFFFFFFF' d='"
+                        + path + "'/></svg>");
+        if (tint != 0) {
+            icon.setColorFilter(tint, PorterDuff.Mode.SRC_IN);
+        }
+        return icon;
+    }
+
+    private static Drawable[] loadRadioMuteDrawables(int tint) {
+        try {
+            return new Drawable[] {
+                    transportGlyph(SPEAKER_AUDIBLE_PATH, tint),
+                    transportGlyph(SPEAKER_SILENT_PATH, tint)
+            };
+        } catch (Exception ignored) {
+            return new Drawable[] { null, null };
+        }
+    }
+
     /** Returns whether the icon is now changed by the player, and by it alone. */
     private boolean maybeBindPlayPauseIcon(ImageView iv, final WidgetSpec w, final String iconRef) {
         if (iv == null || w == null) {
@@ -2638,17 +2668,25 @@ public final class LayoutEngine {
                 && w.action.cmd.toLowerCase(Locale.US).contains("media_play_pause");
         String lowRef = iconRef == null ? "" : iconRef.toLowerCase(Locale.US);
         if (("media.playing".equals(canon) || isPlayPauseAction) && lowRef.contains("play")) {
-            Drawable playDr = loadTintedDrawable(iconRef, w.style.iconTint);
-            Drawable pauseDr = loadTintedDrawable("icons/pause.svg", w.style.iconTint);
+            int tint = w.style.iconTint;
+            Drawable playDr = loadTintedDrawable(iconRef, tint);
+            Drawable pauseDr = loadTintedDrawable("icons/pause.svg", tint);
             if (playDr != null && pauseDr != null) {
-                final PlayPauseIconBinding icon = new PlayPauseIconBinding(iv, playDr, pauseDr);
+                Drawable[] radioDr = loadRadioMuteDrawables(tint);
+                final PlayPauseIconBinding icon = new PlayPauseIconBinding(
+                        iv, playDr, pauseDr, radioDr[0], radioDr[1]);
                 bindings.playPauseIcons.add(icon);
                 onLook(w, new Runnable() {
                     @Override
                     public void run() {
                         String ref = !w.icon.isEmpty() ? w.icon : iconRef;
-                        icon.setDrawables(loadTintedDrawable(ref, w.style.iconTint),
-                                loadTintedDrawable("icons/pause.svg", w.style.iconTint));
+                        int lookTint = w.style.iconTint;
+                        Drawable[] nextRadio = loadRadioMuteDrawables(lookTint);
+                        icon.setDrawables(
+                                loadTintedDrawable(ref, lookTint),
+                                loadTintedDrawable("icons/pause.svg", lookTint),
+                                nextRadio[0],
+                                nextRadio[1]);
                     }
                 });
                 return true;
@@ -3238,26 +3276,66 @@ public final class LayoutEngine {
         private final ImageView view;
         private Drawable playDrawable;
         private Drawable pauseDrawable;
-        private Boolean lastPlaying = null;
+        private Drawable audibleDrawable;
+        private Drawable silentDrawable;
+        private String lastSource = null;
+        private boolean lastPlaying = false;
+        private String lastMute = null;
+        private Drawable lastDrawable = null;
 
-        PlayPauseIconBinding(ImageView view, Drawable playDrawable, Drawable pauseDrawable) {
+        PlayPauseIconBinding(ImageView view, Drawable playDrawable, Drawable pauseDrawable,
+                Drawable audibleDrawable, Drawable silentDrawable) {
             this.view = view;
             this.playDrawable = playDrawable;
             this.pauseDrawable = pauseDrawable;
+            this.audibleDrawable = audibleDrawable;
+            this.silentDrawable = silentDrawable;
         }
 
-        void setDrawables(Drawable play, Drawable pause) {
-            playDrawable = play;
-            pauseDrawable = pause;
-            view.setImageDrawable(lastPlaying != null && lastPlaying.booleanValue() ? pause : play);
+        void setDrawables(Drawable play, Drawable pause, Drawable audible, Drawable silent) {
+            this.playDrawable = play;
+            this.pauseDrawable = pause;
+            this.audibleDrawable = audible;
+            this.silentDrawable = silent;
+            this.lastDrawable = null;
+            apply(lastSource, lastPlaying, lastMute);
         }
 
-        void setPlaying(boolean playing) {
-            if (lastPlaying != null && lastPlaying.booleanValue() == playing) {
+        void update(String source, boolean playing, String mute) {
+            this.lastSource = source;
+            this.lastPlaying = playing;
+            this.lastMute = mute;
+            apply(source, playing, mute);
+        }
+
+        private void apply(String source, boolean playing, String mute) {
+            Drawable next;
+            if (audibleDrawable != null && silentDrawable != null) {
+                switch (UserMute.glyph(source, playing, mute)) {
+                    case SPEAKER:
+                        next = audibleDrawable;
+                        break;
+                    case SILENT:
+                        next = silentDrawable;
+                        break;
+                    case PAUSE:
+                        next = pauseDrawable;
+                        break;
+                    default:
+                        next = playDrawable;
+                        break;
+                }
+            } else {
+                next = playing ? pauseDrawable : playDrawable;
+            }
+            if (next == lastDrawable) {
                 return;
             }
-            lastPlaying = Boolean.valueOf(playing);
-            view.setImageDrawable(playing ? pauseDrawable : playDrawable);
+            lastDrawable = next;
+            view.setImageDrawable(next);
+            view.setContentDescription(next == silentDrawable ? "Unmute"
+                    : (next == audibleDrawable ? "Mute"
+                    : (next == pauseDrawable ? "Pause" : "Play")));
         }
     }
 
