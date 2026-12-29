@@ -1,7 +1,8 @@
-import { readFileSync, statSync } from 'node:fs'
+import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { open, rm } from 'node:fs/promises'
 import { request as send, type IncomingMessage } from 'node:http'
 import { basename } from 'node:path'
+import { isatty } from 'node:tty'
 import { buffer } from 'node:stream/consumers'
 import { cliConnection } from './cli-socket.ts'
 import { workspaceKey, type LayoutNode, type Pack } from '../shared/model.ts'
@@ -50,10 +51,10 @@ async function request(profile: string, path = '', method = 'GET', body?: object
 }
 
 async function input() {
-  if (process.stdin.isTTY) throw Error('Pipe a JSON object to stdin.')
+  if (isatty(0)) throw Error('Pipe a JSON object to stdin.')
   const chunks: Buffer[] = []
   let size = 0
-  for await (const chunk of process.stdin) {
+  for await (const chunk of createReadStream('', { fd: 0, autoClose: false })) {
     size += chunk.length
     if (size > maxText) throw Error('JSON input exceeds 8 MiB.')
     chunks.push(chunk)

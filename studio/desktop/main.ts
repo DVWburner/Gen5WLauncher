@@ -1,8 +1,8 @@
 import { app, BrowserWindow, dialog, protocol, session, shell } from 'electron'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { createStudio, type DesktopOptions } from '../backend/app.ts'
+import type { DesktopOptions } from '../backend/app.ts'
 import { registerCli } from '../backend/cli-socket.ts'
 import { runCli } from '../backend/cli.ts'
 
@@ -30,6 +30,7 @@ async function registerStudio(win: BrowserWindow, profile: Electron.Session) {
     })
     return result.canceled ? undefined : result.filePaths[0]
   }
+  const { createStudio } = await import('../backend/app.ts')
   const studio = createStudio(join(app.getPath('userData'), 'library'), {
     starter: join(root, 'android/app/assets/packs/default'),
     chooseFolder,
@@ -138,7 +139,11 @@ async function start() {
 app.on('window-all-closed', () => app.quit())
 const cli = process.argv.indexOf('--studio-cli')
 if (cli !== -1) {
-  void runCli(process.argv.slice(cli + 1), app.getPath('userData')).then((code) => app.exit(code))
+  const profile = app.getPath('userData')
+  const cache = join(profile, 'cli-session')
+  mkdirSync(cache, { recursive: true })
+  app.setPath('sessionData', cache)
+  void runCli(process.argv.slice(cli + 1), profile).then((code) => app.exit(code))
 } else if (app.requestSingleInstanceLock()) {
   app.on('second-instance', () => {
     const win = BrowserWindow.getAllWindows()[0]

@@ -41,8 +41,10 @@ jobs:
         run: npx playwright install chromium
       - run: npm run test:browser
       - if: github.ref_type != 'tag' && runner.os == 'Linux'
-        run: xvfb-run -a npm run test:desktop
+        timeout-minutes: 3
+        run: dbus-run-session -- xvfb-run -a npm run test:desktop
       - if: github.ref_type != 'tag' && runner.os == 'Windows'
+        timeout-minutes: 3
         run: npm run test:desktop
       - name: Check SVG rendering in Firefox
         if: runner.os == 'Linux'
@@ -83,7 +85,7 @@ jobs:
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
-            xvfb-run -a npm run test:desktop
+            dbus-run-session -- xvfb-run -a npm run test:desktop
           else
             npm run test:desktop
           fi

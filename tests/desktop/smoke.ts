@@ -2,6 +2,7 @@
 // Set STUDIO_EXECUTABLE to test an unpacked build and STUDIO_EVIDENCE to keep screenshots and exports.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import {
   copyFileSync,
   mkdirSync,
@@ -25,6 +26,7 @@ const expect = check.configure({ timeout: 20000 })
 const temp = mkdtempSync(join(tmpdir(), 'studio-desktop-'))
 const evidence = process.env.STUDIO_EVIDENCE
 const executablePath = process.env.STUDIO_EXECUTABLE
+const cliExecutable: string = executablePath || createRequire(import.meta.url)('electron')
 
 function folder(name: string) {
   const dir = join(temp, name)
@@ -83,7 +85,6 @@ async function verifyExport(path: string, original: Files) {
 
 async function smoke(app: ElectronApplication) {
   const page = await app.firstWindow({ timeout: 30000 })
-  page.setDefaultTimeout(20000)
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -275,16 +276,19 @@ async function smoke(app: ElectronApplication) {
 }
 
 const profile = folder('profile')
-const launch = () =>
-  _electron.launch({
+const launch = async () => {
+  const app = await _electron.launch({
     executablePath,
     chromiumSandbox: !(process.platform === 'linux' && process.env.CI === 'true'),
     args: [...(executablePath ? [] : ['.']), '--user-data-dir=' + profile],
   })
+  app.context().setDefaultTimeout(20000)
+  return app
+}
 
-function cli(app: ElectronApplication, args: string[], input = '', expectedStatus = 0) {
+function cli(args: string[], input = '', expectedStatus = 0) {
   const result = spawnSync(
-    app.process().spawnfile,
+    cliExecutable,
     [
       ...(executablePath ? [] : ['.']),
       ...(process.platform === 'linux' && process.env.CI === 'true' ? ['--no-sandbox'] : []),
@@ -330,9 +334,11 @@ let app: ElectronApplication | undefined
 try {
   if (evidence) mkdirSync(evidence, { recursive: true })
   app = await launch()
-  assert.match(cli(app, ['list'], '', 1).error, /Settings/)
+  await app.firstWindow({ timeout: 30000 })
+  assert.match(cli(['list'], '', 1).error, /Settings/)
   await toggleCli(app, true)
-  assert.deepEqual(cli(app, ['list']), [])
+  assert.deepEqual(cli(['list']), [])
+  console.log('Passed CLI access and empty library check')
   await smoke(app)
   if (!process.argv[2]) {
     const destination = folder('Themes')
@@ -402,13 +408,13 @@ try {
       'Expected the edited local background, ignoring the bundled thumbnail',
     )
     if (evidence) await page.screenshot({ path: join(evidence, 'recent-projects.png') })
-    const [store] = cli(app, ['list']).filter((item: { name: string }) => item.name === 'Store sample')
+    const [store] = cli(['list']).filter((item: { name: string }) => item.name === 'Store sample')
     const {
       layout: { root },
-    } = cli(app, ['get', store.key])
-    const { revision, layer } = cli(app, ['get', store.key, '--layer', root.id])
+    } = cli(['get', store.key])
+    const { revision, layer } = cli(['get', store.key, '--layer', root.id])
     assert.equal(layer.id, root.id)
-    cli(app, ['patch', store.key, revision], JSON.stringify({ name: 'Store sample edited' }))
+    cli(['patch', store.key, revision], JSON.stringify({ name: 'Store sample edited' }))
     await page.reload()
     await page.getByPlaceholder('Filter local themes').fill('store sample')
     await expect(recent).toHaveCount(1)
@@ -418,18 +424,18 @@ try {
       'Theme preview, Store sample edited',
     )
     await toggleCli(app, false)
-    assert.match(cli(app, ['list'], '', 1).error, /Settings/)
+    assert.match(cli(['list'], '', 1).error, /Settings/)
     await page.getByRole('button', { name: 'Open', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Open project' })).toBeVisible()
     await app.close()
     app = await launch()
     await expect((await app.firstWindow()).getByRole('heading', { name: 'Open project' })).toBeVisible()
-    assert.match(cli(app, ['list'], '', 1).error, /Settings/)
+    assert.match(cli(['list'], '', 1).error, /Settings/)
     console.log(
       'Passed Settings, CLI access across restarts, edits, store download and reopening a recent project',
     )
   }
 } finally {
   await app?.close()
-  rmSync(temp, { force: true, recursive: true, maxRetries: 3 })
+  rmSync(temp, { force: true, recursive: true, maxRetries: 10 })
 }
