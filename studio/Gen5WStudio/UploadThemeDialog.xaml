@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Package &amp; Upload Single Theme to Theme Store"
-        Width="980" Height="740"
-        MinWidth="860" MinHeight="640"
+        Width="1040" Height="790"
+        MinWidth="900" MinHeight="660"
         WindowStartupLocation="CenterOwner"
         Background="#FF0F172A"
         Foreground="#FFF8FAFC">
@@ -101,12 +101,12 @@
         <!-- BODY -->
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="1.1*"/>
+                <ColumnDefinition Width="1.15*"/>
                 <ColumnDefinition Width="14"/>
-                <ColumnDefinition Width="0.9*"/>
+                <ColumnDefinition Width="0.85*"/>
             </Grid.ColumnDefinitions>
 
-            <!-- LEFT: METADATA FORM -->
+            <!-- LEFT: METADATA FORM + STORE GALLERY & DEMO VIDEO -->
             <Border Grid.Column="0" Background="#FF1E293B" BorderBrush="#FF334155" BorderThickness="1" CornerRadius="8" Padding="14">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
@@ -165,7 +165,7 @@
                             </StackPanel>
                             <StackPanel Grid.Column="2">
                                 <TextBlock Text="Compatible Software Versions (comma-separated)" Style="{StaticResource FieldLabel}"/>
-                                <TextBox x:Name="CompatVersionsBox" ToolTip="Example: 0.3.4+, 0.3.4, 0.3.5"/>
+                                <TextBox x:Name="CompatVersionsBox" ToolTip="Example: 0.6.8+, 0.6.9+"/>
                             </StackPanel>
                         </Grid>
 
@@ -186,10 +186,90 @@
                         </Grid>
 
                         <TextBlock Text="Description / Release Notes" Style="{StaticResource FieldLabel}"/>
-                        <TextBox x:Name="DescriptionBox" Height="78" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+                        <TextBox x:Name="DescriptionBox" Height="68" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
 
                         <TextBlock Text="Marketplace Endpoint URL (HTTPS)" Style="{StaticResource FieldLabel}"/>
                         <TextBox x:Name="StoreUrlBox" LostFocus="OnStoreUrlLostFocus"/>
+
+                        <!-- STORE GALLERY & DEMO VIDEO (OPTIONAL) -->
+                        <Border Background="#FF0F172A" BorderBrush="#FF334155" BorderThickness="1" CornerRadius="8" Padding="11" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="STORE GALLERY &amp; DEMO VIDEO (OPTIONAL)" FontWeight="Bold" Foreground="#FF38BDF8" FontSize="12"/>
+                                <TextBlock Text="Shown on the Theme Store listing &amp; in-car preview (uploaded alongside your package; never written into your .zip)."
+                                           Foreground="#FF64748B" FontSize="10.5" TextWrapping="Wrap" Margin="0,2,0,8"/>
+
+                                <!-- EXTRA SCREENSHOTS -->
+                                <DockPanel Margin="0,0,0,6">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button x:Name="SnapCanvasBtn" Content="Snap Current Canvas" Padding="8,3" FontSize="11"
+                                                Background="#FF0E4A6F" BorderBrush="#FF38BDF8" Margin="0,0,6,0"
+                                                ToolTip="Capture the current Studio canvas at 1280×480 PNG as an extra Store screenshot"
+                                                Click="OnSnapCanvasScreenshotClick"/>
+                                        <Button x:Name="AddScreenshotBtn" Content="Add Image File..." Padding="8,3" FontSize="11"
+                                                ToolTip="Attach a .png or .jpg screenshot (oversized photos are automatically resized to ≤1920×1080 JPEG)"
+                                                Click="OnAddScreenshotFileClick"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="ScreenshotsCountText" Text="Extra Screenshots (0 / 5)"
+                                               Foreground="#FFE2E8F0" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center"/>
+                                </DockPanel>
+
+                                <Border Background="#FF111827" BorderBrush="#FF1E293B" BorderThickness="1" CornerRadius="6" Padding="8" MinHeight="48">
+                                    <Grid>
+                                        <TextBlock x:Name="ScreenshotsEmptyHint"
+                                                   Text="No extra screenshots attached (optional — up to 5 PNG/JPEG photos beyond cover thumbnail)."
+                                                   Foreground="#FF64748B" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                        <WrapPanel x:Name="ScreenshotsStrip" Orientation="Horizontal"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- DEMO VIDEO -->
+                                <DockPanel Margin="0,10,0,6">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button x:Name="AttachVideoBtn" Content="Attach Video / GIF..." Padding="8,3" FontSize="11"
+                                                Background="#FF312E81" BorderBrush="#FF818CF8"
+                                                ToolTip="Attach .mp4/.mov (H.264/HEVC) or animated .gif (0.5–15s, ≤20 MB)"
+                                                Click="OnAttachVideoClick"/>
+                                        <Button x:Name="RemoveVideoBtn" Content="Remove" Padding="8,3" FontSize="11" Margin="6,0,0,0"
+                                                Background="#FF7F1D1D" BorderBrush="#FFEF4444" Visibility="Collapsed"
+                                                Click="OnRemoveVideoClick"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="VideoCountText" Text="Demo Video (0 / 1)"
+                                               Foreground="#FFE2E8F0" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center"/>
+                                </DockPanel>
+
+                                <Border x:Name="VideoInfoBorder" Background="#FF111827" BorderBrush="#FF1E293B" BorderThickness="1" CornerRadius="6" Padding="8">
+                                    <StackPanel>
+                                        <TextBlock x:Name="VideoSummaryText"
+                                                   Text="No demo video attached (.mp4/.mov H.264/HEVC or animated .gif, 0.5–15s, ≤20 MB — server strips audio &amp; optimizes to KitKat MP4)."
+                                                   Foreground="#FF64748B" FontSize="11" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="VideoStatusNoteText" Visibility="Collapsed"
+                                                   Foreground="#FF34D399" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- KEEP EXISTING MEDIA CHECKBOX -->
+                                <CheckBox x:Name="KeepExistingMediaCheck" Margin="0,10,0,0"
+                                          Content="Keep existing store screenshots &amp; video on revision update"
+                                          Foreground="#FFCBD5E1" FontSize="11.5"
+                                          ToolTip="When uploading a new revision of an existing theme: keeps previously uploaded screenshots if none are attached above, and keeps the existing demo video if no new video is attached. Uncheck to clear existing Store media."/>
+
+                                <!-- LIVE 95 MB CLOUDFLARE METER -->
+                                <Border x:Name="UploadMeterBorder" Background="#FF111827" BorderBrush="#FF1E293B" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,10,0,0">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,4">
+                                            <TextBlock x:Name="UploadMeterTotalText" DockPanel.Dock="Right" Text="0.0 / 95.0 MB"
+                                                       Foreground="#FF38BDF8" FontSize="11" FontWeight="Bold"/>
+                                            <TextBlock Text="COMBINED UPLOAD BUDGET (95 MB CLOUDFLARE LIMIT)"
+                                                       Foreground="#FF94A3B8" FontSize="10.5" FontWeight="Bold"/>
+                                        </DockPanel>
+                                        <ProgressBar x:Name="UploadMeterBar" Minimum="0" Maximum="95" Value="0" Height="7"
+                                                     Background="#FF1E293B" BorderThickness="0" Foreground="#FF10B981"/>
+                                        <TextBlock x:Name="UploadMeterBreakdownText" Text="Calculating..."
+                                                   Foreground="#FF64748B" FontSize="10.5" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </Border>
@@ -207,7 +287,7 @@
                     <StackPanel>
                         <DockPanel Margin="0,0,0,6">
                             <Button Content="Recapture Live Canvas" DockPanel.Dock="Right" Padding="8,3" FontSize="11" Click="OnRecaptureThumbnailClick"/>
-                            <TextBlock Text="INCLUDED THUMBNAIL (thumbnail.png)" FontWeight="Bold" Foreground="#FF38BDF8" FontSize="12" VerticalAlignment="Center"/>
+                            <TextBlock Text="INCLUDED COVER (thumbnail.png)" FontWeight="Bold" Foreground="#FF38BDF8" FontSize="12" VerticalAlignment="Center"/>
                         </DockPanel>
                         <Border Background="#FF020617" BorderBrush="#FF334155" BorderThickness="1" CornerRadius="6" Height="150" Padding="4">
                             <Image x:Name="ThumbnailPreviewImage" Stretch="Uniform"/>
@@ -244,7 +324,7 @@
         <!-- FOOTER ACTIONS -->
         <DockPanel Grid.Row="3" Margin="0,12,0,0" LastChildFill="False">
             <TextBlock x:Name="StatusText" DockPanel.Dock="Left" Text="Ready to verify &amp; package active theme."
-                       Foreground="#FFCBD5E1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="460"/>
+                       Foreground="#FFCBD5E1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="520"/>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                 <Button x:Name="SaveZipBtn" Content="Save Safe Theme .zip..." Margin="0,0,8,0"
                         Background="#FF1D4ED8" BorderBrush="#FF3B82F6" Click="OnSaveZipClick"/>

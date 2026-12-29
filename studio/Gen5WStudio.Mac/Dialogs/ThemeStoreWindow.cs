@@ -138,9 +138,11 @@ public sealed class ThemeStoreWindow : Window
                 ThemeStoreClient.DefaultBaseUrl,
                 cat,
                 searchBox.Text,
-                myUploadsCheck.IsChecked == true ? currentSession?.Token : null);
+                currentSession?.Token);
 
             currentListings = res.Themes ?? new List<StoreThemeListing>();
+            if (myUploadsCheck.IsChecked == true)
+                currentListings = currentListings.Where(t => t.IsOwnedByCurrentUser).ToList();
             if (sortCombo.SelectedIndex == 1)
                 currentListings = currentListings.OrderByDescending(t => t.Downloads).ToList();
             RenderCards();
@@ -167,6 +169,44 @@ public sealed class ThemeStoreWindow : Window
                 _ = LoadThumbAsync(t.ThumbnailUrl, thumbImg);
             }
 
+            var thumbStage = new Grid { Children = { thumbImg } };
+            if (t.HasExtraMedia)
+            {
+                var mediaPills = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 4,
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(5)
+                };
+                if (t.HasPreviewVideo)
+                {
+                    mediaPills.Children.Add(new Border
+                    {
+                        Background = new SolidColorBrush(Color.Parse("#CC4338CA")),
+                        BorderBrush = new SolidColorBrush(Color.Parse("#FF818CF8")),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(4),
+                        Padding = new Thickness(6, 2),
+                        Child = new TextBlock { Text = t.VideoBadgeLabel, Foreground = Brushes.White, FontSize = 10, FontWeight = FontWeight.Bold }
+                    });
+                }
+                if (t.HasScreenshots)
+                {
+                    mediaPills.Children.Add(new Border
+                    {
+                        Background = new SolidColorBrush(Color.Parse("#CC0F172A")),
+                        BorderBrush = new SolidColorBrush(Color.Parse("#FF38BDF8")),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(4),
+                        Padding = new Thickness(6, 2),
+                        Child = new TextBlock { Text = t.ExtraPhotosBadgeLabel, Foreground = new SolidColorBrush(Color.Parse("#FFE0F2FE")), FontSize = 10, FontWeight = FontWeight.SemiBold }
+                    });
+                }
+                thumbStage.Children.Add(mediaPills);
+            }
+
             var openBtn = UiHelpers.StyledButton("Preview / Install", "#FF1E3A8A", "#FF3B82F6");
             openBtn.Click += async (_, _) => await OpenDetailAsync(t);
 
@@ -184,7 +224,7 @@ public sealed class ThemeStoreWindow : Window
                     Spacing = 6,
                     Children =
                     {
-                        new Border { Background = Brushes.Black, CornerRadius = new CornerRadius(4), ClipToBounds = true, Height = 108, Child = thumbImg },
+                        new Border { Background = Brushes.Black, CornerRadius = new CornerRadius(4), ClipToBounds = true, Height = 108, Child = thumbStage },
                         new TextBlock { Text = string.IsNullOrWhiteSpace(t.Name) ? t.Id : t.Name, FontWeight = FontWeight.Bold, FontSize = 14, Foreground = UiHelpers.TextPrimary },
                         new TextBlock { Text = $"by {t.Author} \u2022 {t.Category} \u2022 v{t.Version}", Foreground = UiHelpers.TextMuted, FontSize = 11.5 },
                         openBtn
@@ -215,6 +255,7 @@ public sealed class ThemeStoreWindow : Window
             cached,
             onInstallAsync: async (item, btn) =>
             {
+                if (string.IsNullOrWhiteSpace(item.DownloadUrl)) return false;
                 btn.IsEnabled = false;
                 try
                 {
@@ -229,6 +270,7 @@ public sealed class ThemeStoreWindow : Window
             },
             onSaveZipAsync: async (item, btn) =>
             {
+                if (string.IsNullOrWhiteSpace(item.DownloadUrl)) return;
                 string? dest = await UiHelpers.PickSaveFileAsync(this, "Save Theme .zip", $"{item.Id}-v{item.Version}.zip", "zip", "Gen5W Theme Package", "*.zip");
                 if (string.IsNullOrWhiteSpace(dest)) return;
                 btn.IsEnabled = false;

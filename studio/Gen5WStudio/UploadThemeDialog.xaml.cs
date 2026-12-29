@@ -6,6 +6,7 @@ using System.Net;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Gen5WStudio.Models;
@@ -19,11 +20,15 @@ public partial class UploadThemeDialog : Window
     private readonly ThemePackModel _pack;
     private readonly string _workspaceDir;
     private readonly Func<byte[]> _recaptureThumbnail;
+    private readonly Func<byte[]> _snapCanvasScreenshot;
     private readonly Func<ThemePackModel, bool>? _saveWorkspaceBeforePackage;
+    private readonly List<StoreUploadScreenshot> _extraScreenshots = new();
+    private StoreUploadVideo? _previewVideo;
     private byte[] _thumbnailPng;
     private ThemeSecurityAuditResult? _lastAudit;
     private StoredStoreSession? _activeSession;
     private string? _loadedOrigin;
+    private bool _exceedsUploadLimit;
 
     public bool MetadataModified { get; private set; }
 
@@ -33,13 +38,15 @@ public partial class UploadThemeDialog : Window
         byte[] initialThumbnailPng,
         Func<byte[]> recaptureThumbnail,
         Func<ThemePackModel, bool>? saveWorkspaceBeforePackage = null,
-        string? storeBaseUrl = null)
+        string? storeBaseUrl = null,
+        Func<byte[]>? snapCanvasScreenshot = null)
     {
         InitializeComponent();
 
         _pack = currentPack;
         _workspaceDir = themeWorkspaceDir;
         _recaptureThumbnail = recaptureThumbnail;
+        _snapCanvasScreenshot = snapCanvasScreenshot ?? recaptureThumbnail;
         _saveWorkspaceBeforePackage = saveWorkspaceBeforePackage;
         _thumbnailPng = initialThumbnailPng ?? Array.Empty<byte>();
 
@@ -48,6 +55,7 @@ public partial class UploadThemeDialog : Window
 
         PopulateFields();
         DisplayThumbnail(_thumbnailPng);
+        RefreshMediaGalleryUi();
         RunAudit();
         LoadLocalSessionOnly();
 
@@ -60,7 +68,11 @@ public partial class UploadThemeDialog : Window
         IdBox.Text = PackWorkspaceService.SanitizeId(_pack.Id);
         AuthorBox.Text = string.IsNullOrWhiteSpace(_pack.Author) ? "Gen5WStudio" : _pack.Author;
         VersionBox.Text = string.IsNullOrWhiteSpace(_pack.Version) ? "1.0.0" : _pack.Version;
-        RevisionBox.Text = Math.Max(1, _pack.Revision).ToString();
+        int rev = Math.Max(1, _pack.Revision);
+        RevisionBox.Text = rev.ToString();
+
+        // Checked by default only when updating an existing revision (> 1); unchecked for brand-new themes.
+        KeepExistingMediaCheck.IsChecked = rev > 1;
 
         string cat = string.IsNullOrWhiteSpace(_pack.Category) ? "EV & Telemetry" : _pack.Category.Trim();
         ApplyCategoriesList(ThemeStoreClient.LastServerCategories ?? PresetCatalog.ThemeCategories, cat);
@@ -136,6 +148,7 @@ public partial class UploadThemeDialog : Window
         {
             ThumbnailPreviewImage.Source = null;
             ThumbnailInfoText.Text = "No thumbnail captured.";
+            UpdateUploadSizeMeter();
             return;
         }
 
@@ -156,6 +169,7 @@ public partial class UploadThemeDialog : Window
             ThumbnailPreviewImage.Source = null;
             ThumbnailInfoText.Text = "Failed to decode thumbnail: " + ex.Message;
         }
+        UpdateUploadSizeMeter();
     }
 
     private void ApplyCategoriesList(IEnumerable<string> categories, string? preferred = null)
@@ -194,6 +208,338 @@ public partial class UploadThemeDialog : Window
         {
             // Keep existing / cached categories when offline
         }
+    }
+
+    private void RefreshMediaGalleryUi()
+    {
+        ScreenshotsCountText.Text = $"Extra Screenshots ({_extraScreenshots.Count} / {StoreMediaHelper.MaxScreenshotCount})";
+        bool canAddShot = _extraScreenshots.Count < StoreMediaHelper.MaxScreenshotCount;
+        SnapCanvasBtn.IsEnabled = canAddShot;
+        AddScreenshotBtn.IsEnabled = canAddShot;
+
+        ScreenshotsStrip.Children.Clear();
+        ScreenshotsEmptyHint.Visibility = _extraScreenshots.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        for (int i = 0; i < _extraScreenshots.Count; i++)
+        {
+            int idx = i;
+            var shot = _extraScreenshots[i];
+
+            var card = new Border
+            {
+                Width = 104,
+                Margin = new Thickness(0, 0, 6, 6),
+                Padding = new Thickness(4),
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF1E293B")),
+                BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF334155")),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                ToolTip = shot.WasResized && !string.IsNullOrWhiteSpace(shot.ResizeNote)
+                    ? $"{shot.FileName}\n{shot.ResizeNote}"
+                    : $"{shot.FileName} ({shot.Width}×{shot.Height}, {StoreMediaHelper.FormatSize(shot.Bytes.Length)})"
+            };
+
+            var stack = new StackPanel();
+            var thumbGrid = new Grid { Height = 44, Background = Brushes.Black, ClipToBounds = true };
+
+            var img = new Image { Stretch = Stretch.Uniform };
+            try
+            {
+                using var ms = new MemoryStream(shot.Bytes);
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.DecodePixelWidth = 180;
+                bmp.StreamSource = ms;
+                bmp.EndInit();
+                bmp.Freeze();
+                img.Source = bmp;
+            }
+            catch { }
+            thumbGrid.Children.Add(img);
+
+            var numBadge = new Border
+            {
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CC0F172A")),
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(4, 1, 4, 1),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(2)
+            };
+            numBadge.Child = new TextBlock
+            {
+                Text = $"#{idx + 1}",
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF38BDF8")),
+                FontSize = 9.5,
+                FontWeight = FontWeights.Bold
+            };
+            thumbGrid.Children.Add(numBadge);
+
+            var removeBtn = new Button
+            {
+                Content = "×",
+                Width = 18,
+                Height = 18,
+                Padding = new Thickness(0),
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(2),
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CC7F1D1D")),
+                BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFEF4444")),
+                ToolTip = $"Remove screenshot #{idx + 1}"
+            };
+            removeBtn.Click += (_, _) =>
+            {
+                if (idx >= 0 && idx < _extraScreenshots.Count)
+                {
+                    _extraScreenshots.RemoveAt(idx);
+                    RefreshMediaGalleryUi();
+                    StatusText.Text = $"Removed screenshot #{idx + 1}.";
+                }
+            };
+            thumbGrid.Children.Add(removeBtn);
+
+            stack.Children.Add(thumbGrid);
+            stack.Children.Add(new TextBlock
+            {
+                Text = $"{shot.Width}×{shot.Height}",
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFE2E8F0")),
+                FontSize = 9.5,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 3, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = StoreMediaHelper.FormatSize(shot.Bytes.Length) + (shot.WasResized ? " (resized)" : ""),
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(shot.WasResized ? "#FF38BDF8" : "#FF94A3B8")),
+                FontSize = 9,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+
+            card.Child = stack;
+            ScreenshotsStrip.Children.Add(card);
+        }
+
+        // Demo video UI
+        if (_previewVideo == null)
+        {
+            VideoCountText.Text = "Demo Video (0 / 1)";
+            RemoveVideoBtn.Visibility = Visibility.Collapsed;
+            AttachVideoBtn.Content = "Attach Video / GIF...";
+            VideoInfoBorder.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF1E293B"));
+            VideoSummaryText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF64748B"));
+            VideoSummaryText.Text = "No demo video attached (.mp4/.mov H.264/HEVC or animated .gif, 0.5–15s, ≤20 MB — server strips audio & optimizes to KitKat MP4).";
+            VideoStatusNoteText.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            VideoCountText.Text = "Demo Video (1 / 1)";
+            RemoveVideoBtn.Visibility = Visibility.Visible;
+            AttachVideoBtn.Content = "Replace Video / GIF...";
+            VideoInfoBorder.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
+                _previewVideo.WillServerNormalize ? "#FF38BDF8" : "#FF10B981"));
+            VideoSummaryText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFE2E8F0"));
+            string codecInfo = _previewVideo.IsGif
+                ? "Animated GIF"
+                : $"{_previewVideo.Codec.ToUpperInvariant()}" + (_previewVideo.HasAudio ? " + audio" : " (silent)");
+            VideoSummaryText.Text =
+                $"{_previewVideo.FileName} — {_previewVideo.Width}×{_previewVideo.Height} · {StoreMediaHelper.FormatDuration(_previewVideo.DurationMs)} · {StoreMediaHelper.FormatSize(_previewVideo.Bytes.Length)} · {codecInfo}";
+            VideoStatusNoteText.Text = _previewVideo.StatusNote;
+            VideoStatusNoteText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
+                _previewVideo.WillServerNormalize ? "#FF7DD3FC" : "#FF34D399"));
+            VideoStatusNoteText.Visibility = Visibility.Visible;
+        }
+
+        UpdateUploadSizeMeter();
+    }
+
+    private StoreUploadMediaPayload? BuildMediaPayloadOrNull()
+    {
+        bool keep = KeepExistingMediaCheck.IsChecked == true;
+        if (_extraScreenshots.Count == 0 && _previewVideo == null && !keep)
+            return null;
+
+        var payload = new StoreUploadMediaPayload
+        {
+            KeepExistingMedia = keep,
+            PreviewVideo = _previewVideo
+        };
+        payload.Screenshots.AddRange(_extraScreenshots);
+        return payload;
+    }
+
+    private void UpdateUploadSizeMeter()
+    {
+        // Estimate package size from referenced workspace assets + thumbnail overhead
+        long estPkgBytes = (_lastAudit?.TotalBytes ?? 0) + _thumbnailPng.Length + 8192;
+        long thumbBytes = _thumbnailPng?.Length ?? 0;
+        long shotsBytes = _extraScreenshots.Sum(s => (long)s.Bytes.Length);
+        long videoBytes = _previewVideo?.Bytes.Length ?? 0;
+        long totalEst = estPkgBytes + thumbBytes + shotsBytes + videoBytes;
+
+        double mb = totalEst / (1024.0 * 1024.0);
+        double maxMb = StoreMediaHelper.MaxCombinedUploadBytes / (1024.0 * 1024.0);
+        _exceedsUploadLimit = totalEst >= StoreMediaHelper.MaxCombinedUploadBytes;
+
+        UploadMeterBar.Maximum = maxMb;
+        UploadMeterBar.Value = Math.Min(maxMb, mb);
+        UploadMeterTotalText.Text = $"{mb:0.0} / {maxMb:0.0} MB";
+
+        if (_exceedsUploadLimit)
+        {
+            UploadMeterBorder.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFEF4444"));
+            UploadMeterBar.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFEF4444"));
+            UploadMeterTotalText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFFCA5A5"));
+            UploadMeterBreakdownText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFFCA5A5"));
+            UploadMeterBreakdownText.Text =
+                $"BLOCKED: Estimated upload ({StoreMediaHelper.FormatSize(totalEst)}) exceeds the 95 MB Cloudflare limit! Remove or trim extra media before uploading.";
+        }
+        else if (mb >= maxMb * 0.80)
+        {
+            UploadMeterBorder.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFF59E0B"));
+            UploadMeterBar.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFF59E0B"));
+            UploadMeterTotalText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFFCD34D"));
+            UploadMeterBreakdownText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFCBD5E1"));
+            UploadMeterBreakdownText.Text = BuildBreakdownLine(estPkgBytes, thumbBytes, shotsBytes, videoBytes);
+        }
+        else
+        {
+            UploadMeterBorder.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF1E293B"));
+            UploadMeterBar.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF10B981"));
+            UploadMeterTotalText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF38BDF8"));
+            UploadMeterBreakdownText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF94A3B8"));
+            UploadMeterBreakdownText.Text = BuildBreakdownLine(estPkgBytes, thumbBytes, shotsBytes, videoBytes);
+        }
+
+        if (_lastAudit != null)
+            UploadStoreBtn.IsEnabled = _lastAudit.IsSafe && !_exceedsUploadLimit;
+    }
+
+    private string BuildBreakdownLine(long estPkg, long thumb, long shots, long video)
+    {
+        var parts = new List<string>
+        {
+            $"Pkg ~{StoreMediaHelper.FormatSize(estPkg)}",
+            $"Cover {StoreMediaHelper.FormatSize(thumb)}"
+        };
+        if (_extraScreenshots.Count > 0)
+            parts.Add($"{_extraScreenshots.Count} shot(s) {StoreMediaHelper.FormatSize(shots)}");
+        if (_previewVideo != null)
+            parts.Add($"Video {StoreMediaHelper.FormatSize(video)}");
+        return string.Join(" + ", parts);
+    }
+
+    private void OnSnapCanvasScreenshotClick(object sender, RoutedEventArgs e)
+    {
+        if (_extraScreenshots.Count >= StoreMediaHelper.MaxScreenshotCount) return;
+        try
+        {
+            byte[] png = _snapCanvasScreenshot();
+            var shot = StoreMediaHelper.PrepareScreenshotFromBytes(png, $"canvas_shot_{_extraScreenshots.Count + 1}.png");
+            _extraScreenshots.Add(shot);
+            RefreshMediaGalleryUi();
+            StatusText.Text = $"Captured canvas screenshot #{_extraScreenshots.Count} ({shot.Width}×{shot.Height}, {StoreMediaHelper.FormatSize(shot.Bytes.Length)}).";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Could not snap canvas screenshot:\n\n" + ex.Message, "Canvas Snapshot Error",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnAddScreenshotFileClick(object sender, RoutedEventArgs e)
+    {
+        int remaining = StoreMediaHelper.MaxScreenshotCount - _extraScreenshots.Count;
+        if (remaining <= 0) return;
+
+        var dlg = new OpenFileDialog
+        {
+            Title = "Select Extra Store Screenshot(s) (.png / .jpg)",
+            Filter = "PNG & JPEG Images (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg",
+            Multiselect = true
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        int added = 0;
+        var notes = new List<string>();
+        var errors = new List<string>();
+        foreach (string file in dlg.FileNames)
+        {
+            if (_extraScreenshots.Count >= StoreMediaHelper.MaxScreenshotCount)
+            {
+                errors.Add($"Skipped '{Path.GetFileName(file)}' (maximum {StoreMediaHelper.MaxScreenshotCount} screenshots reached).");
+                continue;
+            }
+            try
+            {
+                var shot = StoreMediaHelper.PrepareScreenshotFromFile(file);
+                _extraScreenshots.Add(shot);
+                added++;
+                if (shot.WasResized && !string.IsNullOrWhiteSpace(shot.ResizeNote))
+                    notes.Add(shot.ResizeNote);
+            }
+            catch (Exception ex)
+            {
+                errors.Add($"{Path.GetFileName(file)}: {ex.Message}");
+            }
+        }
+
+        RefreshMediaGalleryUi();
+        if (added > 0)
+        {
+            StatusText.Text = notes.Count > 0
+                ? $"Added {added} screenshot(s) — {notes[0]}"
+                : $"Added {added} extra screenshot(s) ({_extraScreenshots.Count}/{StoreMediaHelper.MaxScreenshotCount}).";
+        }
+
+        if (errors.Count > 0)
+        {
+            MessageBox.Show(this,
+                "Some images could not be attached:\n\n- " + string.Join("\n- ", errors),
+                "Screenshot Validation", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnAttachVideoClick(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Select Theme Demo Video or Animated GIF",
+            Filter = "Demo Videos & Animated GIFs (*.mp4;*.mov;*.gif)|*.mp4;*.mov;*.gif"
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        try
+        {
+            var check = StoreMediaHelper.ValidatePreviewVideoFile(dlg.FileName);
+            if (!check.IsValid)
+            {
+                MessageBox.Show(this,
+                    check.Error ?? "This video cannot be attached.",
+                    "Demo Video Not Accepted", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            _previewVideo = StoreMediaHelper.CreateUploadVideoFromFile(dlg.FileName);
+            RefreshMediaGalleryUi();
+            StatusText.Text = $"Attached demo video '{_previewVideo.FileName}' — {_previewVideo.StatusNote}";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Could not inspect demo video:\n\n" + ex.Message,
+                "Demo Video Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void OnRemoveVideoClick(object sender, RoutedEventArgs e)
+    {
+        _previewVideo = null;
+        RefreshMediaGalleryUi();
+        StatusText.Text = "Removed demo video attachment.";
     }
 
     private void RunAudit()
@@ -253,7 +599,7 @@ public partial class UploadThemeDialog : Window
                 : "";
             AuditSummaryText.Text = $"SAFE: Single theme verified ({_lastAudit.IncludedFiles.Count} referenced assets + layout.json + thumbnail.png + manifest.json){skippedTag}.";
             SaveZipBtn.IsEnabled = true;
-            UploadStoreBtn.IsEnabled = true;
+            UploadStoreBtn.IsEnabled = !_exceedsUploadLimit;
         }
         else
         {
@@ -264,6 +610,8 @@ public partial class UploadThemeDialog : Window
             SaveZipBtn.IsEnabled = false;
             UploadStoreBtn.IsEnabled = false;
         }
+
+        UpdateUploadSizeMeter();
     }
 
     private void OnCleanUnusedClick(object sender, RoutedEventArgs e)
@@ -300,7 +648,7 @@ public partial class UploadThemeDialog : Window
         {
             _thumbnailPng = _recaptureThumbnail();
             DisplayThumbnail(_thumbnailPng);
-            StatusText.Text = "Re-captured live 960x360 thumbnail from canvas.";
+            StatusText.Text = "Re-captured live 960x360 cover thumbnail from canvas.";
         }
         catch (Exception ex)
         {
@@ -473,6 +821,14 @@ public partial class UploadThemeDialog : Window
         RunAudit();
         if (_lastAudit == null || !_lastAudit.IsSafe) return;
 
+        if (_exceedsUploadLimit)
+        {
+            MessageBox.Show(this,
+                "Combined upload size exceeds the 95 MB Cloudflare limit. Please remove or shorten the demo video or extra screenshots.",
+                "Upload Too Large", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
         if (!PromptSignInIfNeeded())
         {
             StatusText.Text = "Upload cancelled — sign in is required to upload to Theme Store.";
@@ -485,7 +841,9 @@ public partial class UploadThemeDialog : Window
 
         UploadStoreBtn.IsEnabled = false;
         SaveZipBtn.IsEnabled = false;
-        StatusText.Text = "Building verified single-theme ZIP & uploading to Theme Store...";
+        StatusText.Text = _previewVideo?.WillServerNormalize == true
+            ? "Building verified ZIP & uploading (server will auto-optimize demo video)..."
+            : "Building verified single-theme ZIP & uploading to Theme Store...";
 
         BuiltThemePackageResult? pkg = null;
         try
@@ -496,19 +854,37 @@ public partial class UploadThemeDialog : Window
                 _thumbnailPng,
                 tempZip);
 
+            var mediaPayload = BuildMediaPayloadOrNull();
+            long actualZipBytes = new FileInfo(pkg.ZipPath).Length;
+            if (!StoreMediaHelper.ValidateCombinedUploadSize(actualZipBytes, _thumbnailPng.Length, mediaPayload, out _, out string? limitErr))
+            {
+                MessageBox.Show(this, limitErr, "Upload Too Large (>95 MB)", MessageBoxButton.OK, MessageBoxImage.Warning);
+                StatusText.Text = "Blocked: combined upload exceeded 95 MB Cloudflare cap.";
+                return;
+            }
+
             var resp = await ThemeStoreClient.UploadThemeAsync(
                 StoreUrlBox.Text,
                 pkg.ZipPath,
                 _thumbnailPng,
                 pkg.Manifest,
-                _activeSession!.Token);
+                _activeSession!.Token,
+                mediaPayload);
+
+            var mediaSummary = new StringBuilder();
+            if (resp.Theme?.Screenshots is { Count: > 0 } uploadedShots)
+                mediaSummary.AppendLine($"Store Screenshots: {uploadedShots.Count} photo(s)");
+            if (resp.Theme?.PreviewVideo is { } pv)
+                mediaSummary.AppendLine($"Demo Video (server-ready): {pv.FriendlySummaryLabel}");
 
             StatusText.Text = resp.Message ?? "Uploaded single theme to Theme Store!";
             MessageBox.Show(this,
                 $"Theme uploaded to Theme Store!\n\n" +
                 $"Theme: {pkg.Manifest.Theme.Name} v{pkg.Manifest.Theme.Version} (r{pkg.Manifest.Theme.Revision})\n" +
                 $"Category: {pkg.Manifest.Theme.Category}\n" +
-                $"SHA-256: {pkg.PackageSha256}\n\n{resp.Message}",
+                $"SHA-256: {pkg.PackageSha256}\n" +
+                (mediaSummary.Length > 0 ? mediaSummary.ToString() : "") +
+                $"\n{resp.Message}",
                 "Upload Complete", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (ThemeStoreApiException apiEx)
@@ -555,7 +931,7 @@ public partial class UploadThemeDialog : Window
             {
                 try { File.Delete(tempZip); } catch { }
             }
-            UploadStoreBtn.IsEnabled = _lastAudit?.IsSafe == true;
+            UploadStoreBtn.IsEnabled = _lastAudit?.IsSafe == true && !_exceedsUploadLimit;
             SaveZipBtn.IsEnabled = _lastAudit?.IsSafe == true;
         }
     }

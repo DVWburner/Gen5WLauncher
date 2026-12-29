@@ -300,7 +300,9 @@ public partial class ThemeStoreWindow : Window
         {
             Background = Brushes.Transparent,
             Cursor = Cursors.Hand,
-            ToolTip = "Click to view enlarged thumbnail & full theme details"
+            ToolTip = t.HasExtraMedia
+                ? "Click to view gallery screenshots, demo video & full theme details"
+                : "Click to view enlarged thumbnail & full theme details"
         };
 
         // Thumbnail box (960:360 aspect -> ~316x118)
@@ -336,6 +338,58 @@ public partial class ThemeStoreWindow : Window
         thumbGrid.Children.Add(thumbImg);
         if (!string.IsNullOrWhiteSpace(t.ThumbnailUrl))
             _ = LoadCardThumbnailAsync(t.ThumbnailUrl, thumbImg, placeholder);
+
+        // Top-left Media pills (▶ Video / +N Photos)
+        if (t.HasExtraMedia)
+        {
+            var mediaPills = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(6)
+            };
+            if (t.HasPreviewVideo)
+            {
+                var videoPill = new Border
+                {
+                    Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CC4338CA")),
+                    BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF818CF8")),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(6, 2, 6, 2),
+                    Margin = new Thickness(0, 0, 4, 0)
+                };
+                videoPill.Child = new TextBlock
+                {
+                    Text = t.VideoBadgeLabel,
+                    Foreground = Brushes.White,
+                    FontSize = 10,
+                    FontWeight = FontWeights.Bold
+                };
+                mediaPills.Children.Add(videoPill);
+            }
+            if (t.HasScreenshots)
+            {
+                var photoPill = new Border
+                {
+                    Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CC0F172A")),
+                    BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF38BDF8")),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(6, 2, 6, 2)
+                };
+                photoPill.Child = new TextBlock
+                {
+                    Text = t.ExtraPhotosBadgeLabel,
+                    Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFE0F2FE")),
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold
+                };
+                mediaPills.Children.Add(photoPill);
+            }
+            thumbGrid.Children.Add(mediaPills);
+        }
 
         // Top-right Date pill
         var datePill = new Border

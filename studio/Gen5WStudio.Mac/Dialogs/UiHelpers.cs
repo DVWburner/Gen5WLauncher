@@ -152,6 +152,24 @@ internal static class UiHelpers
         return res.FirstOrDefault()?.TryGetLocalPath();
     }
 
+    public static async Task<List<string>> PickOpenFilesAsync(Window owner, string title, string filterName, params string[] patterns)
+    {
+        var res = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = true,
+            FileTypeFilter = new List<FilePickerFileType>
+            {
+                new(filterName) { Patterns = patterns }
+            }
+        });
+        return res
+            .Select(f => f.TryGetLocalPath())
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p!)
+            .ToList();
+    }
+
     public static async Task<string?> PickSaveFileAsync(Window owner, string title, string suggestedFileName, string defaultExtension, string filterName, params string[] patterns)
     {
         var res = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.Json.Serialization;
 
 namespace Gen5WStudio.Models;
@@ -171,8 +172,34 @@ public sealed class StoreThemeListing
     [JsonPropertyName("isOwner")]
     public bool? IsOwner { get; set; }
 
+    [JsonPropertyName("screenshots")]
+    public List<StoreScreenshotItem>? Screenshots { get; set; }
+
+    [JsonPropertyName("previewVideo")]
+    public StorePreviewVideoInfo? PreviewVideo { get; set; }
+
     [JsonIgnore]
     public bool IsOwnedByCurrentUser => IsOwner == true;
+
+    [JsonIgnore]
+    public int ScreenshotCount => Screenshots?.Count(s => !string.IsNullOrWhiteSpace(s?.Url)) ?? 0;
+
+    [JsonIgnore]
+    public bool HasScreenshots => ScreenshotCount > 0;
+
+    [JsonIgnore]
+    public bool HasPreviewVideo => PreviewVideo != null && !string.IsNullOrWhiteSpace(PreviewVideo.Url);
+
+    [JsonIgnore]
+    public bool HasExtraMedia => HasScreenshots || HasPreviewVideo;
+
+    [JsonIgnore]
+    public string? ExtraPhotosBadgeLabel => HasScreenshots
+        ? (ScreenshotCount == 1 ? "+1 Photo" : $"+{ScreenshotCount} Photos")
+        : null;
+
+    [JsonIgnore]
+    public string? VideoBadgeLabel => HasPreviewVideo ? "\u25B6 Video" : null;
 
     public DateTimeOffset ResolveSortDate()
     {
@@ -213,6 +240,131 @@ public sealed class StoreThemeListing
             if (b < 1024) return $"{b} B";
             if (b < 1024 * 1024) return $"{b / 1024.0:0.#} KB";
             return $"{b / (1024.0 * 1024.0):0.##} MB";
+        }
+    }
+}
+
+public sealed class StoreScreenshotItem
+{
+    [JsonPropertyName("url")]
+    public string Url { get; set; } = "";
+
+    [JsonPropertyName("contentType")]
+    public string? ContentType { get; set; }
+
+    [JsonPropertyName("width")]
+    public int Width { get; set; }
+
+    [JsonPropertyName("height")]
+    public int Height { get; set; }
+}
+
+public sealed class StorePreviewVideoInfo
+{
+    [JsonPropertyName("url")]
+    public string Url { get; set; } = "";
+
+    [JsonPropertyName("contentType")]
+    public string? ContentType { get; set; }
+
+    [JsonPropertyName("posterUrl")]
+    public string? PosterUrl { get; set; }
+
+    [JsonPropertyName("posterContentType")]
+    public string? PosterContentType { get; set; }
+
+    [JsonPropertyName("width")]
+    public int Width { get; set; }
+
+    [JsonPropertyName("height")]
+    public int Height { get; set; }
+
+    [JsonPropertyName("durationMs")]
+    public int DurationMs { get; set; }
+
+    [JsonPropertyName("fileSizeBytes")]
+    public long FileSizeBytes { get; set; }
+
+    [JsonIgnore]
+    public string FriendlyDurationLabel => DurationMs > 0
+        ? (DurationMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + "s"
+        : "";
+
+    [JsonIgnore]
+    public string FriendlySizeLabel
+    {
+        get
+        {
+            long b = FileSizeBytes;
+            if (b <= 0) return "";
+            if (b < 1024) return $"{b} B";
+            if (b < 1024 * 1024) return $"{b / 1024.0:0.#} KB";
+            return $"{b / (1024.0 * 1024.0):0.##} MB";
+        }
+    }
+
+    [JsonIgnore]
+    public string FriendlySummaryLabel
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (Width > 0 && Height > 0) parts.Add($"{Width}\u00D7{Height}");
+            if (DurationMs > 0) parts.Add(FriendlyDurationLabel);
+            if (FileSizeBytes > 0) parts.Add(FriendlySizeLabel);
+            return string.Join(" \u00B7 ", parts);
+        }
+    }
+}
+
+public sealed class StoreUploadScreenshot
+{
+    public string FileName { get; set; } = "screenshot.png";
+    public string ContentType { get; set; } = "image/png";
+    public byte[] Bytes { get; set; } = Array.Empty<byte>();
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public bool WasResized { get; set; }
+    public string? ResizeNote { get; set; }
+}
+
+public sealed class StoreUploadVideo
+{
+    public string FileName { get; set; } = "demo.mp4";
+    public string ContentType { get; set; } = "video/mp4";
+    public byte[] Bytes { get; set; } = Array.Empty<byte>();
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public int DurationMs { get; set; }
+    public string Codec { get; set; } = "";
+    public bool HasAudio { get; set; }
+    public bool IsGif { get; set; }
+    public bool WillServerNormalize { get; set; }
+    public string StatusNote { get; set; } = "";
+    public byte[]? PosterBytes { get; set; }
+    public string? PosterFileName { get; set; }
+    public string? PosterContentType { get; set; }
+}
+
+public sealed class StoreUploadMediaPayload
+{
+    public List<StoreUploadScreenshot> Screenshots { get; set; } = new();
+    public StoreUploadVideo? PreviewVideo { get; set; }
+    public bool KeepExistingMedia { get; set; }
+
+    public long TotalMediaBytes
+    {
+        get
+        {
+            long sum = 0;
+            if (Screenshots != null)
+            {
+                foreach (var s in Screenshots)
+                    if (s?.Bytes != null) sum += s.Bytes.Length;
+            }
+            if (PreviewVideo?.Bytes != null) sum += PreviewVideo.Bytes.Length;
+            if (PreviewVideo?.PosterBytes != null) sum += PreviewVideo.PosterBytes.Length;
+            return sum;
         }
     }
 }

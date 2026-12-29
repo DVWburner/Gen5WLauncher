@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>Gen5WStudio</AssemblyName>
     <RootNamespace>Gen5WStudio</RootNamespace>
-    <Version>0.6.8</Version>
+    <Version>0.6.9</Version>
     <AssemblyVersion>0.5.0.0</AssemblyVersion>
     <FileVersion>0.5.0.0</FileVersion>
     <DefineConstants>$(DefineConstants);AVALONIA_PORT</DefineConstants>
@@ -35,6 +35,8 @@
     <Compile Include="..\Gen5WStudio\Services\PresetCatalog.cs" Link="Services\PresetCatalog.cs" />
     <Compile Include="..\Gen5WStudio\Services\RecentWorkspacesService.cs" Link="Services\RecentWorkspacesService.cs" />
     <Compile Include="..\Gen5WStudio\Services\StoreAuthStorage.cs" Link="Services\StoreAuthStorage.cs" />
+    <Compile Include="..\Gen5WStudio\Services\StoreMediaHelper.cs" Link="Services\StoreMediaHelper.cs" />
+    <Compile Include="..\Gen5WStudio\Services\StoreMediaSelfTest.cs" Link="Services\StoreMediaSelfTest.cs" />
     <Compile Include="..\Gen5WStudio\Services\ThemePackageService.cs" Link="Services\ThemePackageService.cs" />
     <Compile Include="..\Gen5WStudio\Services\ThemeStoreClient.cs" Link="Services\ThemeStoreClient.cs" />
     <Compile Include="..\Gen5WStudio\Services\VisibilityRuleEvaluator.cs" Link="Services\VisibilityRuleEvaluator.cs" />
