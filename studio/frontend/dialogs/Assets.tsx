@@ -1,12 +1,45 @@
-import { useState } from 'react'
-import { api, dataURL } from '../api.ts'
+import { useEffect, useRef, useState } from 'react'
+import { api, dataURL, type Pack } from '../api.ts'
 import { find } from '../tree.ts'
 import type { Studio } from '../useStudio.ts'
-import { animationFolders } from '../preview/media.ts'
+import { animationFolders, animationInfo, imageSource } from '../preview/media.ts'
 
 function isAnimation(path: string) {
   return path === 'anim' || path.startsWith('anim/')
 }
+
+function Thumbnail({ pack, path }: { pack: Pack; path: string }) {
+  const image = useRef<HTMLImageElement>(null)
+  const { key, assets } = pack
+  useEffect(() => {
+    const target = image.current!
+    const controller = new AbortController()
+    const { signal } = controller
+    const asset = (file: string) => '/api/packs/' + key + '/asset?path=' + encodeURIComponent(file)
+    async function load() {
+      let file = path
+      if (isAnimation(path)) {
+        const { frames } = await animationInfo(path, assets, asset, signal)
+        if (!frames.length) return
+        file += '/' + frames[0]
+      }
+      const src = await imageSource(file, asset, signal)
+      if (!signal.aborted) target.src = src
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return
+      observer.disconnect()
+      load().catch(() => {})
+    })
+    observer.observe(target)
+    return () => {
+      observer.disconnect()
+      controller.abort()
+    }
+  }, [key, assets, path])
+  return <img ref={image} loading="lazy" className="object-contain h-16 w-full" alt="" />
+}
+
 export function Assets({ s }: { s: Studio }) {
   const [mode, change] = useState('raw')
   const [filter, search] = useState('')
@@ -121,14 +154,7 @@ export function Assets({ s }: { s: Studio }) {
             const animation = isAnimation(path)
             return (
               <article key={path} className="min-w-0">
-                {!font && !animation && (
-                  <img
-                    loading="lazy"
-                    className="object-contain h-16 mx-auto"
-                    alt=""
-                    src={'/api/packs/' + pack.key + '/asset?path=' + encodeURIComponent(path)}
-                  />
-                )}
+                {!font && <Thumbnail pack={pack} path={path} />}
                 <p className="truncate" title={path}>
                   {path}
                 </p>

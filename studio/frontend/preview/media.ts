@@ -46,6 +46,50 @@ function previewSvg(svg: string) {
   return new XMLSerializer().serializeToString(root)
 }
 
+type AssetUrl = (path: string) => string
+
+async function fetchAsset(url: string, signal: AbortSignal) {
+  const response = await fetch(url, { signal })
+  if (!response.ok) throw new Error('Missing asset')
+  return response
+}
+
+export async function imageSource(path: string, asset: AssetUrl, signal: AbortSignal) {
+  if (!/\.svg$/i.test(path)) return asset(path)
+  const response = await fetchAsset(asset(path), signal)
+  const svg = previewSvg(await response.text())
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+}
+
+export async function animationInfo(
+  folder: string,
+  assets: readonly string[],
+  asset: AssetUrl,
+  signal: AbortSignal,
+): Promise<Pick<Sequence, 'frames' | 'fps' | 'loop'>> {
+  const prefix = folder + '/'
+  const manifest = prefix + 'frames.json'
+  if (assets.includes(manifest)) {
+    const response = await fetchAsset(asset(manifest), signal)
+    const data = await response.json()
+    return {
+      frames: Array.isArray(data.frames) ? data.frames.filter(isFrameName) : [],
+      fps: Number(data.fps) || 16,
+      loop: data.loop !== false,
+    }
+  }
+  const frames = assets
+    .filter((path) => path.startsWith(prefix))
+    .map((path) => path.slice(prefix.length))
+    .filter(isFrameName)
+    .sort((a, b) => {
+      const left = a.toUpperCase()
+      const right = b.toUpperCase()
+      return left < right ? -1 : left > right ? 1 : 0
+    })
+  return { frames, fps: 16, loop: true }
+}
+
 export class Media {
   private images = new Map<string, HTMLImageElement>()
   private sequences = new Map<string, Sequence>()
@@ -62,7 +106,7 @@ export class Media {
     return !this.waiting
   }
   constructor(
-    private readonly asset: (path: string) => string,
+    private readonly asset: AssetUrl,
     private readonly assets: readonly string[],
     private readonly still = false,
   ) {}
@@ -82,21 +126,13 @@ export class Media {
     this.resetPlayback()
     for (const face of this.fonts.values()) document.fonts.delete(face)
   }
-  private async fetch(path: string) {
-    const response = await fetch(this.asset(path), { signal: this.abort.signal })
-    if (!response.ok) throw new Error('Missing asset')
-    return response
-  }
   private load(path: string) {
     const img = new Image()
-    if (/\.svg$/i.test(path)) {
-      this.fetch(path)
-        .then((r) => r.text())
-        .then((svg) => {
-          img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(previewSvg(svg))
-        })
-        .catch(() => {})
-    } else img.src = this.asset(path)
+    imageSource(path, this.asset, this.abort.signal)
+      .then((src) => {
+        img.src = src
+      })
+      .catch(() => {})
     return img
   }
   frame(folder: string, t: number, fps?: number) {
@@ -107,29 +143,8 @@ export class Media {
       const entry: Sequence = { frames: [], fps: 16, loop: true, buffer: new Map() }
       this.waiting = true
       this.sequences.set(folder, entry)
-      const prefix = folder + '/'
-      const manifest = prefix + 'frames.json'
-      if (!this.assets.includes(manifest)) {
-        entry.frames = this.assets
-          .filter((path) => path.startsWith(prefix))
-          .map((path) => path.slice(prefix.length))
-          .filter(isFrameName)
-          .sort((a, b) => {
-            const left = a.toUpperCase()
-            const right = b.toUpperCase()
-            return left < right ? -1 : left > right ? 1 : 0
-          })
-        return
-      }
-      this.fetch(manifest)
-        .then((r) => r.json())
-        .then((data) => {
-          if (Array.isArray(data.frames)) {
-            entry.frames = data.frames.filter(isFrameName)
-            entry.loop = data.loop !== false
-            entry.fps = Number(data.fps) || 16
-          }
-        })
+      animationInfo(folder, this.assets, this.asset, this.abort.signal)
+        .then((info) => Object.assign(entry, info))
         .catch(() => {})
       return
     }
@@ -179,7 +194,7 @@ export class Media {
       canvas = document.createElement('canvas')
       this.gifs.set(path, canvas)
       const ctx = canvas.getContext('2d')!
-      this.fetch(path)
+      fetchAsset(this.asset(path), this.abort.signal)
         .then((r) => r.arrayBuffer())
         .then(async (data) => {
           const decoder = new Decoder({ data, type: 'image/gif' })

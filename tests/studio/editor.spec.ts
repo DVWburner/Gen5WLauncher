@@ -547,6 +547,38 @@ test('pager tabs and canvas stay together after moving and removing pages', asyn
   await check('Power', [0, 255, 0])
 })
 
+test('Assets shows SVG icons and the first frame of each animation', async ({ page }) => {
+  const layout = { name: 'Asset previews', root: { id: 'root', layout: 'freeform' } }
+  const red = await swatch('#ff0000')
+  const blue = await swatch('#0000ff')
+  await openPreview(page, layout, {
+    'icons/red.svg': '<svg viewBox="0 0 24 24"><rect width="24" height="24" fill="red"/></svg>',
+    'anim/wave/frames.json': JSON.stringify({ frames: ['2.png', '1.png'] }),
+    'anim/wave/1.png': blue,
+    'anim/wave/2.png': red,
+    'anim/sky/F_0002.png': blue,
+    'anim/sky/f_0001.png': red,
+  })
+  await page.getByRole('button', { name: 'Assets', exact: true }).click()
+  for (const path of ['icons/red.svg', 'anim/wave', 'anim/sky']) {
+    const image = page.locator('article').filter({ hasText: path }).locator('img')
+    await image.scrollIntoViewIfNeeded()
+    await expect(image).toBeVisible()
+    await expect
+      .poll(
+        () =>
+          image.evaluate((img: HTMLImageElement) => {
+            if (!img.naturalWidth) return
+            const ctx = document.createElement('canvas').getContext('2d')!
+            ctx.drawImage(img, 0, 0)
+            return Array.from(ctx.getImageData(0, 0, 1, 1).data)
+          }),
+        { message: path },
+      )
+      .toEqual([255, 0, 0, 255])
+  }
+})
+
 test('animation folders appear once in Assets and Inspector with or without frames.json', async ({
   page,
 }) => {
