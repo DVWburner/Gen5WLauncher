@@ -5147,6 +5147,146 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("hv.utility_mode visibility rules must evaluate true when UtilityMode is ON.");
             sim.UtilityMode = false;
 
+            // 9b) Gas / ICE & Performance (N-Series) sensors, visibility presets, live unit rendering, & visibility rules
+            var iceKeys = new[]
+            {
+                "engine.rpm", "engine.oil_temp", "engine.coolant_temp", "engine.boost_psi",
+                "engine.power_hp", "engine.torque_lbft", "engine.g_long", "engine.g_lat",
+                "engine.drive_mode", "engine.running", "engine.mil", "engine.oil_status",
+                "fuel.level", "fuel.disp_level", "fuel.range", "fuel.avg_economy",
+                "fuel.low_warn", "gear.position"
+            };
+            foreach (string ik in iceKeys)
+            {
+                if (!PresetCatalog.TelemetrySensors.Any(s => !s.IsHeader && s.Key == ik))
+                    throw new InvalidOperationException($"PresetCatalog.TelemetrySensors missing ICE sensor '{ik}'.");
+                if (!aiPrompt.Contains($"`{ik}`", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"AiThemeContextBuilder missing ICE sensor '{ik}'.");
+            }
+            foreach (string expr in new[] { "engine.running", "engine.drive_mode == 'N'", "fuel.low_warn", "engine.mil" })
+            {
+                if (!PresetCatalog.VisibilityPresets.Any(p => p.Expression == expr))
+                    throw new InvalidOperationException($"PresetCatalog.VisibilityPresets missing ICE preset '{expr}'.");
+            }
+
+            static void CollectIceTexts(DependencyObject parent, List<string> acc)
+            {
+                int n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent);
+                for (int i = 0; i < n; i++)
+                {
+                    var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+                    if (child is TextBlock tb && !string.IsNullOrEmpty(tb.Text)) acc.Add(tb.Text);
+                    CollectIceTexts(child, acc);
+                }
+            }
+
+            bool origIcePark = sim.InPark;
+            bool origIceRun = sim.EngineRunning;
+            string origIceMode = sim.EngineDriveMode;
+            bool origIceFuelWarn = sim.FuelLowWarn;
+            bool origIceMil = sim.EngineMil;
+            try
+            {
+                sim.InPark = false;
+                sim.EngineRunning = true;
+                sim.EngineDriveMode = "N";
+                sim.FuelLowWarn = false;
+                sim.EngineMil = false;
+
+                var iceUsPack = PresetCatalog.CreateNewPack("ice-us", "ICE US", "T", "blank_grid", true, null, "mph", "F");
+                var iceUsKids = iceUsPack.Root.Children![1].Children!;
+                iceUsKids.Add(new LayoutNodeModel { Id = "ice_rpm", Kind = "text", TelemetryKey = "engine.rpm" });
+                iceUsKids.Add(new LayoutNodeModel { Id = "ice_oil", Kind = "progress_bar", TelemetryKey = "engine.oil_temp", MinValue = 0, MaxValue = 150, ShowText = true });
+                iceUsKids.Add(new LayoutNodeModel { Id = "ice_coolant", Kind = "text", TelemetryKey = "engine.coolant_temp" });
+                iceUsKids.Add(new LayoutNodeModel { Id = "ice_boost", Kind = "text", TelemetryKey = "engine.boost_psi" });
+                iceUsKids.Add(new LayoutNodeModel { Id = "ice_boost_bar", Kind = "text", TelemetryKey = "engine.boost_psi", Unit = "bar" });
+                iceUsKids.Add(new LayoutNodeModel { Id = "ice_boost_kpa", Kind = "text", TelemetryKey = "engine.boost_psi", Unit = "kPa" });
+                iceUsKids.Add(new LayoutNodeModel { Id = "ice_mode", Kind = "text", TelemetryKey = "engine.drive_mode" });
+                iceUsKids.Add(new LayoutNodeModel { Id = "ice_range", Kind = "text", TelemetryKey = "fuel.range" });
+                StudioCanvas.Bind(iceUsPack, workspace, sim, iceUsPack.Root);
+                var iceUsTexts = new List<string>();
+                CollectIceTexts(StudioCanvas, iceUsTexts);
+                if (!iceUsTexts.Contains("2450 rpm")
+                    || !iceUsTexts.Contains("185\u00B0F")
+                    || !iceUsTexts.Contains("194\u00B0F")
+                    || !iceUsTexts.Contains("11.4 psi")
+                    || !iceUsTexts.Contains("0.79 bar")
+                    || !iceUsTexts.Contains("78.6 kPa")
+                    || !iceUsTexts.Contains("N")
+                    || !iceUsTexts.Contains("240 mi"))
+                {
+                    throw new InvalidOperationException("ICE US render check failed: " + string.Join(" | ", iceUsTexts));
+                }
+
+                sim.InPark = true;
+                var iceMetricPack = PresetCatalog.CreateNewPack("ice-metric", "ICE Metric", "T", "blank_grid", true, null, "kmh", "C");
+                var iceMetricKids = iceMetricPack.Root.Children![1].Children!;
+                iceMetricKids.Add(new LayoutNodeModel { Id = "ice_rpm_m", Kind = "text", TelemetryKey = "engine.rpm" });
+                iceMetricKids.Add(new LayoutNodeModel { Id = "ice_oil_m", Kind = "progress_bar", TelemetryKey = "engine.oil_temp", MinValue = 0, MaxValue = 150, ShowText = true });
+                iceMetricKids.Add(new LayoutNodeModel { Id = "ice_coolant_m", Kind = "text", TelemetryKey = "engine.coolant_temp" });
+                iceMetricKids.Add(new LayoutNodeModel { Id = "ice_boost_m", Kind = "text", TelemetryKey = "engine.boost_psi" });
+                iceMetricKids.Add(new LayoutNodeModel { Id = "ice_range_m", Kind = "text", TelemetryKey = "fuel.range" });
+                StudioCanvas.Bind(iceMetricPack, workspace, sim, iceMetricPack.Root);
+                var iceMetricTexts = new List<string>();
+                CollectIceTexts(StudioCanvas, iceMetricTexts);
+                if (!iceMetricTexts.Contains("850 rpm")
+                    || !iceMetricTexts.Contains("85\u00B0C")
+                    || !iceMetricTexts.Contains("90\u00B0C")
+                    || !iceMetricTexts.Contains("0.0 psi")
+                    || !iceMetricTexts.Contains("386 km"))
+                {
+                    throw new InvalidOperationException("ICE Metric render check failed: " + string.Join(" | ", iceMetricTexts));
+                }
+
+                var nModeNode = new LayoutNodeModel { Id = "ice_vis_n", Kind = "tile", VisibleWhen = "engine.drive_mode == 'N'" };
+                var c1ModeNode = new LayoutNodeModel { Id = "ice_vis_c1", Kind = "tile", VisibleWhen = "engine.drive_mode == 4" };
+                var c2ModeNode = new LayoutNodeModel { Id = "ice_vis_c2", Kind = "tile", VisibleWhen = "engine.drive_mode == 13" };
+                var runNode = new LayoutNodeModel { Id = "ice_vis_run", Kind = "tile", VisibleWhen = "engine.running" };
+                var fuelWarnNode = new LayoutNodeModel { Id = "ice_vis_fuel", Kind = "tile", VisibleWhen = "fuel.low_warn" };
+                var milNode = new LayoutNodeModel { Id = "ice_vis_mil", Kind = "tile", VisibleWhen = "engine.mil" };
+                var rpmNode = new LayoutNodeModel { Id = "ice_vis_rpm", Kind = "tile", VisibleWhen = "engine.rpm >= 2000" };
+                if (!StudioCanvas.EvaluateNodeVisibility(nModeNode)
+                    || StudioCanvas.EvaluateNodeVisibility(c1ModeNode)
+                    || StudioCanvas.EvaluateNodeVisibility(c2ModeNode)
+                    || !StudioCanvas.EvaluateNodeVisibility(runNode)
+                    || StudioCanvas.EvaluateNodeVisibility(fuelWarnNode)
+                    || StudioCanvas.EvaluateNodeVisibility(milNode)
+                    || StudioCanvas.EvaluateNodeVisibility(rpmNode))
+                {
+                    throw new InvalidOperationException("ICE visibility rules failed in parked N-mode state.");
+                }
+                sim.EngineDriveMode = "CUSTOM 1";
+                if (!StudioCanvas.EvaluateNodeVisibility(c1ModeNode) || StudioCanvas.EvaluateNodeVisibility(c2ModeNode))
+                    throw new InvalidOperationException("engine.drive_mode CUSTOM 1 must map to numeric code 4.");
+                sim.EngineDriveMode = "CUSTOM 2";
+                if (!StudioCanvas.EvaluateNodeVisibility(c2ModeNode) || StudioCanvas.EvaluateNodeVisibility(c1ModeNode))
+                    throw new InvalidOperationException("engine.drive_mode CUSTOM 2 must map to numeric code 13.");
+                sim.EngineDriveMode = "SPORT";
+                sim.EngineRunning = false;
+                sim.FuelLowWarn = true;
+                sim.EngineMil = true;
+                if (StudioCanvas.EvaluateNodeVisibility(nModeNode)
+                    || StudioCanvas.EvaluateNodeVisibility(runNode)
+                    || !StudioCanvas.EvaluateNodeVisibility(fuelWarnNode)
+                    || !StudioCanvas.EvaluateNodeVisibility(milNode))
+                {
+                    throw new InvalidOperationException("ICE visibility rules failed after state transition.");
+                }
+                sim.EngineRunning = true;
+                sim.InPark = false;
+                if (!StudioCanvas.EvaluateNodeVisibility(rpmNode))
+                    throw new InvalidOperationException("engine.rpm >= 2000 visibility rule failed while driving.");
+            }
+            finally
+            {
+                sim.InPark = origIcePark;
+                sim.EngineRunning = origIceRun;
+                sim.EngineDriveMode = origIceMode;
+                sim.FuelLowWarn = origIceFuelWarn;
+                sim.EngineMil = origIceMil;
+                BindWholePack(currentPack.Root);
+            }
+
             // 10) First-run What's New tracker persistence (first run = true, second same version = false, new version = true)
             string settingsTestFile = Path.Combine(storeTestRoot, "settings.json");
             if (!WhatsNewTracker.ShouldShowForVersion("0.6.4", settingsTestFile))

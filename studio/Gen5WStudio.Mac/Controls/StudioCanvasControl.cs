@@ -82,6 +82,16 @@ public sealed class TelemetrySimState
     public double HevAverageMpg { get; set; } = 42.6;
     public double HevSecondaryMpg { get; set; } = 48.2;
     public string HevSecondaryLabel { get; set; } = "Drive Avg";
+    public double EngineOilTempC { get; set; } = 85;
+    public double EngineCoolantTempC { get; set; } = 90;
+    public string EngineDriveMode { get; set; } = "N";
+    public bool EngineRunning { get; set; } = true;
+    public bool EngineMil { get; set; } = false;
+    public int EngineOilStatus { get; set; } = 0;
+    public double FuelLevelPct { get; set; } = 68;
+    public double FuelRangeKm { get; set; } = 386;
+    public double FuelAvgEconomyMpg { get; set; } = 26.4;
+    public bool FuelLowWarn { get; set; } = false;
 }
 
 /// <summary>
@@ -1387,7 +1397,7 @@ public sealed class StudioCanvasControl : Border
     private bool ShouldPackTempUseFahrenheit(string rawKey, string unitOverride) => !PreferCelsius;
 
     private static bool IsTemperatureKey(string canonicalKey) => canonicalKey is
-        "outside_temp" or "outside_temp_f" or "hv.battery_temp_min" or "climate.driver_temp" or "climate.passenger_temp";
+        "outside_temp" or "outside_temp_f" or "hv.battery_temp_min" or "engine.oil_temp" or "engine.coolant_temp" or "climate.driver_temp" or "climate.passenger_temp";
 
     private static string NormalizeTempUnitSuffix(string? unitOverride, bool useC)
     {
@@ -1427,7 +1437,9 @@ public sealed class StudioCanvasControl : Border
     private static (double Min, double Max) AlignTempBounds(string canonicalKey, double minV, double maxV, bool useC)
     {
         if (!IsTemperatureKey(canonicalKey) || maxV <= minV) return (minV, maxV);
-        double fThreshold = canonicalKey is "climate.driver_temp" or "climate.passenger_temp" ? 42.0 : 75.0;
+        double fThreshold = canonicalKey is "climate.driver_temp" or "climate.passenger_temp" ? 42.0
+                          : canonicalKey is "engine.oil_temp" or "engine.coolant_temp" ? 180.0
+                          : 75.0;
         bool boundsAreF = maxV > fThreshold;
         if (useC && boundsAreF)
             return ((minV - 32.0) * 5.0 / 9.0, (maxV - 32.0) * 5.0 / 9.0);
@@ -1488,7 +1500,9 @@ public sealed class StudioCanvasControl : Border
         string k = CanonicalSensorKey(raw);
         if (k == "hv.battery_temp_min") return PreferCelsius ? -20 : 0;
         if (k is "outside_temp" or "outside_temp_f") return PreferCelsius ? -30 : -20;
+        if (k is "engine.oil_temp" or "engine.coolant_temp") return PreferCelsius ? 0 : 32;
         if (k is "climate.driver_temp" or "climate.passenger_temp") return PreferCelsius ? 17 : 62;
+        if (k is "engine.g_long" or "engine.g_lat") return -2;
         if (k == "steering.angle") return -540;
         return 0;
     }
@@ -1500,6 +1514,20 @@ public sealed class StudioCanvasControl : Border
         string u = (unitOverride ?? "").Trim().ToUpperInvariant();
         if (k == "hv.battery_temp_min") return PreferCelsius ? 60 : 140;
         if (k is "outside_temp" or "outside_temp_f") return PreferCelsius ? 50 : 120;
+        if (k is "engine.oil_temp" or "engine.coolant_temp") return PreferCelsius ? 150 : 302;
+        if (k == "engine.rpm") return 8000;
+        if (k == "engine.boost_psi")
+        {
+            if (u.Contains("BAR", StringComparison.OrdinalIgnoreCase)) return 2.0;
+            if (u.Contains("KPA", StringComparison.OrdinalIgnoreCase)) return 180;
+            return 25;
+        }
+        if (k is "engine.power_hp" or "engine.torque_lbft") return 350;
+        if (k is "engine.g_long" or "engine.g_lat") return 2;
+        if (k == "engine.drive_mode") return 13;
+        if (k == "engine.oil_status") return 3;
+        if (k == "gear.position") return 7;
+        if (k == "fuel.range") return ShouldUseMph(raw, u) ? 600 : 960;
         if (k == "speed") return ShouldUseMph(raw, u) ? 120 : 180;
         if (k == "hv.range") return ShouldUseMph(raw, u) ? 350 : 550;
         if (k == "odometer") return ShouldUseMph(raw, u) ? 100000 : 160000;
@@ -1513,7 +1541,7 @@ public sealed class StudioCanvasControl : Border
         if (k == "energy.drivetrain_kw") return 250;
         if (k is "energy.climate_kw" or "energy.care_kw") return 10;
         if (k == "energy.electronics_w") return 1500;
-        if (k is "hev.average" or "hev.secondary")
+        if (k is "hev.average" or "hev.secondary" or "fuel.avg_economy")
         {
             if (u.Contains("L/100", StringComparison.OrdinalIgnoreCase) || u.Contains("L100", StringComparison.OrdinalIgnoreCase)) return 20;
             if (u.Contains("KM/L", StringComparison.OrdinalIgnoreCase) || u.Contains("KML", StringComparison.OrdinalIgnoreCase)) return 30;
@@ -1523,7 +1551,7 @@ public sealed class StudioCanvasControl : Border
         if (k.StartsWith("tyre.") && k.EndsWith("_psi")) return 60;
         if (k.StartsWith("seat_heat.") || k.StartsWith("seat_vent.")) return 3;
         if (k is "hv.conditioning" or "hv.plug_state") return 2;
-        if (k is "media.playing" or "media.has_art" or "audio.muted" or "hv.utility_mode" or "hv.v2l_active") return 1;
+        if (k is "media.playing" or "media.has_art" or "audio.muted" or "hv.utility_mode" or "hv.v2l_active" or "engine.running" or "engine.mil" or "fuel.low_warn") return 1;
         if (k.StartsWith("door.") || k.StartsWith("window.") || k.StartsWith("tyre.")) return 1;
         return 100;
     }
@@ -1643,6 +1671,24 @@ public sealed class StudioCanvasControl : Border
             case "energy.care_kw": return 0.0;
             case "hev.average": return ConvertHevSimValue(sim.HevAverageMpg, u);
             case "hev.secondary": return ConvertHevSimValue(sim.HevSecondaryMpg, u);
+            case "engine.rpm": return !sim.EngineRunning ? 0 : (sim.InPark ? 850 : 2450);
+            case "engine.oil_temp": return PreferCelsius ? sim.EngineOilTempC : (sim.EngineOilTempC * 9.0 / 5.0 + 32.0);
+            case "engine.coolant_temp": return PreferCelsius ? sim.EngineCoolantTempC : (sim.EngineCoolantTempC * 9.0 / 5.0 + 32.0);
+            case "engine.boost_psi": return ConvertBoostSimValue(!sim.EngineRunning ? 0.0 : (sim.InPark ? 0.0 : 11.4), u);
+            case "engine.power_hp": return !sim.EngineRunning ? 0 : (sim.InPark ? 18 : 165);
+            case "engine.torque_lbft": return !sim.EngineRunning ? 0 : (sim.InPark ? 22 : 215);
+            case "engine.g_long": return sim.InPark ? 0.0 : 0.24;
+            case "engine.g_lat": return sim.InPark ? 0.0 : 0.24;
+            case "engine.drive_mode": return ResolveDriveModeId(sim.EngineDriveMode);
+            case "engine.running": return sim.EngineRunning ? 1 : 0;
+            case "engine.mil": return sim.EngineMil ? 1 : 0;
+            case "engine.oil_status": return sim.EngineOilStatus;
+            case "fuel.level": return sim.FuelLevelPct;
+            case "fuel.disp_level": return sim.FuelLevelPct;
+            case "fuel.range": return ShouldUseMph(raw, u) ? Math.Round(sim.FuelRangeKm * 0.621371) : sim.FuelRangeKm;
+            case "fuel.avg_economy": return ConvertHevSimValue(sim.FuelAvgEconomyMpg, u);
+            case "fuel.low_warn": return sim.FuelLowWarn ? 1 : 0;
+            case "gear.position": return sim.InPark ? 0 : 5;
             case "seat_heat.driver": return sim.DriverSeatHeat;
             case "seat_heat.passenger": return sim.PassengerSeatHeat;
             case "seat_heat.rear_left": return sim.RearLeftSeatHeat;
@@ -1670,6 +1716,37 @@ public sealed class StudioCanvasControl : Border
             case "battery12v.saver": return sim.Battery12vSaver;
             default: valid = false; return 0;
         }
+    }
+
+    private static int ResolveDriveModeId(string? mode) => (mode ?? "").Trim().ToUpperInvariant() switch
+    {
+        "NORMAL" => 0,
+        "SPORT" => 1,
+        "ECO" => 2,
+        "SMART" => 3,
+        "CUSTOM 1" or "CUSTOM" or "N CUSTOM" => 4,
+        "MY DRIVE" => 5,
+        "N" => 6,
+        "CUSTOM 2" or "N CUSTOM 2" => 13,
+        _ => 0
+    };
+
+    private static double ConvertBoostSimValue(double boostPsi, string? unitOverride)
+    {
+        string u = (unitOverride ?? "").Trim();
+        if (u.Contains("bar", StringComparison.OrdinalIgnoreCase)) return boostPsi * 0.0689476;
+        if (u.Contains("kpa", StringComparison.OrdinalIgnoreCase)) return boostPsi * 6.894757;
+        return boostPsi;
+    }
+
+    private static string FormatBoostSimValue(double boostPsi, string? unitOverride)
+    {
+        string u = (unitOverride ?? "").Trim();
+        if (u.Contains("bar", StringComparison.OrdinalIgnoreCase))
+            return $"{(boostPsi * 0.0689476).ToString("0.00", CultureInfo.InvariantCulture)} bar";
+        if (u.Contains("kpa", StringComparison.OrdinalIgnoreCase))
+            return $"{(boostPsi * 6.894757).ToString("0.0", CultureInfo.InvariantCulture)} kPa";
+        return $"{boostPsi.ToString("0.0", CultureInfo.InvariantCulture)} {(string.IsNullOrEmpty(u) ? "psi" : u)}";
     }
 
     private double ConvertHevSimValue(double baseMpg, string? unitOverride)
@@ -1784,6 +1861,30 @@ public sealed class StudioCanvasControl : Border
             "hev.secondary" => FormatHevSimValue(sim.HevSecondaryMpg, unitOverride),
             "hev.secondary_label" => sim.HevSecondaryLabel,
             "hev.unit" => PreferMph ? "MPG_US" : "km/L",
+            "engine.rpm" => $"{(!sim.EngineRunning ? 0 : (sim.InPark ? 850 : 2450)):0} {(string.IsNullOrEmpty(u) ? "rpm" : u)}",
+            "engine.oil_temp" => PreferCelsius
+                ? $"{sim.EngineOilTempC:0}{NormalizeTempUnitSuffix(unitOverride, true)}"
+                : $"{sim.EngineOilTempC * 9.0 / 5.0 + 32.0:0}{NormalizeTempUnitSuffix(unitOverride, false)}",
+            "engine.coolant_temp" => PreferCelsius
+                ? $"{sim.EngineCoolantTempC:0}{NormalizeTempUnitSuffix(unitOverride, true)}"
+                : $"{sim.EngineCoolantTempC * 9.0 / 5.0 + 32.0:0}{NormalizeTempUnitSuffix(unitOverride, false)}",
+            "engine.boost_psi" => FormatBoostSimValue(!sim.EngineRunning ? 0.0 : (sim.InPark ? 0.0 : 11.4), unitOverride),
+            "engine.power_hp" => $"{(!sim.EngineRunning ? 0 : (sim.InPark ? 18 : 165)):0} {(string.IsNullOrEmpty(u) ? "hp" : u)}",
+            "engine.torque_lbft" => $"{(!sim.EngineRunning ? 0 : (sim.InPark ? 22 : 215)):0} {(string.IsNullOrEmpty(u) ? "lb-ft" : u)}",
+            "engine.g_long" => $"{(sim.InPark ? 0.0 : 0.24).ToString("0.00", CultureInfo.InvariantCulture)} {(string.IsNullOrEmpty(u) ? "G" : u)}",
+            "engine.g_lat" => $"{(sim.InPark ? 0.0 : 0.24).ToString("0.00", CultureInfo.InvariantCulture)} {(string.IsNullOrEmpty(u) ? "G" : u)}",
+            "engine.drive_mode" => string.IsNullOrEmpty(u) ? sim.EngineDriveMode : $"{sim.EngineDriveMode} {u}",
+            "engine.running" => sim.EngineRunning ? "RUNNING" : "OFF",
+            "engine.mil" => sim.EngineMil ? "CHECK ENG" : "OK",
+            "engine.oil_status" => $"{sim.EngineOilStatus}{u}",
+            "fuel.level" => $"{sim.FuelLevelPct:0}{(string.IsNullOrEmpty(u) ? "%" : u)}",
+            "fuel.disp_level" => $"{sim.FuelLevelPct:0}{u}",
+            "fuel.range" => ShouldUseMph(rawKey, u)
+                ? $"{Math.Round(sim.FuelRangeKm * 0.621371):0} {(string.IsNullOrEmpty(u) ? "mi" : u)}"
+                : $"{sim.FuelRangeKm:0} {(string.IsNullOrEmpty(u) ? "km" : u)}",
+            "fuel.avg_economy" => FormatHevSimValue(sim.FuelAvgEconomyMpg, unitOverride),
+            "fuel.low_warn" => sim.FuelLowWarn ? "LOW" : "OK",
+            "gear.position" => sim.InPark ? "P" : "D",
             "profile.name" => "Driver 1",
             "seat_heat.driver" => string.IsNullOrEmpty(u) ? FormatLevel(sim.DriverSeatHeat) : $"{sim.DriverSeatHeat}{u}",
             "seat_heat.passenger" => string.IsNullOrEmpty(u) ? FormatLevel(sim.PassengerSeatHeat) : $"{sim.PassengerSeatHeat}{u}",

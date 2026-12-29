@@ -35,8 +35,8 @@ public static class AiThemeContextBuilder
         sb.AppendLine("  - `true`: Keeps the stock 90px Hyundai/Kia status bar visible at the top; the launcher viewport is `1920x630` and scales vertical layout metrics by `scaleY = 0.875` (`630 / 720`).");
         sb.AppendLine("  - `false`: Fullscreen `1920x720` (`1.0x` scale). Include a `clock` widget if hiding the OEM status bar.");
         sb.AppendLine("- **Units & Theme Tokens (`tokens` object):**");
-        sb.AppendLine("  - `speedUnit`: `\"mph\"` (miles / mph) or `\"kmh\"` (km / km/h).");
-        sb.AppendLine("  - `tempUnit`: `\"F\"` (°F) or `\"C\"` (°C) — Studio preview simulation default & offline fallback. On the vehicle, **all temperature sensors** (`outside_temp`, `hv.battery_temp_min`, `climate.driver_temp`, `climate.passenger_temp`, and legacy `_c`/`_f` aliases) automatically follow the car's live °C / °F unit preference (`climate.temp_unit`). Prefer `outside_temp` and `hv.battery_temp_min` with `unit` omitted (`\"\"`).");
+        sb.AppendLine("  - `speedUnit`: `\"mph\"` (miles / mph) or `\"kmh\"` (km / km/h) — Studio preview simulation default & offline fallback. On the vehicle, distance/speed sensors (`speed`, `odometer`, `hv.range`, `fuel.range`) automatically follow the car's live mi / km unit preference when `unit` is omitted (`\"\"`).");
+        sb.AppendLine("  - `tempUnit`: `\"F\"` (°F) or `\"C\"` (°C) — Studio preview simulation default & offline fallback. On the vehicle, **all temperature sensors** (`outside_temp`, `hv.battery_temp_min`, `engine.oil_temp`, `engine.coolant_temp`, `climate.driver_temp`, `climate.passenger_temp`, and legacy `_c`/`_f` aliases) automatically follow the car's live °C / °F unit preference (`climate.temp_unit`). Prefer `outside_temp`, `hv.battery_temp_min`, `engine.oil_temp`, and `engine.coolant_temp` with `unit` omitted (`\"\"`).");
         sb.AppendLine("  - `soundMode`: `\"system\"`, `\"soft\"`, or `\"off\"`.");
         sb.AppendLine("  - `cornerRadiusPx`: Default card corner radius in px (e.g. `18`–`24`) used whenever a node omits `style.cornerRadiusPx`.");
         sb.AppendLine("  - `accentColor`, `okColor`, `warnColor`, `dangerColor`: `#AARRGGBB` or `#RRGGBB` hex colors.");
@@ -211,6 +211,7 @@ public static class AiThemeContextBuilder
         sb.AppendLine("  - `tyre.fl_psi`, `tyre.fr_psi`, `tyre.rl_psi`, `tyre.rr_psi` decode live CAN-FD `0x03A1` TPMS pressures once rolling (automatically falling back to `\"OK\"` / `\"LOW\"` while parked before TPMS RF sensors wake, and supporting `\"psi\"`, `\"bar\"`, or `\"kPa\"` `unit` overrides).");
         sb.AppendLine("  - `energy.drivetrain_kw`, `energy.climate_kw`, `energy.electronics_w`, and `energy.care_kw` report live EV Energy Flow directly from `IHEVService` with zero HMG-API dependency.");
         sb.AppendLine("  - **Hybrid / HEV Fuel Economy (`hev.average`, `hev.secondary`, `hev.secondary_label`):** Demand-gated (only polled when the active theme references a `hev.*` key, zero overhead on EVs). Leave `unit` empty to display the car's native `AVG_FCU` unit (`km/L`, `L/100km`, `MPG`), or set `unit` to `\"km/L\"`, `\"L/100km\"`, or `\"MPG\"` to force unit conversion.");
+        sb.AppendLine("  - **Gas / ICE & N-Series Performance (`engine.*`, `fuel.*`, `gear.position`):** `engine.oil_temp` and `engine.coolant_temp` automatically follow the car's °C / °F unit preference; `fuel.range` automatically follows mi / km; `engine.boost_psi` defaults to `\"psi\"` and supports optional `\"bar\"` or `\"kPa\"` `unit` overrides.");
         sb.AppendLine();
         sb.AppendLine("### Available Live Telemetry Keys (`telemetryKey`)");
         foreach (var s in PresetCatalog.TelemetrySensors)
