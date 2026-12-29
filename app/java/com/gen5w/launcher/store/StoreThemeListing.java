@@ -32,9 +32,87 @@ public final class StoreThemeListing {
     public String sha256 = "";
     public long downloads = 0L;
     public final List<String> tags = new ArrayList<String>();
+    public final List<StoreScreenshot> screenshots = new ArrayList<StoreScreenshot>();
+    public StorePreviewVideo previewVideo = null;
 
     public long createdAtMs = 0L;
     public long updatedAtMs = 0L;
+
+    public static final class StoreScreenshot {
+        public final String url;
+        public final String contentType;
+        public final int width;
+        public final int height;
+
+        public StoreScreenshot(String url, String contentType, int width, int height) {
+            this.url = url == null ? "" : url;
+            this.contentType = contentType == null ? "" : contentType;
+            this.width = Math.max(0, width);
+            this.height = Math.max(0, height);
+        }
+    }
+
+    public static final class StorePreviewVideo {
+        public final String url;
+        public final String contentType;
+        public final String posterUrl;
+        public final String posterContentType;
+        public final int width;
+        public final int height;
+        public final long durationMs;
+        public final long fileSizeBytes;
+
+        public StorePreviewVideo(
+                String url,
+                String contentType,
+                String posterUrl,
+                String posterContentType,
+                int width,
+                int height,
+                long durationMs,
+                long fileSizeBytes) {
+            this.url = url == null ? "" : url;
+            this.contentType = contentType == null ? "" : contentType;
+            this.posterUrl = posterUrl == null ? "" : posterUrl;
+            this.posterContentType = posterContentType == null ? "" : posterContentType;
+            this.width = Math.max(0, width);
+            this.height = Math.max(0, height);
+            this.durationMs = Math.max(0L, durationMs);
+            this.fileSizeBytes = Math.max(0L, fileSizeBytes);
+        }
+    }
+
+    public boolean hasExtraScreenshots() {
+        return !screenshots.isEmpty();
+    }
+
+    public boolean hasPreviewVideo() {
+        return previewVideo != null && !previewVideo.url.isEmpty();
+    }
+
+    public boolean hasExtraMedia() {
+        return hasExtraScreenshots() || hasPreviewVideo();
+    }
+
+    public String formatVideoDuration() {
+        if (!hasPreviewVideo()) {
+            return "";
+        }
+        return formatDurationMs(previewVideo.durationMs);
+    }
+
+    public static String formatDurationMs(long durationMs) {
+        if (durationMs <= 0L) {
+            return "";
+        }
+        long totalSec = Math.max(1L, (durationMs + 500L) / 1000L);
+        if (totalSec < 60L) {
+            return totalSec + "s";
+        }
+        long mins = totalSec / 60L;
+        long secs = totalSec % 60L;
+        return mins + ":" + String.format(Locale.US, "%02d", Long.valueOf(secs));
+    }
 
     public static final class CatalogResult {
         public final boolean ok;

@@ -12,6 +12,7 @@ import android.content.pm.PackageInfo;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -28,12 +29,14 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.VideoView;
 
 import com.gen5w.launcher.audio.SafeClickSoundPlayer;
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
@@ -108,9 +111,44 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
     private int catalogRequestSeq = 0;
 
     // Modals
+    private static final class GallerySlide {
+        static final int TYPE_COVER = 0;
+        static final int TYPE_PHOTO = 1;
+        static final int TYPE_VIDEO = 2;
+
+        final int type;
+        final String label;
+        final String imageUrl;
+        final StoreThemeListing.StorePreviewVideo video;
+
+        GallerySlide(int type, String label, String imageUrl, StoreThemeListing.StorePreviewVideo video) {
+            this.type = type;
+            this.label = label == null ? "" : label;
+            this.imageUrl = imageUrl == null ? "" : imageUrl;
+            this.video = video;
+        }
+    }
+
     private FrameLayout detailModal;
     private StoreThemeListing detailStoreListing;
     private ThemePackManager.PackEntry detailLocalEntry;
+    private final List<GallerySlide> detailSlides = new ArrayList<GallerySlide>();
+    private final List<TextView> detailSlidePills = new ArrayList<TextView>();
+    private int detailSlideIndex = 0;
+    private ImageView detailStageImage;
+    private VideoView detailVideoView;
+    private LinearLayout detailVideoOverlay;
+    private TextView detailVideoPlayBtn;
+    private TextView detailVideoErrorView;
+    private LinearLayout detailVideoLoadingPill;
+    private TextView detailVideoLoadingText;
+    private TextView detailVideoStopBtn;
+    private TextView detailSlideBadge;
+    private HorizontalScrollView detailSlideScroll;
+    private StoreThumbnailLoader.VideoRequestHandle activeVideoRequest;
+    private int detailVideoToken = 0;
+    private boolean detailVideoPlaying = false;
+    private boolean detailVideoDownloading = false;
     private LinearLayout detailProgressArea;
     private ProgressBar detailProgressBar;
     private TextView detailProgressText;
@@ -220,6 +258,7 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
 
     @Override
     protected void onPause() {
+        stopDemoVideoPlayback(true);
         if (switcherDialog != null) {
             switcherDialog.dismissProjection();
         }
@@ -232,6 +271,7 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
 
     @Override
     protected void onDestroy() {
+        stopDemoVideoPlayback(false);
         if (switcherDialog != null) {
             switcherDialog.dismissProjection();
         }
@@ -1341,6 +1381,31 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
             sbp.setMargins(8, 8, 8, 8);
             previewBox.addView(statePill, sbp);
         }
+
+        if (listing.hasExtraMedia()) {
+            LinearLayout mediaBadges = new LinearLayout(this);
+            mediaBadges.setOrientation(LinearLayout.HORIZONTAL);
+            mediaBadges.setGravity(Gravity.CENTER_VERTICAL);
+            if (listing.hasPreviewVideo()) {
+                TextView videoPill = makeOverlayPill("VIDEO", 0xDD3B0764, 0xFFE879F9);
+                LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (listing.hasExtraScreenshots()) {
+                    vp.rightMargin = 6;
+                }
+                mediaBadges.addView(videoPill, vp);
+            }
+            if (listing.hasExtraScreenshots()) {
+                int shotCount = listing.screenshots.size();
+                String photoLabel = "+" + shotCount + (shotCount == 1 ? " PHOTO" : " PHOTOS");
+                TextView photoPill = makeOverlayPill(photoLabel, 0xD80A1525, 0xFF7DD3FC);
+                mediaBadges.addView(photoPill);
+            }
+            FrameLayout.LayoutParams mbp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.RIGHT);
+            mbp.setMargins(8, 8, 8, 8);
+            previewBox.addView(mediaBadges, mbp);
+        }
         card.addView(previewBox, pbp);
 
         TextView title = new TextView(this);
@@ -1433,6 +1498,8 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
     }
 
     private void showDetailModalInternal() {
+        stopDemoVideoPlayback(false);
+        clearDetailStageRefs();
         detailDownloadApplyBtn = null;
         detailDownloadOnlyBtn = null;
         if (detailModal == null) {
@@ -1507,16 +1574,27 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
 
         FrameLayout largePreview = new FrameLayout(this);
         largePreview.setBackground(makeBox(0xFF060B12, 0x44477BA8, 16f, 2));
-        ImageView fullImg = new ImageView(this);
-        fullImg.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        largePreview.addView(fullImg, new FrameLayout.LayoutParams(
+        detailStageImage = new ImageView(this);
+        detailStageImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        largePreview.addView(detailStageImage, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         if (detailStoreListing != null) {
-            thumbnailLoader.loadRemoteThumbnail(fullImg, detailStoreListing.thumbnailUrl, 960, 360);
+            buildStoreGallerySlides(detailStoreListing);
+            if (detailStoreListing.hasPreviewVideo()) {
+                attachDetailDemoVideoStage(largePreview, detailStoreListing);
+            }
+            if (detailSlides.size() > 1) {
+                detailSlideBadge = makeOverlayPill("", 0xCC0A1525, 0xFF7DD3FC);
+                FrameLayout.LayoutParams sbp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP | Gravity.LEFT);
+                sbp.setMargins(10, 10, 10, 10);
+                largePreview.addView(detailSlideBadge, sbp);
+            }
         } else {
             thumbnailLoader.loadLocalThumbnail(
-                    fullImg,
+                    detailStageImage,
                     detailLocalEntry.thumbnailFile,
                     detailLocalEntry.zipFile,
                     detailLocalEntry.zipThumbnailBytes,
@@ -1525,6 +1603,13 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
         }
         left.addView(largePreview, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        if (detailStoreListing != null && detailSlides.size() > 1) {
+            left.addView(buildDetailGalleryControlBar(), makeGalleryBarLayoutParams());
+        }
+        if (detailStoreListing != null && !detailSlides.isEmpty()) {
+            selectGallerySlide(0);
+        }
 
         // Progress box (shown during active store download / verification)
         detailProgressArea = new LinearLayout(this);
@@ -1614,6 +1699,9 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
         addDetailRow(metaCol, "Layout Format", "v" + listing.formatVersion + "  ("
                 + (listing.showSystemBar ? "90px Top Bar • 630p" : "Full 1920x720") + ")");
         addDetailRow(metaCol, "Package Size", StoreThemeListing.formatByteSize(listing.fileSizeBytes));
+        if (listing.hasExtraMedia()) {
+            addDetailRow(metaCol, "Gallery Media", formatListingMediaSummary(listing));
+        }
         if (listing.downloads > 0L) {
             addDetailRow(metaCol, "Downloads", String.valueOf(listing.downloads));
         }
@@ -1774,6 +1862,7 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
         if (downloadInFlight) {
             return;
         }
+        stopDemoVideoPlayback(true);
         downloadInFlight = true;
         downloadCancelRequested = false;
         final int dlSeq = ++activeDownloadSeq;
@@ -1923,6 +2012,8 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
     }
 
     private void closeDetailModal() {
+        stopDemoVideoPlayback(false);
+        clearDetailStageRefs();
         if (downloadInFlight) {
             downloadCancelRequested = true;
             activeDownloadSeq++;
@@ -1930,7 +2021,547 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
         }
         if (detailModal != null) {
             detailModal.setVisibility(View.GONE);
+            detailModal.removeAllViews();
         }
+    }
+
+    private void clearDetailStageRefs() {
+        detailSlides.clear();
+        detailSlidePills.clear();
+        detailSlideIndex = 0;
+        detailStageImage = null;
+        detailVideoView = null;
+        detailVideoOverlay = null;
+        detailVideoPlayBtn = null;
+        detailVideoErrorView = null;
+        detailVideoLoadingPill = null;
+        detailVideoLoadingText = null;
+        detailVideoStopBtn = null;
+        detailSlideBadge = null;
+        detailSlideScroll = null;
+    }
+
+    private void buildStoreGallerySlides(StoreThemeListing listing) {
+        detailSlides.clear();
+        detailSlides.add(new GallerySlide(GallerySlide.TYPE_COVER, "Cover", listing.thumbnailUrl, null));
+        for (int i = 0; i < listing.screenshots.size(); i++) {
+            StoreThemeListing.StoreScreenshot shot = listing.screenshots.get(i);
+            if (shot != null && !shot.url.isEmpty()) {
+                detailSlides.add(new GallerySlide(
+                        GallerySlide.TYPE_PHOTO,
+                        "Photo " + (i + 1),
+                        shot.url,
+                        null));
+            }
+        }
+        if (listing.hasPreviewVideo()) {
+            StoreThemeListing.StorePreviewVideo pv = listing.previewVideo;
+            String poster = !pv.posterUrl.isEmpty() ? pv.posterUrl : listing.thumbnailUrl;
+            detailSlides.add(new GallerySlide(GallerySlide.TYPE_VIDEO, "Demo Video", poster, pv));
+        }
+    }
+
+    private void attachDetailDemoVideoStage(FrameLayout stage, StoreThemeListing listing) {
+        // Keep VideoView GONE unless actively playing so KitKat SurfaceView never punches a hole over UI!
+        detailVideoView = new VideoView(this);
+        detailVideoView.setVisibility(View.GONE);
+        detailVideoView.setClickable(true);
+        detailVideoView.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                soundPlayer.playClick(v);
+                stopDemoVideoPlayback(true);
+            }
+        });
+        stage.addView(detailVideoView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+
+        detailVideoOverlay = new LinearLayout(this);
+        detailVideoOverlay.setOrientation(LinearLayout.VERTICAL);
+        detailVideoOverlay.setGravity(Gravity.CENTER);
+        detailVideoOverlay.setBackgroundColor(0x4404080F);
+        detailVideoOverlay.setPadding(24, 24, 24, 24);
+        detailVideoOverlay.setVisibility(View.GONE);
+
+        detailVideoPlayBtn = new TextView(this);
+        detailVideoPlayBtn.setText(formatPlayDemoButtonLabel(listing));
+        detailVideoPlayBtn.setTextColor(0xFFFFFFFF);
+        detailVideoPlayBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        detailVideoPlayBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 18f);
+        detailVideoPlayBtn.setGravity(Gravity.CENTER);
+        detailVideoPlayBtn.setPadding(28, 14, 28, 14);
+        detailVideoPlayBtn.setBackground(makeBox(0xE60B4F6C, 0xFF38BDF8, 26f, 2));
+        detailVideoPlayBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                soundPlayer.playClick(v);
+                startDemoVideoPlayback();
+            }
+        });
+        detailVideoOverlay.addView(detailVideoPlayBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        detailVideoErrorView = new TextView(this);
+        detailVideoErrorView.setTextColor(0xFFFCA5A5);
+        detailVideoErrorView.setTypeface(Typeface.DEFAULT_BOLD);
+        detailVideoErrorView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+        detailVideoErrorView.setGravity(Gravity.CENTER);
+        detailVideoErrorView.setPadding(16, 8, 16, 8);
+        detailVideoErrorView.setBackground(makeBox(0xE63B1115, 0xFFEF4444, 12f, 1));
+        detailVideoErrorView.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ep.topMargin = 12;
+        detailVideoOverlay.addView(detailVideoErrorView, ep);
+
+        stage.addView(detailVideoOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        detailVideoLoadingPill = new LinearLayout(this);
+        detailVideoLoadingPill.setOrientation(LinearLayout.HORIZONTAL);
+        detailVideoLoadingPill.setGravity(Gravity.CENTER);
+        detailVideoLoadingPill.setPadding(20, 12, 20, 12);
+        detailVideoLoadingPill.setBackground(makeBox(0xE60A1525, 0xFF38BDF8, 18f, 2));
+        detailVideoLoadingPill.setVisibility(View.GONE);
+
+        ProgressBar pb = new ProgressBar(this);
+        LinearLayout.LayoutParams pbp = new LinearLayout.LayoutParams(30, 30);
+        pbp.rightMargin = 12;
+        detailVideoLoadingPill.addView(pb, pbp);
+
+        detailVideoLoadingText = new TextView(this);
+        detailVideoLoadingText.setText("Downloading demo...");
+        detailVideoLoadingText.setTextColor(0xFFFFFFFF);
+        detailVideoLoadingText.setTypeface(Typeface.DEFAULT_BOLD);
+        detailVideoLoadingText.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
+        detailVideoLoadingPill.addView(detailVideoLoadingText);
+
+        stage.addView(detailVideoLoadingPill, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        detailVideoStopBtn = new TextView(this);
+        detailVideoStopBtn.setText("\u25A0 Stop Demo");
+        detailVideoStopBtn.setTextColor(0xFFFFFFFF);
+        detailVideoStopBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        detailVideoStopBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+        detailVideoStopBtn.setGravity(Gravity.CENTER);
+        detailVideoStopBtn.setPadding(16, 8, 16, 8);
+        detailVideoStopBtn.setBackground(makeBox(0xDD0B1320, 0xFF38BDF8, 14f, 2));
+        detailVideoStopBtn.setVisibility(View.GONE);
+        detailVideoStopBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                soundPlayer.playClick(v);
+                stopDemoVideoPlayback(true);
+            }
+        });
+        FrameLayout.LayoutParams stopLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.RIGHT);
+        stopLp.setMargins(12, 12, 12, 12);
+        stage.addView(detailVideoStopBtn, stopLp);
+    }
+
+    private LinearLayout.LayoutParams makeGalleryBarLayoutParams() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = 10;
+        return lp;
+    }
+
+    private View buildDetailGalleryControlBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView prevBtn = makeBtn("\u2039", 0xFF132236, 0x6638BDF8, 20f);
+        prevBtn.setPadding(18, 6, 18, 6);
+        prevBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                soundPlayer.playClick(v);
+                if (!detailSlides.isEmpty()) {
+                    selectGallerySlide((detailSlideIndex - 1 + detailSlides.size()) % detailSlides.size());
+                }
+            }
+        });
+        LinearLayout.LayoutParams prevLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        prevLp.rightMargin = 8;
+        bar.addView(prevBtn, prevLp);
+
+        detailSlideScroll = new HorizontalScrollView(this);
+        detailSlideScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout pillRow = new LinearLayout(this);
+        pillRow.setOrientation(LinearLayout.HORIZONTAL);
+        pillRow.setGravity(Gravity.CENTER_VERTICAL);
+        detailSlidePills.clear();
+
+        for (int i = 0; i < detailSlides.size(); i++) {
+            final int slideIdx = i;
+            GallerySlide slide = detailSlides.get(i);
+            TextView pill = new TextView(this);
+            pill.setText(slide.type == GallerySlide.TYPE_VIDEO ? ("\u25B6 " + slide.label) : slide.label);
+            pill.setTypeface(Typeface.DEFAULT_BOLD);
+            pill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding(14, 8, 14, 8);
+            pill.setSingleLine(true);
+            pill.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    soundPlayer.playClick(v);
+                    selectGallerySlide(slideIdx);
+                }
+            });
+            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i < detailSlides.size() - 1) {
+                pp.rightMargin = 8;
+            }
+            pillRow.addView(pill, pp);
+            detailSlidePills.add(pill);
+        }
+        detailSlideScroll.addView(pillRow, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        bar.addView(detailSlideScroll, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView nextBtn = makeBtn("\u203A", 0xFF132236, 0x6638BDF8, 20f);
+        nextBtn.setPadding(18, 6, 18, 6);
+        nextBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                soundPlayer.playClick(v);
+                if (!detailSlides.isEmpty()) {
+                    selectGallerySlide((detailSlideIndex + 1) % detailSlides.size());
+                }
+            }
+        });
+        LinearLayout.LayoutParams nextLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nextLp.leftMargin = 8;
+        bar.addView(nextBtn, nextLp);
+
+        return bar;
+    }
+
+    private void selectGallerySlide(int index) {
+        if (detailSlides.isEmpty() || detailStageImage == null) {
+            return;
+        }
+        stopDemoVideoPlayback(false);
+        if (index < 0) index = 0;
+        if (index >= detailSlides.size()) index = detailSlides.size() - 1;
+        detailSlideIndex = index;
+
+        GallerySlide slide = detailSlides.get(index);
+        detailStageImage.setVisibility(View.VISIBLE);
+        thumbnailLoader.loadRemoteThumbnail(detailStageImage, slide.imageUrl, 960, 360);
+
+        if (detailSlideBadge != null) {
+            detailSlideBadge.setText((index + 1) + " / " + detailSlides.size() + "  \u2022  " + slide.label);
+            detailSlideBadge.setVisibility(View.VISIBLE);
+        }
+
+        if (slide.type == GallerySlide.TYPE_VIDEO) {
+            if (detailVideoOverlay != null) {
+                detailVideoOverlay.setVisibility(View.VISIBLE);
+            }
+            if (detailVideoPlayBtn != null) {
+                detailVideoPlayBtn.setVisibility(View.VISIBLE);
+            }
+            if (detailVideoErrorView != null) {
+                detailVideoErrorView.setVisibility(View.GONE);
+            }
+        } else {
+            if (detailVideoOverlay != null) {
+                detailVideoOverlay.setVisibility(View.GONE);
+            }
+            if (detailVideoErrorView != null) {
+                detailVideoErrorView.setVisibility(View.GONE);
+            }
+        }
+
+        for (int i = 0; i < detailSlidePills.size() && i < detailSlides.size(); i++) {
+            TextView pill = detailSlidePills.get(i);
+            boolean active = (i == index);
+            boolean isVideo = detailSlides.get(i).type == GallerySlide.TYPE_VIDEO;
+            if (active) {
+                pill.setBackground(makeBox(isVideo ? 0xFF4C1D95 : 0xFF0E4A6F, isVideo ? 0xFFD8B4FE : 0xFF38BDF8, 12f, 2));
+                pill.setTextColor(0xFFFFFFFF);
+            } else {
+                pill.setBackground(makeBox(isVideo ? 0xFF1F1233 : 0xFF0D1624, isVideo ? 0x55A855F7 : 0x44477BA8, 12f, 1));
+                pill.setTextColor(isVideo ? 0xFFE9D5FF : 0xFFCBD5E1);
+            }
+        }
+
+        if (detailSlideScroll != null && index < detailSlidePills.size()) {
+            final TextView targetPill = detailSlidePills.get(index);
+            final HorizontalScrollView hsv = detailSlideScroll;
+            hsv.post(new Runnable() {
+                @Override
+                public void run() {
+                    int scrollX = Math.max(0, targetPill.getLeft() - 24);
+                    hsv.smoothScrollTo(scrollX, 0);
+                }
+            });
+        }
+    }
+
+    private void startDemoVideoPlayback() {
+        if (detailStoreListing == null || detailVideoView == null
+                || detailSlideIndex < 0 || detailSlideIndex >= detailSlides.size()) {
+            return;
+        }
+        GallerySlide slide = detailSlides.get(detailSlideIndex);
+        if (slide.type != GallerySlide.TYPE_VIDEO || slide.video == null || slide.video.url.isEmpty()) {
+            return;
+        }
+        if (detailVideoDownloading || detailVideoPlaying) {
+            return;
+        }
+
+        if (activeVideoRequest != null) {
+            activeVideoRequest.cancel();
+            activeVideoRequest = null;
+        }
+        final int reqToken = ++detailVideoToken;
+        detailVideoDownloading = true;
+        detailVideoPlaying = false;
+
+        if (detailVideoOverlay != null) {
+            detailVideoOverlay.setVisibility(View.GONE);
+        }
+        if (detailVideoErrorView != null) {
+            detailVideoErrorView.setVisibility(View.GONE);
+        }
+        if (detailVideoLoadingText != null) {
+            boolean alreadyCached = thumbnailLoader.getCachedPreviewVideoIfPresent(slide.video.url) != null;
+            detailVideoLoadingText.setText(alreadyCached ? "Starting demo..." : "Downloading demo...");
+        }
+        if (detailVideoLoadingPill != null) {
+            detailVideoLoadingPill.setVisibility(View.VISIBLE);
+            detailVideoLoadingPill.bringToFront();
+        }
+
+        activeVideoRequest = thumbnailLoader.loadPreviewVideoFile(
+                slide.video.url,
+                new StoreThumbnailLoader.VideoCallback() {
+                    @Override
+                    public void onReady(File localMp4) {
+                        if (reqToken != detailVideoToken || isFinishing() || isDestroyed()
+                                || detailModal == null || detailModal.getVisibility() != View.VISIBLE
+                                || detailVideoView == null) {
+                            return;
+                        }
+                        activeVideoRequest = null;
+                        detailVideoDownloading = false;
+                        if (localMp4 == null || !localMp4.isFile()) {
+                            showDemoVideoError("Demo video could not play on this head unit");
+                            return;
+                        }
+                        playCachedDemoVideoFile(localMp4, reqToken);
+                    }
+
+                    @Override
+                    public void onError(String errorMessage) {
+                        if (reqToken != detailVideoToken || isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        activeVideoRequest = null;
+                        detailVideoDownloading = false;
+                        detailVideoPlaying = false;
+                        String msg = (errorMessage == null || errorMessage.trim().isEmpty())
+                                ? "Demo video could not play on this head unit"
+                                : ("Could not load demo: " + errorMessage);
+                        showDemoVideoError(msg);
+                    }
+                });
+    }
+
+    private void playCachedDemoVideoFile(File localMp4, final int reqToken) {
+        if (detailVideoView == null) {
+            return;
+        }
+        detailVideoPlaying = true;
+        if (detailVideoLoadingText != null) {
+            detailVideoLoadingText.setText("Starting demo...");
+        }
+        if (detailStageImage != null) {
+            detailStageImage.setVisibility(View.GONE);
+        }
+        if (detailSlideBadge != null) {
+            detailSlideBadge.setVisibility(View.GONE);
+        }
+        if (detailVideoOverlay != null) {
+            detailVideoOverlay.setVisibility(View.GONE);
+        }
+
+        detailVideoView.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+            @Override
+            public void onPrepared(MediaPlayer mp) {
+                if (reqToken != detailVideoToken || !detailVideoPlaying || detailVideoView == null) {
+                    stopDemoVideoPlayback(false);
+                    return;
+                }
+                try {
+                    mp.setVolume(0f, 0f);
+                    mp.setLooping(true);
+                } catch (Throwable ignored) {
+                }
+                if (detailVideoLoadingPill != null) {
+                    detailVideoLoadingPill.setVisibility(View.GONE);
+                }
+                if (detailVideoStopBtn != null) {
+                    detailVideoStopBtn.setVisibility(View.VISIBLE);
+                    detailVideoStopBtn.bringToFront();
+                }
+                try {
+                    detailVideoView.start();
+                } catch (Throwable t) {
+                    stopDemoVideoPlayback(false);
+                    showDemoVideoError("Demo video could not play on this head unit");
+                }
+            }
+        });
+        detailVideoView.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+            @Override
+            public void onCompletion(MediaPlayer mp) {
+                if (reqToken != detailVideoToken || !detailVideoPlaying || detailVideoView == null) {
+                    return;
+                }
+                try {
+                    mp.seekTo(0);
+                    detailVideoView.start();
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+        detailVideoView.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+            @Override
+            public boolean onError(MediaPlayer mp, int what, int extra) {
+                stopDemoVideoPlayback(false);
+                showDemoVideoError("Demo video could not play on this head unit");
+                return true;
+            }
+        });
+
+        try {
+            detailVideoView.setVisibility(View.VISIBLE);
+            detailVideoView.setVideoPath(localMp4.getAbsolutePath());
+        } catch (Throwable t) {
+            stopDemoVideoPlayback(false);
+            showDemoVideoError("Demo video could not play on this head unit");
+        }
+    }
+
+    private void stopDemoVideoPlayback(boolean restorePosterOverlay) {
+        detailVideoToken++;
+        if (activeVideoRequest != null) {
+            activeVideoRequest.cancel();
+            activeVideoRequest = null;
+        }
+        if (thumbnailLoader != null) {
+            thumbnailLoader.cancelPendingPreviewVideos();
+        }
+        detailVideoPlaying = false;
+        detailVideoDownloading = false;
+
+        if (detailVideoView != null) {
+            try {
+                detailVideoView.setOnPreparedListener(null);
+                detailVideoView.setOnCompletionListener(null);
+                detailVideoView.setOnErrorListener(null);
+                detailVideoView.stopPlayback();
+            } catch (Throwable ignored) {
+            }
+            detailVideoView.setVisibility(View.GONE);
+        }
+        if (detailVideoLoadingPill != null) {
+            detailVideoLoadingPill.setVisibility(View.GONE);
+        }
+        if (detailVideoStopBtn != null) {
+            detailVideoStopBtn.setVisibility(View.GONE);
+        }
+        if (detailStageImage != null) {
+            detailStageImage.setVisibility(View.VISIBLE);
+        }
+        if (detailSlideBadge != null && detailSlides.size() > 1) {
+            detailSlideBadge.setVisibility(View.VISIBLE);
+        }
+        if (restorePosterOverlay
+                && detailSlideIndex >= 0
+                && detailSlideIndex < detailSlides.size()
+                && detailSlides.get(detailSlideIndex).type == GallerySlide.TYPE_VIDEO) {
+            if (detailVideoOverlay != null) {
+                detailVideoOverlay.setVisibility(View.VISIBLE);
+            }
+            if (detailVideoPlayBtn != null) {
+                detailVideoPlayBtn.setVisibility(View.VISIBLE);
+            }
+        }
+    }
+
+    private void showDemoVideoError(String message) {
+        if (detailVideoLoadingPill != null) {
+            detailVideoLoadingPill.setVisibility(View.GONE);
+        }
+        if (detailVideoStopBtn != null) {
+            detailVideoStopBtn.setVisibility(View.GONE);
+        }
+        if (detailVideoView != null) {
+            detailVideoView.setVisibility(View.GONE);
+        }
+        if (detailStageImage != null) {
+            detailStageImage.setVisibility(View.VISIBLE);
+        }
+        if (detailSlideBadge != null && detailSlides.size() > 1) {
+            detailSlideBadge.setVisibility(View.VISIBLE);
+        }
+        if (detailVideoOverlay != null) {
+            detailVideoOverlay.setVisibility(View.VISIBLE);
+        }
+        if (detailVideoPlayBtn != null) {
+            detailVideoPlayBtn.setVisibility(View.VISIBLE);
+        }
+        if (detailVideoErrorView != null) {
+            detailVideoErrorView.setText(message);
+            detailVideoErrorView.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private static String formatPlayDemoButtonLabel(StoreThemeListing listing) {
+        if (listing == null || !listing.hasPreviewVideo()) {
+            return "\u25B6 Play Demo";
+        }
+        String dur = listing.formatVideoDuration();
+        String sz = listing.previewVideo.fileSizeBytes > 0L
+                ? StoreThemeListing.formatByteSize(listing.previewVideo.fileSizeBytes)
+                : "";
+        if (!dur.isEmpty() && !sz.isEmpty()) {
+            return "\u25B6 Play Demo (" + dur + " \u2022 " + sz + ")";
+        }
+        if (!dur.isEmpty()) {
+            return "\u25B6 Play Demo (" + dur + ")";
+        }
+        if (!sz.isEmpty()) {
+            return "\u25B6 Play Demo (" + sz + ")";
+        }
+        return "\u25B6 Play Demo";
+    }
+
+    private static String formatListingMediaSummary(StoreThemeListing listing) {
+        List<String> parts = new ArrayList<String>();
+        if (listing.hasExtraScreenshots()) {
+            int n = listing.screenshots.size();
+            parts.add(n + (n == 1 ? " extra photo" : " extra photos"));
+        }
+        if (listing.hasPreviewVideo()) {
+            String dur = listing.formatVideoDuration();
+            parts.add(dur.isEmpty() ? "Demo video" : (dur + " demo video"));
+        }
+        return TextUtils.join("  \u2022  ", parts);
     }
 
     // -------------------------------------------------------------------------

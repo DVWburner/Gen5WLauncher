@@ -77,6 +77,8 @@ public final class ThemeStoreHostTest {
             testCarTemperaturePreferenceEnforcement();
             testCarDistanceUnitPreferenceEnforcement();
             testStoreHttpMockClient(tmpRoot);
+            testStoreMediaQueryAndJsonParsing();
+            testStorePreviewVideoDownload(tmpRoot);
             testSafeZipExtractorPassAndSecurity(tmpRoot);
             testLegacyThemeBackwardsCompatibility(tmpRoot);
             testNowPlayingNormalizationAndBitmasks(tmpRoot);
@@ -169,12 +171,17 @@ public final class ThemeStoreHostTest {
 
         final boolean[] useFallbackRoot = { false };
         final boolean[] fail500 = { false };
+        final String[] lastQueryString = { "" };
 
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", new HttpHandler() {
             @Override
             public void handle(HttpExchange ex) throws IOException {
                 String path = ex.getRequestURI().getPath();
+                String rawQuery = ex.getRequestURI().getRawQuery();
+                if ("/api/v1/themes".equals(path) || "/".equals(path)) {
+                    lastQueryString[0] = rawQuery == null ? "" : rawQuery;
+                }
                 if (fail500[0]) {
                     byte[] err = "internal error".getBytes(StandardCharsets.UTF_8);
                     ex.sendResponseHeaders(500, err.length);
@@ -227,9 +234,11 @@ public final class ThemeStoreHostTest {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
             ThemeStoreClient client = new ThemeStoreClient(base);
 
-            // 1. Server categories respected & newest-first enforced
+            // 1. Server categories respected & newest-first enforced & includeMedia=true sent
             StoreThemeListing.CatalogResult cat = client.fetchCatalog("", "");
             check(cat.ok, "Expected ok catalog: " + cat.errorMessage);
+            check(lastQueryString[0].contains("includeMedia=true") && lastQueryString[0].contains("sort=newest"),
+                    "Catalog request must include includeMedia=true&sort=newest, got: " + lastQueryString[0]);
             check(cat.categories.equals(Arrays.asList("AnimeOnly", "Nature")),
                     "Categories mismatch (must match server strictly): " + cat.categories);
             check(cat.themes.size() == 2, "Expected 2 themes");
@@ -274,6 +283,305 @@ public final class ThemeStoreHostTest {
                     "Production client must reject non-HTTPS asset URLs");
 
             System.out.println("ok  ThemeStoreClient: catalog, categories, newest sort, 404 fallback, offline error, streamed SHA-256 verified");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static void testStoreMediaQueryAndJsonParsing() throws Exception {
+        // 1. Query string construction must include includeMedia=true&sort=newest
+        String qsEmpty = ThemeStoreClient.buildQueryString("", "");
+        check("?includeMedia=true&sort=newest".equals(qsEmpty),
+                "Unexpected empty-filter query string: " + qsEmpty);
+        String qsAll = ThemeStoreClient.buildQueryString("All Categories", "  ");
+        check("?includeMedia=true&sort=newest".equals(qsAll),
+                "All Categories should omit category param: " + qsAll);
+        String qsFiltered = ThemeStoreClient.buildQueryString("EV & Telemetry", "ronin");
+        check(qsFiltered.startsWith("?includeMedia=true&sort=newest&")
+                && qsFiltered.contains("category=EV+%26+Telemetry")
+                && qsFiltered.contains("q=ronin"),
+                "Unexpected filtered query string: " + qsFiltered);
+
+        // 2. Duration formatting helpers
+        check("".equals(StoreThemeListing.formatDurationMs(0L)), "0ms duration must be empty");
+        check("1s".equals(StoreThemeListing.formatDurationMs(400L)), "Sub-second >0ms must clamp to 1s");
+        check("12s".equals(StoreThemeListing.formatDurationMs(12400L)), "12400ms must format as 12s");
+        check("1:05".equals(StoreThemeListing.formatDurationMs(65000L)), "65000ms must format as 1:05");
+
+        // 3. Full v1.4 JSON parsing with production HTTPS client
+        ThemeStoreClient prod = new ThemeStoreClient(ThemeStoreClient.DEFAULT_BASE_URL);
+        String catalogJson = "{\n"
+                + "  \"apiVersion\": 1,\n"
+                + "  \"generatedAt\": \"2026-12-29T20:00:00Z\",\n"
+                + "  \"categories\": [\"EV & Telemetry\"],\n"
+                + "  \"themes\": [\n"
+                + "    {\n"
+                + "      \"id\": \"rich-media-theme\",\n"
+                + "      \"name\": \"Rich Media\",\n"
+                + "      \"updatedAt\": \"2026-12-29T20:05:00Z\",\n"
+                + "      \"downloadUrl\": \"/downloads/rich.zip\",\n"
+                + "      \"thumbnailUrl\": \"/thumbnails/rich.png\",\n"
+                + "      \"screenshots\": [\n"
+                + "        {\"url\": \"/media/rich_1.png\", \"contentType\": \"image/png\", \"width\": 960, \"height\": 360},\n"
+                + "        {\"url\": \"https://cdn.ioniqthemes.com/rich_2.jpg\", \"contentType\": \"image/jpeg\", \"width\": 1920, \"height\": 720},\n"
+                + "        {\"url\": \"http://insecure.example.com/evil.png\", \"contentType\": \"image/png\", \"width\": 960, \"height\": 360},\n"
+                + "        {\"url\": \"javascript:alert(1)\", \"contentType\": \"image/png\", \"width\": 10, \"height\": 10},\n"
+                + "        {\"url\": \"\", \"contentType\": \"image/png\"},\n"
+                + "        {\"url\": null}\n"
+                + "      ],\n"
+                + "      \"previewVideo\": {\n"
+                + "        \"url\": \"/media/rich_demo.mp4\",\n"
+                + "        \"contentType\": \"video/mp4\",\n"
+                + "        \"posterUrl\": \"/media/rich_poster.jpg\",\n"
+                + "        \"posterContentType\": \"image/jpeg\",\n"
+                + "        \"width\": 960,\n"
+                + "        \"height\": 360,\n"
+                + "        \"durationMs\": 12400,\n"
+                + "        \"fileSizeBytes\": 1887436\n"
+                + "      }\n"
+                + "    },\n"
+                + "    {\n"
+                + "      \"id\": \"legacy-no-media\",\n"
+                + "      \"name\": \"Legacy Theme\",\n"
+                + "      \"updatedAt\": \"2026-12-29T20:04:00Z\",\n"
+                + "      \"downloadUrl\": \"/downloads/legacy.zip\",\n"
+                + "      \"thumbnailUrl\": \"/thumbnails/legacy.png\"\n"
+                + "    },\n"
+                + "    {\n"
+                + "      \"id\": \"unsafe-video-url\",\n"
+                + "      \"name\": \"Unsafe Video\",\n"
+                + "      \"updatedAt\": \"2026-12-29T20:03:00Z\",\n"
+                + "      \"downloadUrl\": \"/downloads/unsafe.zip\",\n"
+                + "      \"thumbnailUrl\": \"/thumbnails/unsafe.png\",\n"
+                + "      \"screenshots\": [],\n"
+                + "      \"previewVideo\": {\n"
+                + "        \"url\": \"http://insecure.example.com/demo.mp4\",\n"
+                + "        \"posterUrl\": \"https://market.ioniqthemes.com/media/p.jpg\",\n"
+                + "        \"durationMs\": 8000\n"
+                + "      }\n"
+                + "    },\n"
+                + "    {\n"
+                + "      \"id\": \"unsafe-poster-only\",\n"
+                + "      \"name\": \"Unsafe Poster\",\n"
+                + "      \"updatedAt\": \"2026-12-29T20:02:00Z\",\n"
+                + "      \"downloadUrl\": \"/downloads/poster.zip\",\n"
+                + "      \"thumbnailUrl\": \"/thumbnails/poster.png\",\n"
+                + "      \"screenshots\": null,\n"
+                + "      \"previewVideo\": {\n"
+                + "        \"url\": \"/media/safe_demo.mp4\",\n"
+                + "        \"posterUrl\": \"http://insecure.example.com/bad_poster.jpg\",\n"
+                + "        \"durationMs\": 65000,\n"
+                + "        \"fileSizeBytes\": 2097152\n"
+                + "      }\n"
+                + "    },\n"
+                + "    {\n"
+                + "      \"id\": \"null-fields-theme\",\n"
+                + "      \"name\": \"Null Fields\",\n"
+                + "      \"updatedAt\": \"2026-12-29T20:01:00Z\",\n"
+                + "      \"downloadUrl\": \"/downloads/nulls.zip\",\n"
+                + "      \"thumbnailUrl\": \"/thumbnails/nulls.png\",\n"
+                + "      \"screenshots\": null,\n"
+                + "      \"previewVideo\": {\n"
+                + "        \"url\": \"/media/null_poster_demo.mp4\",\n"
+                + "        \"posterUrl\": null,\n"
+                + "        \"contentType\": null\n"
+                + "      }\n"
+                + "    }\n"
+                + "  ]\n"
+                + "}\n";
+
+        StoreThemeListing.CatalogResult res = prod.parseCatalogResponse(catalogJson, "", "");
+        check(res.ok && res.themes.size() == 5, "Expected 5 parsed themes, got " + res.themes.size());
+
+        // Rich media theme
+        StoreThemeListing rich = res.themes.get(0);
+        check("rich-media-theme".equals(rich.id), "Expected rich-media-theme first");
+        check(rich.hasExtraScreenshots() && rich.hasPreviewVideo() && rich.hasExtraMedia(),
+                "Rich media helpers must all return true");
+        check(rich.screenshots.size() == 2,
+                "Unsafe/empty screenshots must be stripped; expected 2 valid, got " + rich.screenshots.size());
+        check("https://market.ioniqthemes.com/media/rich_1.png".equals(rich.screenshots.get(0).url)
+                && "image/png".equals(rich.screenshots.get(0).contentType)
+                && rich.screenshots.get(0).width == 960 && rich.screenshots.get(0).height == 360,
+                "Relative screenshot resolution/fields mismatch: " + rich.screenshots.get(0).url);
+        check("https://cdn.ioniqthemes.com/rich_2.jpg".equals(rich.screenshots.get(1).url)
+                && rich.screenshots.get(1).width == 1920 && rich.screenshots.get(1).height == 720,
+                "Absolute HTTPS screenshot mismatch");
+        check(rich.previewVideo != null
+                && "https://market.ioniqthemes.com/media/rich_demo.mp4".equals(rich.previewVideo.url)
+                && "https://market.ioniqthemes.com/media/rich_poster.jpg".equals(rich.previewVideo.posterUrl)
+                && "video/mp4".equals(rich.previewVideo.contentType)
+                && "image/jpeg".equals(rich.previewVideo.posterContentType)
+                && rich.previewVideo.width == 960 && rich.previewVideo.height == 360
+                && rich.previewVideo.durationMs == 12400L && rich.previewVideo.fileSizeBytes == 1887436L
+                && "12s".equals(rich.formatVideoDuration()),
+                "previewVideo parsing/resolution mismatch");
+
+        // Legacy theme without media fields
+        StoreThemeListing legacy = res.themes.get(1);
+        check("legacy-no-media".equals(legacy.id)
+                && legacy.screenshots.isEmpty() && legacy.previewVideo == null
+                && !legacy.hasExtraScreenshots() && !legacy.hasPreviewVideo() && !legacy.hasExtraMedia()
+                && "".equals(legacy.formatVideoDuration()),
+                "Legacy theme without media fields must parse cleanly with empty media");
+
+        // Unsafe HTTP previewVideo URL must be dropped completely
+        StoreThemeListing unsafeVid = res.themes.get(2);
+        check("unsafe-video-url".equals(unsafeVid.id)
+                && unsafeVid.previewVideo == null && !unsafeVid.hasPreviewVideo() && !unsafeVid.hasExtraMedia(),
+                "Non-HTTPS previewVideo.url must be rejected");
+
+        // Valid HTTPS previewVideo URL with unsafe HTTP posterUrl -> video kept, poster stripped
+        StoreThemeListing unsafePoster = res.themes.get(3);
+        check("unsafe-poster-only".equals(unsafePoster.id)
+                && unsafePoster.hasPreviewVideo()
+                && "https://market.ioniqthemes.com/media/safe_demo.mp4".equals(unsafePoster.previewVideo.url)
+                && "".equals(unsafePoster.previewVideo.posterUrl)
+                && "1:05".equals(unsafePoster.formatVideoDuration()),
+                "Non-HTTPS previewVideo.posterUrl must be stripped while valid video URL is preserved");
+
+        // Explicit JSON null fields must NOT turn into literal "null" URLs
+        StoreThemeListing nullFields = res.themes.get(4);
+        check("null-fields-theme".equals(nullFields.id)
+                && nullFields.hasPreviewVideo()
+                && "https://market.ioniqthemes.com/media/null_poster_demo.mp4".equals(nullFields.previewVideo.url)
+                && "".equals(nullFields.previewVideo.posterUrl)
+                && "".equals(nullFields.previewVideo.contentType),
+                "JSON null posterUrl/contentType must parse as empty string");
+
+        System.out.println("ok  Store v1.4 media query (?includeMedia=true) & JSON parsing (screenshots/previewVideo/HTTPS guards) verified");
+    }
+
+    private static void testStorePreviewVideoDownload(File tmpRoot) throws Exception {
+        final byte[] validMp4 = new byte[4096];
+        // Fake ISO BMFF ftyp box header
+        byte[] ftyp = new byte[] { 0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm' };
+        System.arraycopy(ftyp, 0, validMp4, 0, ftyp.length);
+        for (int i = ftyp.length; i < validMp4.length; i++) {
+            validMp4[i] = (byte) (i & 0xFF);
+        }
+        final byte[] oversizeMp4 = new byte[8192];
+        Arrays.fill(oversizeMp4, (byte) 0x5A);
+
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", new HttpHandler() {
+            @Override
+            public void handle(HttpExchange ex) throws IOException {
+                String path = ex.getRequestURI().getPath();
+                if ("/media/demo.mp4".equals(path)) {
+                    ex.getResponseHeaders().set("Content-Type", "video/mp4");
+                    ex.sendResponseHeaders(200, validMp4.length);
+                    try (OutputStream os = ex.getResponseBody()) {
+                        os.write(validMp4);
+                    }
+                    return;
+                }
+                if ("/media/oversize_header.mp4".equals(path)) {
+                    ex.getResponseHeaders().set("Content-Type", "video/mp4");
+                    ex.sendResponseHeaders(200, oversizeMp4.length);
+                    try (OutputStream os = ex.getResponseBody()) {
+                        os.write(oversizeMp4);
+                    }
+                    return;
+                }
+                if ("/media/oversize_chunked.mp4".equals(path)) {
+                    ex.getResponseHeaders().set("Content-Type", "video/mp4");
+                    ex.sendResponseHeaders(200, 0); // chunked, no Content-Length
+                    try (OutputStream os = ex.getResponseBody()) {
+                        os.write(oversizeMp4);
+                    }
+                    return;
+                }
+                ex.sendResponseHeaders(404, -1);
+                ex.close();
+            }
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            ThemeStoreClient client = new ThemeStoreClient(base);
+            File vidDir = new File(tmpRoot, "store_videos");
+
+            // 1. Happy path + overwrite existing cached file cleanly
+            File okDest = new File(vidDir, "happy.mp4");
+            File okPart = new File(vidDir, "happy.mp4.part");
+            File out = client.downloadPreviewVideoToFile("/media/demo.mp4", okDest, 1024L * 1024L);
+            check(out.equals(okDest) && okDest.isFile() && okDest.length() == validMp4.length,
+                    "Happy-path preview video download failed");
+            check(Arrays.equals(validMp4, readAll(okDest)), "Downloaded preview video bytes mismatch");
+            check(!okPart.exists(), ".part temp file must not remain after successful rename");
+
+            // Second download to same dest must atomically replace without error on Windows
+            File out2 = client.downloadPreviewVideoToFile("/media/demo.mp4", okDest, 1024L * 1024L);
+            check(out2.isFile() && out2.length() == validMp4.length && !okPart.exists(),
+                    "Replacing existing cached preview video failed");
+
+            // 2. Oversize via Content-Length rejected & .part cleaned up
+            File overHdrDest = new File(vidDir, "over_hdr.mp4");
+            File overHdrPart = new File(vidDir, "over_hdr.mp4.part");
+            boolean overHdrFailed = false;
+            try {
+                client.downloadPreviewVideoToFile("/media/oversize_header.mp4", overHdrDest, 2048L);
+            } catch (IOException expected) {
+                overHdrFailed = expected.getMessage() != null && expected.getMessage().contains("safety limit");
+            }
+            check(overHdrFailed && !overHdrDest.exists() && !overHdrPart.exists(),
+                    "Content-Length oversize video must fail and clean up .part");
+
+            // 3. Oversize via chunked stream (no Content-Length) rejected & .part cleaned up
+            File overChunkDest = new File(vidDir, "over_chunk.mp4");
+            File overChunkPart = new File(vidDir, "over_chunk.mp4.part");
+            boolean overChunkFailed = false;
+            try {
+                client.downloadPreviewVideoToFile("/media/oversize_chunked.mp4", overChunkDest, 2048L);
+            } catch (IOException expected) {
+                overChunkFailed = expected.getMessage() != null && expected.getMessage().contains("safety limit");
+            }
+            check(overChunkFailed && !overChunkDest.exists() && !overChunkPart.exists(),
+                    "Chunked oversize video must fail and clean up .part");
+
+            // 4. HTTP 404 rejected & .part cleaned up
+            File missingDest = new File(vidDir, "missing.mp4");
+            File missingPart = new File(vidDir, "missing.mp4.part");
+            boolean missingFailed = false;
+            try {
+                client.downloadPreviewVideoToFile("/media/missing.mp4", missingDest, 1024L * 1024L);
+            } catch (IOException expected) {
+                missingFailed = expected.getMessage() != null && expected.getMessage().contains("404");
+            }
+            check(missingFailed && !missingDest.exists() && !missingPart.exists(),
+                    "HTTP 404 preview video must fail and clean up .part");
+
+            // 5. CancelFlag aborts download & cleans up .part
+            File cancelDest = new File(vidDir, "cancelled.mp4");
+            File cancelPart = new File(vidDir, "cancelled.mp4.part");
+            boolean cancelFailed = false;
+            try {
+                client.downloadPreviewVideoToFile("/media/demo.mp4", cancelDest, 1024L * 1024L,
+                        new ThemeStoreClient.CancelFlag() {
+                            @Override
+                            public boolean isCancelled() {
+                                return true;
+                            }
+                        });
+            } catch (IOException expected) {
+                cancelFailed = expected.getMessage() != null && expected.getMessage().toLowerCase().contains("cancel");
+            }
+            check(cancelFailed && !cancelDest.exists() && !cancelPart.exists(),
+                    "Cancelled preview video download must fail and clean up .part");
+
+            // 6. Production HTTPS client blocks plain http:// video URL
+            ThemeStoreClient prod = new ThemeStoreClient(ThemeStoreClient.DEFAULT_BASE_URL);
+            File blockedDest = new File(vidDir, "blocked.mp4");
+            boolean httpBlocked = false;
+            try {
+                prod.downloadPreviewVideoToFile("http://insecure.example.com/demo.mp4", blockedDest, 1024L * 1024L);
+            } catch (IOException expected) {
+                httpBlocked = true;
+            }
+            check(httpBlocked && !blockedDest.exists(), "Production client must block non-HTTPS video URL");
+
+            System.out.println("ok  ThemeStoreClient.downloadPreviewVideoToFile: happy path, Content-Length & chunked oversize + .part cleanup, 404, cancel & HTTPS guard verified");
         } finally {
             server.stop(0);
         }
@@ -325,7 +633,27 @@ public final class ThemeStoreHostTest {
         check(res.ok, "Live market.ioniqthemes.com fetch failed: " + res.errorMessage);
         check(!res.categories.isEmpty(), "Live server returned empty categories");
         System.out.println("ok  LIVE HTTPS: market.ioniqthemes.com returned "
-                + res.themes.size() + " themes across " + res.categories.size() + " server categories");
+                + res.themes.size() + " themes across " + res.categories.size() + " server categories (includeMedia=true)");
+        int withShots = 0;
+        int withVideos = 0;
+        for (StoreThemeListing item : res.themes) {
+            if (item.hasExtraScreenshots()) {
+                withShots++;
+                for (StoreThemeListing.StoreScreenshot s : item.screenshots) {
+                    check(s.url.startsWith("https://"), "Live screenshot URL must be HTTPS: " + s.url);
+                }
+            }
+            if (item.hasPreviewVideo()) {
+                withVideos++;
+                check(item.previewVideo.url.startsWith("https://"), "Live previewVideo URL must be HTTPS: " + item.previewVideo.url);
+                if (!item.previewVideo.posterUrl.isEmpty()) {
+                    check(item.previewVideo.posterUrl.startsWith("https://"),
+                            "Live previewVideo posterUrl must be HTTPS: " + item.previewVideo.posterUrl);
+                }
+            }
+        }
+        System.out.println("ok  LIVE HTTPS v1.4 media smoke: " + withShots + " theme(s) with screenshots, "
+                + withVideos + " theme(s) with previewVideo");
         if (!res.themes.isEmpty()) {
             StoreThemeListing first = res.themes.get(0);
             if (!first.thumbnailUrl.isEmpty()) {
