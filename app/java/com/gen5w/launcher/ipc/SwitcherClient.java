@@ -237,15 +237,34 @@ public final class SwitcherClient {
             final String cmd,
             final String arg,
             final SimpleCallback callback) {
+        if (cmd != null && cmd.trim().toLowerCase(java.util.Locale.US).startsWith("projection_width")) {
+            if (callback != null) callback.onResult(false, "Use the Full Screen dialog.");
+            return;
+        }
         final String wire = "CAR_CMD|" + safe(cmd) + "|" + safe(arg);
         sendSimpleWireAsync(wire, CMD_TIMEOUT_MS, callback);
+    }
+
+    // Keep slow settings reads and verification away from the media command queue.
+    private static final ExecutorService PROJECTION_EXECUTOR = new ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>(1),
+            new DaemonThreadFactory("switcher-projection-"),
+            (task, executor) -> ((RejectAwareTask) task).onRejected());
+
+    public static void projectionWidthAsync(String request, SimpleCallback callback) {
+        sendSimpleWireAsync(PROJECTION_EXECUTOR, "CAR_CMD|projection_width|" + safe(request), 22_500, callback);
     }
 
     private static void sendSimpleWireAsync(
             final String wire,
             final int timeoutMs,
             final SimpleCallback callback) {
-        CMD_EXECUTOR.execute(new RejectAwareTask() {
+        sendSimpleWireAsync(CMD_EXECUTOR, wire, timeoutMs, callback);
+    }
+
+    private static void sendSimpleWireAsync(ExecutorService executor, final String wire,
+            final int timeoutMs, final SimpleCallback callback) {
+        executor.execute(new RejectAwareTask() {
             @Override
             public void run() {
                 boolean ok = false;
@@ -353,6 +372,12 @@ public final class SwitcherClient {
         Status st = new Status();
         try {
             String cmd = command == null ? "STATUS" : command;
+            // The raw switcher_cmd theme action must not change projection settings.
+            if (cmd.trim().startsWith("CAR_CMD|") && cmd.trim().substring(8).trim()
+                    .toLowerCase(java.util.Locale.US).startsWith("projection_width")) {
+                st.message = "Use the Full Screen dialog.";
+                return st;
+            }
             int timeoutMs = "STATUS".equals(cmd) ? FAST_TIMEOUT_MS : CMD_TIMEOUT_MS;
             String line = sendRawCommandBlocking(cmd, timeoutMs);
             st.rawJson = line;

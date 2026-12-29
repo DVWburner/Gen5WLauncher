@@ -189,6 +189,7 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
 
     @Override
     protected void onPause() {
+        if (switcherDialog != null) switcherDialog.dismissProjection();
         resumed = false;
         mainHandler.removeCallbacks(periodicTicker);
         syncHomeAnimationsAndOverlayState();

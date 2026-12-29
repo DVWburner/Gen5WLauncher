@@ -215,6 +215,7 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
 
     @Override
     protected void onPause() {
+        if (switcherDialog != null) switcherDialog.dismissProjection();
         resumed = false;
         mainHandler.removeCallbacks(switcherTicker);
         telemetry.stop();
