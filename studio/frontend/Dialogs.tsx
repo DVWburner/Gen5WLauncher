@@ -839,6 +839,7 @@ export function Dialogs({ s }: Props) {
     <dialog
       key={d}
       ref={ref}
+      closedby="any"
       onCancel={(e) => {
         e.preventDefault()
         if (!s.busy) s.open(undefined)

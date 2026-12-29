@@ -324,7 +324,6 @@ function App() {
             <Redo2 />
           </button>
           <div className="grow" />
-          {s.desktop && <SettingsButton s={s} />}
           <button onClick={() => s.open('store')}>
             <Store />
             Theme Store
@@ -333,6 +332,7 @@ function App() {
             <Upload />
             Export
           </button>
+          {s.desktop && <SettingsButton s={s} />}
         </header>
       )}
       {s.busy && <progress />}
