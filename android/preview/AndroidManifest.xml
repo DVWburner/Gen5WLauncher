@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.gen5w.preview" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34" />
+    <application android:label="Gen5W Studio Preview" android:debuggable="true"
+        android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <activity android:name=".PreviewActivity" android:screenOrientation="landscape"
+            android:exported="true" />
+    </application>
+</manifest>

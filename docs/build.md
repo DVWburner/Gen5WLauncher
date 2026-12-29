@@ -45,13 +45,13 @@ To compare with another local build, run `npm run compare:android -- path/to/ref
 
 ## Build and publish Studio
 
-Run `npm run package` on the target OS and CPU. The first build downloads Electron and packaging tools. The output under `dist/studio/` includes one portable download plus a staging directory. Distribute only the `.exe`, `.AppImage` or Mac ZIP.
+Install JDK 17 or later, Android SDK Platform 35 and Build Tools 35.0.0, then set `ANDROID_HOME` to the SDK directory. Run `npm run package` on the target OS and CPU. It runs `npm run build:preview-apk` to compile a standalone emulator app, then `npm run package:studio` to bundle it as an Electron resource. The first build downloads Electron and packaging tools. The output under `dist/studio/` includes one portable download plus a staging directory. Distribute only the `.exe`, `.AppImage` or Mac ZIP.
 
 Run `npm run test:desktop` after building. Add `-- path/to/theme.zip` to exercise a local ThemePack. Set `STUDIO_EXECUTABLE` to an absolute path to test the staged executable. The test launches Electron with a temporary profile, supplies test folders at the native dialogs and checks the exported layout, manifest, thumbnail and asset hashes.
 
-Push a tag matching the package version, such as `studio-v0.6.6`, to publish Studio independently. A shared `v0.6.6` tag also builds Studio. The [Studio workflow](../.github/workflows/studio.yml) builds and tests x64 and arm64 on Windows, macOS and Linux. When all six packages and the Studio checks pass, it creates a GitHub release or updates the Studio files on the matching release. A branch push or manual run produces test artifacts only.
+Push a tag matching the package version, such as `studio-v0.6.6`, to publish Studio independently. A shared `v0.6.6` tag also builds Studio. The [Studio workflow](../.github/workflows/studio.yml) builds and tests x64 and arm64 on Windows, macOS and Linux. When all six packages and the Studio checks pass, it creates a GitHub release or updates the Studio files on the matching release. Branch pushes, pull requests and manual runs skip packaging and publication.
 
-Studio uses the default theme from the Android source tree. Its release needs no Android SDK, framework APK or signing key. To include a launcher in a USB export, select **Include NEMESIS launcher installer** and choose an existing outer USB ZIP. Studio never fetches or builds an installer during export.
+Release CI builds one debug-signed `Gen5WPreview.apk` on Linux and passes that same file to all six packaging jobs. The desktop smoke test compares each bundled APK with the build artifact. The debug key stays on the build machine. Studio packaging needs neither the OEM framework APK nor the vehicle launcher's signing key. To include a launcher in a USB export, select **Include NEMESIS launcher installer** and choose an existing outer USB ZIP. Studio never fetches or builds an installer during export.
 
 ## Build an Android publisher release
 

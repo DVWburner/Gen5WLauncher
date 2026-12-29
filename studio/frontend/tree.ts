@@ -20,6 +20,13 @@ export function searchTree(root: LayoutNode, matches: (node: LayoutNode) => bool
 export function find(root: LayoutNode, id: string) {
   return searchTree(root, (n) => n.id === id)
 }
+export function setBounds(theme: Theme, id: string, bounds: number[]) {
+  const node = find(theme.root, id)
+  if (!node) return
+  node.bounds = bounds
+  if (node.width != null) node.width = bounds[2]
+  if (node.height != null) node.height = bounds[3]
+}
 export function parent(root: LayoutNode, id: string) {
   return searchTree(root, (n) => !!n.children?.some((child) => child.id === id))
 }

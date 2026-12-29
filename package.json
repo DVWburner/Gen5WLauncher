@@ -12,10 +12,13 @@
     "studio": "electron . --studio-cli",
     "prestart": "npm run build",
     "start": "electron .",
+    "preview:android": "npm run build && electron . --android-preview",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test tests/*/*.test.ts",
     "test:browser": "npm run build && playwright test",
-    "package": "npm run build && electron-builder --publish never",
+    "build:preview-apk": "node --import tsx scripts/android/preview-apk.ts",
+    "package": "npm run build:preview-apk && npm run package:studio --",
+    "package:studio": "npm run build && electron-builder --publish never",
     "build:android": "node --import tsx scripts/android/build-android.ts launcher",
     "test:host": "node --import tsx scripts/android/build-android.ts host",
     "build:map": "node --import tsx scripts/android/build-android.ts map",
@@ -23,6 +26,7 @@
     "release": "node --import tsx scripts/android/build-android.ts release",
     "compare:android": "node --import tsx scripts/android/compare-android.ts",
     "postinstall": "install-electron",
+    "test:preview": "npm run build && node --import tsx tests/android/preview-smoke.ts",
     "test:desktop": "node --import tsx tests/desktop/smoke.ts"
   },
   "dependencies": {

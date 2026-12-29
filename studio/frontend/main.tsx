@@ -39,7 +39,7 @@ import { Inspector } from './Inspector.tsx'
 import { pageTarget } from './preview/layout.ts'
 import { Preview } from './preview/index.tsx'
 import type { LayoutNode } from '../shared/model.ts'
-import { find, move, parent, searchTree, walk } from './tree.ts'
+import { find, move, parent, searchTree, setBounds, walk } from './tree.ts'
 import { useStudio, type Studio } from './useStudio.ts'
 import './studio.css'
 
@@ -205,11 +205,19 @@ function Stage({ s }: { s: Studio }) {
         <div className="artboard" style={{ width: zoom + '%' }}>
           <div className="row caption">
             <span className="truncate">{t.name}</span>
+            {s.android?.phase === 'running' && (
+              <span className="text-sky-400" title="Edits are sent to the Android emulator">
+                Android preview
+              </span>
+            )}
             <span className="ml-auto">
               {t.referenceWidth} × {t.referenceHeight}
             </span>
           </div>
           <Preview
+            key={s.pack!.key}
+            packKey={s.android?.phase === 'running' ? s.pack!.key : undefined}
+            notify={s.notify}
             theme={t}
             assets={s.pack!.assets}
             asset={(path) =>
@@ -222,14 +230,7 @@ function Stage({ s }: { s: Studio }) {
             }
             selected={n === t.root ? '' : n.id}
             onSelect={s.select}
-            onBounds={(id, bounds) =>
-              s.edit((theme) => {
-                const node = find(theme.root, id)!
-                node.bounds = bounds
-                if (node.width != null) node.width = bounds[2]
-                if (node.height != null) node.height = bounds[3]
-              }, id)
-            }
+            onBounds={(id, bounds) => s.edit((theme) => setBounds(theme, id, bounds), id)}
             simulate={s.simulate || full}
             telemetry={s.telemetry}
             pages={s.pages}

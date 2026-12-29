@@ -1,14 +1,16 @@
-import Fastify from 'fastify'
+import Fastify, { type FastifyInstance } from 'fastify'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { registerPacks } from './packs.ts'
 import { registerStore } from './store.ts'
 import { Workspace, Cancelled, type DesktopOptions } from './workspace.ts'
 export type { DesktopOptions }
+export type StudioPreview = (app: FastifyInstance, workspace: Workspace) => void
 
 export function createStudio(
   root = resolve(process.env.GEN5W_WORKSPACE || 'studio/workspaces'),
   desktop?: DesktopOptions,
+  preview?: StudioPreview,
 ) {
   const workspace = new Workspace(root, desktop)
   const app = Fastify({ bodyLimit: 220 * 1024 * 1024 })
@@ -39,5 +41,6 @@ export function createStudio(
     app.get('/', async (_, reply) => reply.type('text/html').send(readFileSync('studio/dist/index.html')))
   registerPacks(app, workspace)
   registerStore(app, workspace)
+  preview?.(app, workspace)
   return app
 }

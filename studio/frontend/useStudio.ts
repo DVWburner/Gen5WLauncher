@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { produce } from 'immer'
 import type { LayoutNode } from '../shared/model.ts'
 import { accepts, find, insert, move, parent, replaceLayer, reveal, copyNode } from './tree.ts'
+import { useAndroidPreview } from './useAndroidPreview.ts'
 import { useEditorHistory } from './useEditorHistory.ts'
 import { useProject } from './useProject.ts'
 import { useShortcuts } from './useShortcuts.ts'
@@ -48,6 +49,8 @@ export function useStudio() {
       if (theme) play(false)
     },
   })
+
+  const preview = useAndroidPreview(project.desktop, notify)
 
   async function run(task: () => Promise<unknown>, activity: Activity = 'working') {
     if (running.current) return
@@ -105,6 +108,7 @@ export function useStudio() {
 
   const studio = {
     ...project,
+    ...preview,
     ...editor,
     dialog,
     open,

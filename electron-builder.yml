@@ -8,6 +8,9 @@ files:
   - studio/dist/index.html
   - android/app/assets/packs/default/**
   - LICENSE
+extraResources:
+  - from: build/preview/Gen5WPreview.apk
+    to: Gen5WPreview.apk
 asarUnpack:
   - node_modules/@img/**
   - node_modules/sharp/**

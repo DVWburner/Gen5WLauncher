@@ -52,7 +52,32 @@ jobs:
           npx playwright install --with-deps firefox
           npx playwright test --browser=firefox -g "tinted SVG"
 
+  preview-apk:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check release tag
+        run: test "${GITHUB_REF_NAME#studio-}" = "v$(node -p 'require("./package.json").version')"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - run: npm ci
+      - run: npm run build:preview-apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-preview
+          path: build/preview/Gen5WPreview.apk
+          if-no-files-found: error
+
   package:
+    needs: preview-apk
     if: github.event_name == 'push' && github.ref_type == 'tag'
     strategy:
       fail-fast: false
@@ -72,13 +97,15 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Check native architecture and release tag
+      - name: Check native architecture
         shell: bash
-        run: |
-          test "$(node -p process.arch)" = "${{ matrix.arch }}"
-          test "${GITHUB_REF_NAME#studio-}" = "v$(node -p 'require("./package.json").version')"
+        run: test "$(node -p process.arch)" = "${{ matrix.arch }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: Android-preview
+          path: build/preview
       - run: npm ci
-      - run: npm run package
+      - run: npm run package:studio
       - name: Exercise the packaged Studio
         env:
           STUDIO_EXECUTABLE: ${{ github.workspace }}/dist/studio/${{ matrix.app }}

@@ -35,6 +35,8 @@ Download **Gen5W Studio** from [Releases](../../releases). Choose **x64** for In
 
 Optionally, install FFmpeg on your `PATH` for video conversion.
 
+For a live preview using the launcher's Android renderer, open **Settings → Android preview**. The portable app includes the preview APK. Install Android SDK Platform Tools and set up an Android 9 or newer emulator. You can skip Java and Android Build Tools when using a Studio download. See [Android preview setup](docs/android-preview.md).
+
 - To uninstall, quit Studio and delete the executable or app bundle. Your themes stay in their folders. To also remove the recent list and local settings, delete the `Gen5W Studio` directory under `%APPDATA%` on Windows, `~/Library/Application Support` on macOS, or `$XDG_CONFIG_HOME` (usually `~/.config`) on Linux.
 
 ![Gen5W Studio visual theme designer](docs/images/gen5w-studio.png)
@@ -131,7 +133,11 @@ npm start
 
 `npm start` builds Studio and opens the Electron window. After editing the source, quit Studio and run `npm start` again. Hot reload is unavailable. To build without launching the app, run `npm run build`.
 
+To [mirror edits to an Android emulator](docs/android-preview.md), use **Settings → Android preview**. When running from source, Studio builds the preview APK on demand. Install JDK 17 or newer, Android SDK Platform 35 and Build Tools 35.0.0 in addition to the emulator tools. No OEM resources are required. The optional `npm run preview:android` shortcut starts Studio and requests a preview immediately.
+
 #### Build a portable app
+
+Packaging compiles the preview APK and needs the JDK, SDK platform and Build Tools listed above. You can package Studio without a running emulator.
 
 ```sh
 npm run package
@@ -174,6 +180,7 @@ For Android builds, set `JAVA_HOME` to JDK 17 and `ANDROID_HOME` to an Android S
 
 ## Repository Layout
 - [`android/app/`](android/app/) — Android 4.4.2 (`minSdkVersion 19`) launcher APK source, manifest, Theme Store client, SVG renderer, and default ThemePack
+- [`android/preview/`](android/preview/) — Emulator-only activity for live Studio previews
 - [`android/service/java/`](android/service/java/) — Root Dalvik service (`HomeSwitcher`, failsafe layers, direct OEM Binder bridge, APK sync)
 - [`android/shared/java/`](android/shared/java/) — Shared vehicle telemetry key/temperature normalization utilities
 - [`android/nemesis/`](android/nemesis/) — Standalone NEMESIS `1.1` package descriptor (`NEMESIS.data.in`) and KitKat lifecycle scripts (`preinstall.sh`, `postinstall.sh`, `preuninstall.sh`, `home-switcher.sh`)

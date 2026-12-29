@@ -4,8 +4,11 @@ import { type Box, type Rect, adjustBounds, layout } from './layout.ts'
 import { Media } from './media.ts'
 import { type PageButton, paint } from './paint.ts'
 import { sensors } from './telemetry.ts'
+import { AndroidMirror } from './android.tsx'
 
 type Props = {
+  packKey?: string
+  notify: (message: string) => void
   theme: Theme
   assets: readonly string[]
   asset: (path: string) => string
@@ -50,6 +53,8 @@ function ancestor(box: Box | undefined, match: (b: Box) => boolean): Box | undef
   return box
 }
 export function Preview({
+  packKey,
+  notify,
   theme,
   assets,
   asset,
@@ -199,6 +204,17 @@ export function Preview({
   const rowHeight = ((720 - bar) / 720) * 100
   return (
     <div style={{ position: 'relative', width: '100%', aspectRatio: '1920 / 720', overflow: 'hidden' }}>
+      {packKey && (
+        <AndroidMirror
+          packKey={packKey}
+          assets={assets}
+          theme={theme}
+          draft={draft}
+          pages={pages}
+          sim={sim}
+          notify={notify}
+        />
+      )}
       <canvas
         ref={canvas}
         width={1920}
