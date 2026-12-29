@@ -1604,11 +1604,15 @@ public sealed class MainWindow : Window
             }
 
             var nModeNode = new LayoutNodeModel { Id = "mac_ice_vis_n", Kind = "tile", VisibleWhen = "engine.drive_mode == 'N'" };
+            var c1ModeNode = new LayoutNodeModel { Id = "mac_ice_vis_c1", Kind = "tile", VisibleWhen = "engine.drive_mode == 4" };
+            var c2ModeNode = new LayoutNodeModel { Id = "mac_ice_vis_c2", Kind = "tile", VisibleWhen = "engine.drive_mode == 13" };
             var runNode = new LayoutNodeModel { Id = "mac_ice_vis_run", Kind = "tile", VisibleWhen = "engine.running" };
             var fuelWarnNode = new LayoutNodeModel { Id = "mac_ice_vis_fuel", Kind = "tile", VisibleWhen = "fuel.low_warn" };
             var milNode = new LayoutNodeModel { Id = "mac_ice_vis_mil", Kind = "tile", VisibleWhen = "engine.mil" };
             var rpmNode = new LayoutNodeModel { Id = "mac_ice_vis_rpm", Kind = "tile", VisibleWhen = "engine.rpm >= 2000" };
             if (!studioCanvas.EvaluateNodeVisibility(nModeNode)
+                || studioCanvas.EvaluateNodeVisibility(c1ModeNode)
+                || studioCanvas.EvaluateNodeVisibility(c2ModeNode)
                 || !studioCanvas.EvaluateNodeVisibility(runNode)
                 || studioCanvas.EvaluateNodeVisibility(fuelWarnNode)
                 || studioCanvas.EvaluateNodeVisibility(milNode)
@@ -1616,6 +1620,12 @@ public sealed class MainWindow : Window
             {
                 throw new InvalidOperationException("macOS ICE visibility rules failed in parked N-mode state.");
             }
+            sim.EngineDriveMode = "CUSTOM 1";
+            if (!studioCanvas.EvaluateNodeVisibility(c1ModeNode) || studioCanvas.EvaluateNodeVisibility(c2ModeNode))
+                throw new InvalidOperationException("macOS engine.drive_mode CUSTOM 1 must map to numeric code 4.");
+            sim.EngineDriveMode = "CUSTOM 2";
+            if (!studioCanvas.EvaluateNodeVisibility(c2ModeNode) || studioCanvas.EvaluateNodeVisibility(c1ModeNode))
+                throw new InvalidOperationException("macOS engine.drive_mode CUSTOM 2 must map to numeric code 13.");
             sim.EngineDriveMode = "SPORT";
             sim.EngineRunning = false;
             sim.FuelLowWarn = true;

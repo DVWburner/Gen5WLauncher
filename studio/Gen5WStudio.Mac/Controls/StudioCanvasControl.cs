@@ -1724,10 +1724,10 @@ public sealed class StudioCanvasControl : Border
         "SPORT" => 1,
         "ECO" => 2,
         "SMART" => 3,
-        "SNOW" => 4,
+        "CUSTOM 1" or "CUSTOM" or "N CUSTOM" => 4,
         "MY DRIVE" => 5,
         "N" => 6,
-        "CUSTOM" or "N CUSTOM" => 8,
+        "CUSTOM 2" or "N CUSTOM 2" => 13,
         _ => 0
     };
 

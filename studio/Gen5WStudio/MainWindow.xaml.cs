@@ -5239,11 +5239,15 @@ public partial class MainWindow : Window
                 }
 
                 var nModeNode = new LayoutNodeModel { Id = "ice_vis_n", Kind = "tile", VisibleWhen = "engine.drive_mode == 'N'" };
+                var c1ModeNode = new LayoutNodeModel { Id = "ice_vis_c1", Kind = "tile", VisibleWhen = "engine.drive_mode == 4" };
+                var c2ModeNode = new LayoutNodeModel { Id = "ice_vis_c2", Kind = "tile", VisibleWhen = "engine.drive_mode == 13" };
                 var runNode = new LayoutNodeModel { Id = "ice_vis_run", Kind = "tile", VisibleWhen = "engine.running" };
                 var fuelWarnNode = new LayoutNodeModel { Id = "ice_vis_fuel", Kind = "tile", VisibleWhen = "fuel.low_warn" };
                 var milNode = new LayoutNodeModel { Id = "ice_vis_mil", Kind = "tile", VisibleWhen = "engine.mil" };
                 var rpmNode = new LayoutNodeModel { Id = "ice_vis_rpm", Kind = "tile", VisibleWhen = "engine.rpm >= 2000" };
                 if (!StudioCanvas.EvaluateNodeVisibility(nModeNode)
+                    || StudioCanvas.EvaluateNodeVisibility(c1ModeNode)
+                    || StudioCanvas.EvaluateNodeVisibility(c2ModeNode)
                     || !StudioCanvas.EvaluateNodeVisibility(runNode)
                     || StudioCanvas.EvaluateNodeVisibility(fuelWarnNode)
                     || StudioCanvas.EvaluateNodeVisibility(milNode)
@@ -5251,6 +5255,12 @@ public partial class MainWindow : Window
                 {
                     throw new InvalidOperationException("ICE visibility rules failed in parked N-mode state.");
                 }
+                sim.EngineDriveMode = "CUSTOM 1";
+                if (!StudioCanvas.EvaluateNodeVisibility(c1ModeNode) || StudioCanvas.EvaluateNodeVisibility(c2ModeNode))
+                    throw new InvalidOperationException("engine.drive_mode CUSTOM 1 must map to numeric code 4.");
+                sim.EngineDriveMode = "CUSTOM 2";
+                if (!StudioCanvas.EvaluateNodeVisibility(c2ModeNode) || StudioCanvas.EvaluateNodeVisibility(c1ModeNode))
+                    throw new InvalidOperationException("engine.drive_mode CUSTOM 2 must map to numeric code 13.");
                 sim.EngineDriveMode = "SPORT";
                 sim.EngineRunning = false;
                 sim.FuelLowWarn = true;
