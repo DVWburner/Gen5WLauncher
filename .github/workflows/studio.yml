@@ -40,6 +40,10 @@ jobs:
       - if: runner.os == 'Windows'
         run: npx playwright install chromium
       - run: npm run test:browser
+      - if: github.ref_type != 'tag' && runner.os == 'Linux'
+        run: xvfb-run -a npm run test:desktop
+      - if: github.ref_type != 'tag' && runner.os == 'Windows'
+        run: npm run test:desktop
       - name: Check SVG rendering in Firefox
         if: runner.os == 'Linux'
         run: |
@@ -47,7 +51,7 @@ jobs:
           npx playwright test --browser=firefox -g "tinted SVG"
 
   package:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     strategy:
       fail-fast: false
       matrix:
@@ -70,9 +74,7 @@ jobs:
         shell: bash
         run: |
           test "$(node -p process.arch)" = "${{ matrix.arch }}"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
-            test "${GITHUB_REF_NAME#studio-}" = "v$(node -p 'require("./package.json").version')"
-          fi
+          test "${GITHUB_REF_NAME#studio-}" = "v$(node -p 'require("./package.json").version')"
       - run: npm ci
       - run: npm run package
       - name: Exercise the packaged Studio
