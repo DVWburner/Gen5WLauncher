@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.6.9 — 2026-12-29
+
+### Theme Store v1.4 Multi-Screenshot Gallery & KitKat-Safe Demo Video Preview (In-Car Launcher)
+- **Store Media Models, TLS Video Downloader & LRU Disk Cache (`StoreThemeListing`, `ThemeStoreClient`, `StoreThumbnailLoader`):**
+  - Updated Store browse queries with `?includeMedia=true`, safely parsing `screenshots[]` and `previewVideo` with HTTPS URL validation (stripping non-HTTPS/unsafe URLs).
+  - Added `downloadPreviewVideoToFile()` streaming over KitKat-hardened TLS 1.2 (`StoreTlsHelper`) with strict `6 MB` per-video cap, atomic `.part` writes with guaranteed error/cancel cleanup, and a `15 MB` SHA-256 keyed LRU disk cache under `cacheDir/store_videos/`.
+- **In-Car Browse Badges, Screenshot Carousel & Local `VideoView` Demo Playback (`ThemeManagerActivity`, `ThemeStoreHostTest`):**
+  - Store grid cards keep lightweight cover-only downloads while displaying compact `VIDEO` and `+N PHOTO(S)` badge pills when extra media is available.
+  - Upgraded the Store detail modal to a `[Cover]` + `[Photo 1..N]` + `[Demo Video]` gallery with `<` / `>` navigation, scrollable slide pills, and on-demand photo loading.
+  - Plays demo videos strictly from the local cached `.mp4` via muted, looping `VideoView` (never passing remote HTTPS URLs to KitKat `MediaPlayer`), with `▶ Play Demo` / `■ Stop Demo` controls, strict teardown on slide switch/close/pause/destroy, and graceful `OnErrorListener` fallback, covered by offline & live checks in `ThemeStoreHostTest`.
+
+### Gen5W Studio (Windows WPF & macOS Avalonia — `v0.6.9`) Store v1.4 Media Upload & Preview
+- **Multi-Screenshot (`0–5`) & Demo Video (`0–1`) Uploads with Pure-C# Guardrails (`StoreMediaHelper`, `StoreMediaHelper.Wpf`, `StoreMediaHelper.Mac`, `ThemeStoreClient`, `UploadThemeDialog`):**
+  - Added **Store Gallery & Demo Video (Optional)** to Upload Theme on both Windows and macOS: attach up to **5 extra screenshots** via **Snap Current Canvas** (`1280×480` PNG) or image file picker with automatic pure-C# downscale/compression (`> 1920×1080` or `> 4 MB` auto-resized via WPF / SkiaSharp to `<= 1920×1080` JPEG), plus an optional **Demo Video** (`.mp4`/`.mov` H.264/HEVC or animated `.gif`, `0.5s–15.5s`, `<= 20 MB`, normalized server-side to silent KitKat Baseline H.264 MP4 with zero bundled `ffmpeg`).
+  - Added pure-C# PNG/JPEG magic+dimension checks, ISO BMFF (`mp4`/`mov`) & GIF duration/codec inspection, a live **95 MB** Cloudflare combined upload guard, and a **`keepExistingMedia`** checkbox on revision updates (`Revision > 1`) injected only into multipart `metadata` without mutating `manifest.json` inside the theme `.zip`.
+- **In-Studio Store Gallery & Demo Video Playback (`ThemeStoreWindow`, `ThemeDetailDialog`, `StoreMediaSelfTest`, `WhatsNewTracker`):**
+  - Added `▶ Video` and `+N Photos` card badges, interactive Cover / `Shot 1..N` / Demo Video gallery switching, inline muted looping `MediaElement` video playback on Windows (with temp `.mp4` cleanup) and cached default-player demo playback on macOS, refreshed **What's New** highlights, and added shared `StoreMediaSelfTest` verification to both Windows and macOS `--self-test`.
+
+---
+
 ## v0.6.8 — 2026-12-29
 
 ### Bluetooth Audio Controls Fix (PR #19 — thanks `@GornyAlex`)
