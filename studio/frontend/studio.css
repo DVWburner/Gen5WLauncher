@@ -321,10 +321,6 @@ dialog::backdrop {
   background: #030912ac;
   backdrop-filter: blur(3px);
 }
-dialog.new::backdrop {
-  background: var(--background);
-  backdrop-filter: none;
-}
 dialog header {
   position: sticky;
   top: 0;

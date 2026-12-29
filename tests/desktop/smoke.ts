@@ -110,14 +110,11 @@ async function smoke(app: ElectronApplication) {
   const screenshot = async (name: string) => {
     if (evidence) await page.screenshot({ path: join(evidence, name + '.png') })
   }
-  async function checkScreen(name: string) {
-    const backdrop = await dialog.evaluate((el) => getComputedStyle(el, '::backdrop').backgroundColor)
-    assert.equal(
-      backdrop,
-      await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor),
-    )
-    await screenshot(name)
-  }
+  const backdrop = () =>
+    dialog.evaluate((el) => {
+      const style = getComputedStyle(el, '::backdrop')
+      return { color: style.backgroundColor, filter: style.backdropFilter }
+    })
   const original = folder('First theme')
   const copy = folder('Copy')
   const occupied = folder('Occupied')
@@ -181,7 +178,8 @@ async function smoke(app: ElectronApplication) {
     'Expected a rendered EV preview without a thumbnail',
   )
   await expect.poll(() => layout(ev).name).toBe('My EV')
-  assert.match(await dialog.evaluate((el) => getComputedStyle(el, '::backdrop').backdropFilter), /blur\(/)
+  const openBackdrop = await backdrop()
+  assert.match(openBackdrop.filter, /blur\(/)
   await page.keyboard.press('ControlOrMeta+z')
   await expect(dialog).toBeVisible()
   await expect(canvas).toHaveAttribute('aria-label', 'Theme preview, My EV')
@@ -209,7 +207,8 @@ async function smoke(app: ElectronApplication) {
   assert.equal(layout(ev).name, 'Saved EV')
   await button('New').click()
   await expect(page.getByLabel('Theme name')).toBeVisible()
-  await checkScreen('new')
+  assert.deepEqual(await backdrop(), openBackdrop)
+  await screenshot('new')
   await button('Close').click()
   await preview('Obsidian Circuit EV')
   console.log('Passed Open, recent themes, cancel, template switch with pending edits and New')
