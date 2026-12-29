@@ -301,7 +301,7 @@ function App() {
             New
           </button>
           <button
-            disabled={!s.theme || s.busy}
+            disabled={!s.theme || s.busy || s.conflict}
             onClick={() =>
               void s.run(async () => {
                 await s.save()
@@ -336,6 +336,17 @@ function App() {
         </header>
       )}
       {s.busy && <progress />}
+      {s.conflict && !s.dialog && (
+        <div className="row" role="alert">
+          The CLI updated this project. Autosave is paused to protect your edits.
+          <button disabled={s.busy} onClick={() => s.open('saveAs')}>
+            Save a copy
+          </button>
+          <button disabled={s.busy || s.refreshing} onClick={s.loadChanges}>
+            Load CLI changes
+          </button>
+        </div>
+      )}
       {s.error && !s.dialog && (
         <div className="row" role="alert">
           {s.error}

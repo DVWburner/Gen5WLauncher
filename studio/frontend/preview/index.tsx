@@ -90,6 +90,9 @@ export function Preview({
   }, [theme, pages, sim, selection, draft])
   const chosen = boxes.find((b) => b.node.id === selection && !b.indicator)
   const mediaKey = asset('layout.json')
+  useLayoutEffect(() => {
+    if (drag.current) cancel()
+  }, [theme.root])
   const scene = useRef({ theme, boxes, pages, sim, asset })
   useLayoutEffect(() => {
     scene.current = { theme, boxes, pages, sim, asset }

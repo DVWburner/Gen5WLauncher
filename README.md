@@ -55,7 +55,9 @@ npm run --silent studio -- create "Night Drive"
 
 The CLI shares Studio’s open session over a local socket or Windows named pipe. Access is off by default. Enable it only for trusted local tools. For a single session, you can still launch Studio with `--enable-cli` without changing the saved preference. With a packaged build, replace `npm run --silent studio --` below with the executable path followed by `--studio-cli`.
 
-Wait for any edits to save before running a patch. Afterward, reopen the folder with **Open folder** to see the changes. The editor does not refresh automatically.
+Studio shows CLI patches and uploaded assets in the open project automatically. You can undo and redo layout changes. Several quick patches may appear as one undo step. If the JSON editor is open, Studio waits until you close it.
+
+If a CLI patch arrives while you have unsaved edits, Studio pauses autosave. Choose **Save a copy** to keep your draft in another folder or **Load CLI changes** to use the saved version. Undo restores your draft. Direct edits to files outside the CLI still require reopening the project.
 
 ```sh
 npm run --silent studio -- layers KEY

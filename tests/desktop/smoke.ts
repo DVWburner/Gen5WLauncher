@@ -346,6 +346,16 @@ try {
     const theme = { name: 'Store sample', id: 'sample', downloadUrl: '/downloads/sample.zip' }
     const layout = blank(theme.name)
     layout.id = theme.id
+    const pages = ['First', 'Second'].map((pageTitle) => ({
+      id: pageTitle.toLowerCase(),
+      type: 'panel',
+      pageTitle,
+      layout: 'freeform',
+      children: [],
+    }))
+    layout.root.children = [
+      { id: 'pager', type: 'panel', layout: 'pager', bounds: [0, 0, 400, 200], children: pages },
+    ]
     layout.background = {
       ...layout.background,
       type: 'bitmap',
@@ -414,15 +424,71 @@ try {
     } = cli(['get', store.key])
     const { revision, layer } = cli(['get', store.key, '--layer', root.id])
     assert.equal(layer.id, root.id)
-    cli(['patch', store.key, revision], JSON.stringify({ name: 'Store sample edited' }))
-    await page.reload()
     await page.getByPlaceholder('Filter local themes').fill('store sample')
     await expect(recent).toHaveCount(1)
     await recent.getByRole('button', { name: /^Store sample/ }).click()
-    await expect(page.locator('canvas[data-preview]')).toHaveAttribute(
-      'aria-label',
-      'Theme preview, Store sample edited',
+    const canvas = page.locator('canvas[data-preview]')
+    await expect(canvas).toHaveAttribute('aria-label', 'Theme preview, Store sample')
+    await page.locator('.tabs').getByText('Second').click()
+    const patch = { name: 'Store sample edited', background: { type: 'solid', primaryColor: '#FF12B681' } }
+    const changed = cli(['patch', store.key, revision], JSON.stringify(patch))
+    await expect(canvas).toHaveAttribute('aria-label', 'Theme preview, Store sample edited')
+    await expect
+      .poll(() =>
+        canvas.evaluate((el: HTMLCanvasElement) =>
+          Array.from(el.getContext('2d')!.getImageData(el.width / 2, el.height / 2, 1, 1).data),
+        ),
+      )
+      .toEqual([0x12, 0xb6, 0x81, 255])
+    await expect(page.locator('.layer.chosen')).toHaveText('Second')
+    await expect(page.getByTitle('Save locally')).toHaveText('Save')
+    assert.equal(cli(['patch', store.key, revision], JSON.stringify({ name: 'Stale edit' }), 1).status, 409)
+    cli(
+      ['patch', store.key, changed.revision, '--layer', 'pager'],
+      JSON.stringify({ children: [...pages].reverse() }),
     )
+    const tabs = page.locator('.tabs button')
+    await expect(tabs).toHaveText(['Second', 'First'])
+    await expect(page.locator('.tabs .active')).toHaveText('Second')
+    await expect(page.locator('.layer.chosen')).toHaveText('Second')
+    await page.getByTitle('Undo').click()
+    await expect(tabs).toHaveText(['First', 'Second'])
+    await page.getByTitle('Undo').click()
+    await expect(canvas).toHaveAttribute('aria-label', 'Theme preview, Store sample')
+    const project = join(location, 'layout.json')
+    await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).name).toBe('Store sample')
+    await page.getByTitle('Redo').click()
+    await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).name).toBe('Store sample edited')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    const file = join(temp, 'live.png')
+    writeFileSync(file, await png('#abcdef'))
+    const asset = cli(['asset', store.key, file])
+    await page.getByRole('button', { name: 'Assets', exact: true }).click()
+    await expect(page.getByTitle(asset.path, { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    const other = cli(['list']).find((entry: { key: string }) => entry.key !== store.key)
+    const otherProject = cli(['get', other.key])
+    cli(['patch', other.key, otherProject.revision], JSON.stringify({ name: 'Another theme' }))
+    await page.getByTitle('Edit layout.json').click()
+    const draft = page.getByLabel('Document', { exact: true })
+    const local = JSON.parse(await draft.inputValue())
+    assert.equal(local.name, 'Store sample edited')
+    await draft.fill(JSON.stringify({ ...local, name: 'Local draft' }))
+    const latest = cli(['get', store.key])
+    cli(['patch', store.key, latest.revision], JSON.stringify({ name: 'CLI version' }))
+    await page.getByRole('button', { name: 'Apply JSON' }).click()
+    await expect(canvas).toHaveAttribute('aria-label', 'Theme preview, Local draft')
+    await expect(page.getByRole('alert')).toContainText('Autosave is paused')
+    await expect(page.getByTitle('Save locally')).toBeDisabled()
+    assert.equal(JSON.parse(readFileSync(project, 'utf8')).name, 'CLI version')
+    await page.getByRole('button', { name: 'Load CLI changes', exact: true }).click()
+    await expect(canvas).toHaveAttribute('aria-label', 'Theme preview, CLI version')
+    await page.getByTitle('Undo').click()
+    await expect(canvas).toHaveAttribute('aria-label', 'Theme preview, Local draft')
+    await page.getByTitle('Redo').click()
+    await expect(canvas).toHaveAttribute('aria-label', 'Theme preview, CLI version')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    console.log('Passed live CLI canvas, selection, pages, undo, redo, asset upload and draft recovery')
     await toggleCli(app, false)
     assert.match(cli(['list'], '', 1).error, /Settings/)
     await page.getByRole('button', { name: 'Open', exact: true }).click()

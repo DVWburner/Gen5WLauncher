@@ -22,6 +22,20 @@ export function reveal(root: LayoutNode, id: string) {
   visit(root)
   return pages
 }
+export function remapPages(before: LayoutNode, after: LayoutNode, pages: Record<string, number>) {
+  const active = new Map(
+    walk(before)
+      .filter((n) => n.layout === 'pager')
+      .map((n) => [n.id, n.children?.[pages[n.id] ?? 0]?.id]),
+  )
+  const mapped: Record<string, number> = {}
+  for (const n of walk(after)) {
+    if (n.layout !== 'pager') continue
+    const index = n.children?.findIndex((page) => page.id === active.get(n.id)) ?? -1
+    if (index >= 0) mapped[n.id] = index
+  }
+  return mapped
+}
 export const layouts = ['freeform', 'flex_row', 'flex_col', 'grid', 'pager']
 export const composites = ['EV hero', 'Action tile', 'Quick action', 'Now playing', 'Mini player']
 export function copyNode(node: LayoutNode) {

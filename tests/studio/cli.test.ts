@@ -25,7 +25,8 @@ test('Studio CLI inspects, edits, validates and exports a live workspace', async
     await app.close()
     rmSync(dir, { recursive: true, force: true })
   })
-  await registerCli(app, dir)
+  const changes: string[] = []
+  await registerCli(app, dir, false, (key) => changes.push(key))
   const access = (enabled: boolean) =>
     app.inject({ method: 'PUT', url: '/api/settings/cli', payload: { enabled } })
   assert.deepEqual((await app.inject('/api/settings/cli')).json(), { enabled: false })
@@ -124,6 +125,16 @@ test('Studio CLI inspects, edits, validates and exports a live workspace', async
     await run(patch, bad, true)
   assert.deepEqual(await run(['get', key]), saved)
 
+  assert.deepEqual(changes, [key, key], 'only successful CLI patches notify the editor')
+  const save = await app.inject({
+    method: 'PUT',
+    url: '/api/packs/' + key,
+    payload: { layout: saved.layout, revision: saved.revision },
+  })
+  assert.equal(save.statusCode, 200)
+  assert.equal(save.json().revision, saved.revision)
+  assert.deepEqual(changes, [key, key], 'renderer saves do not echo')
+
   const output = join(dir, 'theme.zip')
   await run(['usb', key, output])
   const bytes = readFileSync(output)
@@ -148,6 +159,7 @@ test('Studio CLI inspects, edits, validates and exports a live workspace', async
   writeFileSync(file, '<svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>')
   const asset = await run(['asset', imported.key, file])
   assert.equal(asset.path, 'icons/star_icon.svg')
+  assert.deepEqual(changes, [key, key, imported.key])
   await run(
     ['patch', imported.key, imported.revision, '--layer', 'star'],
     JSON.stringify({ icon: asset.path, title: null }),

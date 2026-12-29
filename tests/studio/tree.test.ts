@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildNode, copyNode, insert, move, reveal, validate, walk } from '../../studio/frontend/tree.ts'
+import {
+  buildNode,
+  copyNode,
+  insert,
+  move,
+  remapPages,
+  reveal,
+  validate,
+  walk,
+} from '../../studio/frontend/tree.ts'
 import stock from '../../android/app/assets/packs/default/layout.json' with { type: 'json' }
 import type { Theme } from '../../studio/shared/model.ts'
 test('moving a layer between pages reveals it and cannot introduce cycles', () => {
@@ -23,4 +32,17 @@ test('stock IDs are unique and duplicate IDs are rejected', () => {
   validate(theme)
   theme.root.children![0].id = theme.root.id
   assert.throws(() => validate(theme), /unique/)
+})
+
+test('open pager pages follow their IDs across reorders, including implicit first pages', () => {
+  const before = buildNode('pager')
+  const nested = buildNode('pager')
+  insert(before.children![1], nested)
+  const after = structuredClone(before)
+  after.children!.reverse()
+  after.children![0].children![0].children!.reverse()
+  const pages = { [before.id]: 1 }
+  assert.deepEqual(remapPages(before, after, pages), { [before.id]: 0, [nested.id]: 1 })
+  after.children!.shift()
+  assert.deepEqual(remapPages(before, after, pages), {})
 })

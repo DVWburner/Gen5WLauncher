@@ -26,7 +26,12 @@ export function cliConnection(profile: string) {
   return { socketPath: socketPath(token), token }
 }
 
-export async function registerCli(studio: FastifyInstance, profile: string, sessionOnly = false) {
+export async function registerCli(
+  studio: FastifyInstance,
+  profile: string,
+  sessionOnly = false,
+  projectChanged?: (key: string) => void,
+) {
   const preference = join(profile, 'cli.enabled')
   const file = join(profile, 'cli.token')
   const server = studio.server
@@ -42,6 +47,15 @@ export async function registerCli(studio: FastifyInstance, profile: string, sess
       !routes.has(req.method + ' ' + req.routeOptions.url)
     )
       return reply.code(403).send({ error: 'Forbidden' })
+  })
+
+  studio.addHook('preSerialization', async (req, reply, payload) => {
+    if (req.raw.socket instanceof Socket && reply.statusCode === 200) {
+      const route = req.method + ' ' + req.routeOptions.url
+      if (route === 'PUT /api/packs/:key' || route === 'POST /api/packs/:key/asset')
+        projectChanged?.((req.params as { key: string }).key)
+    }
+    return payload
   })
 
   function stop() {

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { produce } from 'immer'
 import { api, type Entry, type Pack } from './api.ts'
 import type { Theme, LayoutNode } from '../shared/model.ts'
-import { find, insert, move, parent, reveal, validate, copyNode } from './tree.ts'
+import { useProjectUpdates } from './useProjectUpdates.ts'
+import { remapPages, find, insert, move, parent, reveal, validate, copyNode } from './tree.ts'
 
 type Dialog =
   | 'welcome'
@@ -24,6 +25,7 @@ export type Studio = ReturnType<typeof useStudio>
 export function useStudio() {
   const [desktop, setDesktop] = useState(false)
   const [pack, setPack] = useState<Pack>()
+  const [conflict, setConflict] = useState<Pack>()
   const [entries, list] = useState<Entry[]>([])
   const [current, set] = useState<Snapshot>()
   const [dialog, open] = useState<Dialog>()
@@ -41,7 +43,31 @@ export function useStudio() {
   const theme = current?.theme
   const dirty = theme !== pack?.layout
   const node = theme && (find(theme.root, current!.id) || theme.root)
+  function applyUpdate(next: Pack) {
+    if (!current || pack?.key !== next.key) return
+    const { layout } = next
+    commit(layout, find(layout.root, current.id) ? current.id : layout.root.id)
+    setPages((pages) => remapPages(current.theme.root, layout.root, pages))
+    setPack(next)
+    setConflict(undefined)
+    list((items) => items.map((e) => (e.key === next.key ? { ...e, id: layout.id, name: layout.name } : e)))
+    notify('Updated from CLI')
+  }
+  const refreshing = useProjectUpdates(
+    desktop ? pack?.key : undefined,
+    busy || dialog === 'json',
+    (next) => {
+      if (!pack || next.key !== pack.key) return
+      const layoutChanged = next.revision !== pack.revision
+      if (layoutChanged && !dirty) return applyUpdate(next)
+      // An upload can replace a built-in icon without changing the asset list or layout revision.
+      setPack({ ...pack, assets: next.assets })
+      setConflict(layoutChanged ? next : undefined)
+    },
+    fail,
+  )
   function activate(next: Pack) {
+    setConflict(undefined)
     const previous = localStorage.getItem('recentList')?.split(',') ?? []
     localStorage.setItem(
       'recentList',
@@ -93,6 +119,7 @@ export function useStudio() {
     if (pack?.key === key) {
       open(undefined)
       setPack(undefined)
+      setConflict(undefined)
       set(undefined)
       localStorage.removeItem('recent')
       history.current = { past: [], future: [] }
@@ -128,10 +155,10 @@ export function useStudio() {
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
   useEffect(() => {
-    if (!dirty || busy || pauseAutosave || error) return
+    if (!dirty || busy || pauseAutosave || error || conflict || refreshing) return
     const timer = setTimeout(() => void run(save), 900)
     return () => clearTimeout(timer)
-  }, [theme, dirty, busy, pauseAutosave, error, pack])
+  }, [theme, dirty, busy, pauseAutosave, error, pack, conflict, refreshing])
   useEffect(() => {
     if (!notice) return
     const id = setTimeout(() => notify(''), 4000)
@@ -162,10 +189,14 @@ export function useStudio() {
     if (!value || !current) return
     ;(redo ? past : future).push(current)
     set(value)
-    setPages((p) => ({ ...p, ...reveal(value.theme.root, value.id) }))
+    setPages((p) => ({
+      ...remapPages(current.theme.root, value.theme.root, p),
+      ...reveal(value.theme.root, value.id),
+    }))
   }
   async function save() {
     if (!theme || !pack) return
+    if (conflict) throw Error('Save a copy or load the CLI changes before continuing.')
     if (dirty) {
       const result = await api<{ revision: string }>(
         'packs/' + pack.key,
@@ -222,7 +253,7 @@ export function useStudio() {
       const k = e.key.toLowerCase()
       if (mod && k === 's') {
         e.preventDefault()
-        void run(save)
+        if (!conflict) void run(save)
         return
       }
       if ((e.target as HTMLElement).matches('input,textarea,select')) return
@@ -274,6 +305,13 @@ export function useStudio() {
     switchProject: (task: () => Promise<unknown>) => run(task, 'switching'),
     run,
     dirty,
+    conflict: !!conflict,
+    refreshing,
+    loadChanges: () => {
+      if (!conflict || busy || refreshing) return
+      fail('')
+      applyUpdate(conflict)
+    },
     save,
     theme,
     node,

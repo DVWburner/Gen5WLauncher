@@ -1,10 +1,12 @@
 import { app, BrowserWindow, dialog, protocol, session, shell } from 'electron'
 import { createHash } from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { DesktopOptions } from '../backend/app.ts'
 import { registerCli } from '../backend/cli-socket.ts'
 import { runCli } from '../backend/cli.ts'
+import { workspaceKey } from '../shared/model.ts'
 
 const origin = 'studio://app'
 protocol.registerSchemesAsPrivileged([
@@ -45,7 +47,10 @@ async function registerStudio(win: BrowserWindow, profile: Electron.Session) {
     ([, code]) =>
       "'sha256-" + createHash('sha256').update(code.replace(/\r\n?/g, '\n')).digest('base64') + "'",
   )
-  await registerCli(studio, app.getPath('userData'), process.argv.includes('--enable-cli'))
+  const changes = new EventEmitter()
+  await registerCli(studio, app.getPath('userData'), process.argv.includes('--enable-cli'), (key) =>
+    changes.emit(key),
+  )
   profile.protocol.handle('studio', async (request) => {
     const { host, pathname, search } = new URL(request.url)
     const source = request.headers.get('origin')
@@ -71,6 +76,25 @@ async function registerStudio(win: BrowserWindow, profile: Electron.Session) {
       })
     if (!pathname.startsWith('/api/') || !['GET', 'POST', 'PUT', 'DELETE'].includes(method))
       return new Response(null, { status: 404 })
+    const key = /^\/api\/packs\/([^/]+)\/events$/.exec(pathname)?.[1]
+    if (method === 'GET' && key && workspaceKey.test(key)) {
+      let invalidate: () => void
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          invalidate = () => {
+            if ((controller.desiredSize ?? 0) > 0) controller.enqueue(Buffer.from('data: changed\n\n'))
+          }
+          changes.on(key, invalidate)
+          invalidate()
+        },
+        cancel() {
+          changes.off(key, invalidate)
+        },
+      })
+      return new Response(body, {
+        headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-store' },
+      })
+    }
     const headers: Record<string, string> = {}
     for (const key of ['content-type', 'authorization']) {
       const value = request.headers.get(key)
