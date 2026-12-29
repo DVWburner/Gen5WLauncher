@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.6.8 — 2026-12-29
+
+### Bluetooth Audio Controls Fix (PR #19 — thanks `@GornyAlex`)
+- **Direct Gen5W Bluetooth AVRCP Transport (`Gen5wBluetooth`, `NowPlayingController`, `AndroidManifest.xml`):**
+  - Routes `media_play_pause`, `media_next`, and `media_prev` directly through Broadcom AVRCP (`IBluetoothAvrcpController`) with OEM `ModeManager` fallback so Bluetooth audio play/pause and track skipping work reliably on Gen5W head units.
+  - Added `android.permission.BLUETOOTH` permission, cached unavailable service fallbacks, and locked down behavior with `Gen5wBluetoothTest` and `BluetoothControlsTest`.
+
+### FM/HD Radio & SiriusXM Logos, Preset Navigation & Radio Mute (PR #15 — thanks `@GornyAlex`)
+- **Station Logos, HD/SXM Metadata & Preset Stepping (`RadioArtwork`, `HdFeed`, `SxmFeed`, `Station`, `SatellitePresets`, `NowPlayingController`, `AndroidManifest.xml`):**
+  - Displays FM/HD Radio and SiriusXM station artwork (including USB/head-unit logo sources with canonical-path symlink checks and recycled-bitmap guards), adds `com.hkmc.permission.ACCESS_RADIO`, enables preset next/prev navigation on radio/SXM sources, and adds the `sxm_info` Radio/SiriusXM diagnostic dialog action.
+  - Keeps OEM radio interfaces (`stubs/com/hkmc/media/*`) strictly compile-only so zero `com/hkmc/` classes ever ship in `Gen5WLauncher.apk`.
+- **Radio Mute Toggle & Live Speaker/Mute Glyphs (`UserMute`, `RadioAudio`, `RadioLevel`, `DirectCarServiceBridge`, `TelemetryModel`, `LayoutEngine`):**
+  - Turns media play/pause buttons into a live **Mute / Unmute** control with Day/Night-aware speaker glyphs on radio/SXM sources, backed by `radio_user_mute` (OEM user-mute service with lock-free `RadioLevel` volume-drop fallback) and `audio.muted` telemetry.
+
+### Quiet Mode Per-Driver Fader Fallback (PR #21 — thanks `@GornyAlex`)
+- **Car Controls & Preset Quiet Mode (`QuietFader`, `QuietModeController`, `CarControlOverlayDialog`, `MainActivity`):**
+  - Preserves stock OEM Rear Care / Quiet Mode when present and falls back automatically to a per-driver fader-based Quiet Mode via `MicomAudioManager` (`setFadeBalance`) with verified 1-step polling, saved fader restore, and a dedicated Audio Quiet Mode toggle in the Car Controls overlay (`QuietTest`).
+
+### Per-Driver Phone Projection Full-Screen Toggle (PR #20 — thanks `@GornyAlex`)
+- **Android Auto / CarPlay Split-Screen Switch (`ProjectionState`, `ProjectionWidth`, `ProjectionSwitch`, `ProjectionWidthDialog`, `SwitcherOverlayDialog`, `DirectCarServiceBridge`, `HomeSwitcher`):**
+  - Adds a per-driver Phone Projection full-screen / split-screen toggle inside the Home Switcher overlay for supported Gen5W split-screen units (`ro.device.splitscreen=left_right`).
+  - Enforces a **fail-closed PARK + stationary safety guard** on `projection_width` writes (read-only status works anytime; toggling refuses with zero writes while unparked, moving, or gear unknown, preventing mid-drive `HKMC_DiPO` CarPlay teardown) with full rollback protection (`ProjectionWidthTest`, `ProjectionSwitchTest`).
+
+### Custom Clock Format & Speed-Linked Animation Rate (Resolves Issue #16 — thanks `@jkolton`)
+- **Custom `SimpleDateFormat` & Uppercase Clocks (`ClockFormatter`, `WidgetSpec`, `LayoutEngine`):**
+  - Added `clockFormat` (with `format` alias) and `clockUppercase` (with `uppercase` alias) on `clock` widgets, supporting single-line custom date/time patterns with safe `h:mm a` fallback on invalid patterns and live seconds ticking (`ClockAndAnimSpeedTest`).
+- **Telemetry Speed-Linked `bgAnimAsset` FPS (`AnimSpeedSpec`, `BackgroundSpec`, `WidgetStyle`, `LayoutNode`, `AnimatedMediaLayer`, `BackgroundHostView`, `InteractiveCardFrame`, `LayoutEngine`, `TelemetryModel`):**
+  - Added `animSpeedKey`, `animMinFps`, `animMaxFps`, and `animSpeedRange` on theme backgrounds, cards/panels (including `"day"` overrides), and frame-sequence `animIcon` widgets, linearly scaling playback rate (`0..30` FPS, pausing cleanly on the current frame at `<= 0.05` FPS) with automatic `speed`/`car.speed`/`speed_mph`/`speed_kmh` unit handling.
+- **Gen5W Studio (Windows & macOS — `v0.6.8`) & AI Theme Context Parity (`ClockFormatHelper`, `ThemePackModels`, `ThemePackageService`, `StudioCanvasControl`, `MainWindow`, `PresetCatalog`, `AiThemeContextBuilder`, `WhatsNewTracker`):**
+  - Added matching Clock Format / Uppercase & Speed-Linked Animation FPS inspector controls and live canvas preview across both Windows (WPF) and macOS (Avalonia), added the `sxm_info` action preset, synced **AI Context** JSON examples, and refreshed **What's New** highlights.
+
+---
+
 ## v0.6.7 — 2026-12-29
 
 ### Embedded Live Map Widget (`live_map`), Smooth Swiping & Upgrade Migration

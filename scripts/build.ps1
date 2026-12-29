@@ -14,7 +14,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.Drawing
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Version = "0.6.7"
+$Version = "0.6.8"
 $ArtifactPrefix = "gen5w-launcher"
 $NemesisPkgId = "gen5w.launcher"
 if ($Version -notmatch '^\d+(\.\d+)+$') {
@@ -59,7 +59,8 @@ $BadHmgRefs = Get-ChildItem -Path @(
     (Join-Path $Root "shared\java"),
     (Join-Path $Root "stubs"),
     (Join-Path $Root "aamap\java"),
-    (Join-Path $Root "tests\host")
+    (Join-Path $Root "tests"),
+    (Join-Path $Root "simulation")
 ) -Recurse -Filter "*.java" | Select-String -Pattern '\bhmgapi\.(client|engine)\b'
 if ($BadHmgRefs) {
     $badList = ($BadHmgRefs | ForEach-Object { "$($_.Path):$($_.LineNumber): $($_.Line.Trim())" }) -join "`n  "
@@ -1090,10 +1091,37 @@ Invoke-Checked $Javac (@(
     "-d", $HostTestDir
 ) + $HostTestSrcs) "Compile host unit test suites"
 
-Invoke-Checked $Java @("-cp", $HostTestDir, "ThemeStoreHostTest") "Run ThemeStoreHostTest"
-Invoke-Checked $Java @("-cp", $HostTestDir, "com.gen5w.launcher.ipc.HybridEconomyTest") "Run HybridEconomyTest"
-Invoke-Checked $Java @("-cp", $HostTestDir, "VisibilityRuleEvaluatorTest") "Run VisibilityRuleEvaluatorTest"
-Invoke-Checked $Java @("-cp", $HostTestDir, "com.gen5w.launcher.ipc.IceEngineNormalizerTest") "Run IceEngineNormalizerTest"
+Invoke-Checked $Java @("-ea", "-cp", $HostTestDir, "ThemeStoreHostTest") "Run ThemeStoreHostTest"
+Invoke-Checked $Java @("-ea", "-cp", $HostTestDir, "com.gen5w.launcher.ipc.HybridEconomyTest") "Run HybridEconomyTest"
+Invoke-Checked $Java @("-ea", "-cp", $HostTestDir, "VisibilityRuleEvaluatorTest") "Run VisibilityRuleEvaluatorTest"
+Invoke-Checked $Java @("-ea", "-cp", $HostTestDir, "com.gen5w.launcher.ipc.IceEngineNormalizerTest") "Run IceEngineNormalizerTest"
+Invoke-Checked $Java @("-ea", "-cp", $HostTestDir, "ClockAndAnimSpeedTest") "Run ClockAndAnimSpeedTest"
+
+# 10a. Run Quiet Mode & Phone Projection host unit test suites
+$QuietTestDir = Join-Path $BuildDir "quiet-test-classes"
+New-Item -ItemType Directory -Force -Path $QuietTestDir | Out-Null
+Invoke-Checked $Javac @(
+    "--release", "8", "-encoding", "UTF-8", "-Xlint:-options", "-nowarn",
+    "-d", $QuietTestDir,
+    (Join-Path $Root "app\java\com\gen5w\launcher\ipc\QuietFader.java"),
+    (Join-Path $Root "tests\quiet\QuietTest.java")
+) "Compile Quiet Mode host test"
+Invoke-Checked $Java @("-ea", "-cp", $QuietTestDir, "QuietTest") "Run QuietTest"
+
+$ProjectionTestDir = Join-Path $BuildDir "projection-test-classes"
+New-Item -ItemType Directory -Force -Path $ProjectionTestDir | Out-Null
+$ProjectionTestSrcs = @(
+    (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\DriverProfileNormalizer.java"),
+    (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\ProjectionState.java"),
+    (Join-Path $Root "app\java\com\gen5w\launcher\ProjectionSwitch.java"),
+    (Join-Path $Root "svc\java\com\gen5w\launcher\svc\ProjectionWidth.java")
+) + @(Get-ChildItem (Join-Path $Root "tests\projection") -Filter "*.java" | Select-Object -ExpandProperty FullName)
+Invoke-Checked $Javac (@(
+    "--release", "8", "-encoding", "UTF-8", "-Xlint:-options", "-nowarn",
+    "-d", $ProjectionTestDir
+) + $ProjectionTestSrcs) "Compile Phone Projection host tests"
+Invoke-Checked $Java @("-ea", "-cp", $ProjectionTestDir, "com.gen5w.launcher.svc.ProjectionWidthTest") "Run ProjectionWidthTest"
+Invoke-Checked $Java @("-ea", "-cp", $ProjectionTestDir, "com.gen5w.launcher.ProjectionSwitchTest") "Run ProjectionSwitchTest"
 
 # 10b. Run Radio, UserMute, RadioLevel & Bluetooth host simulation test suites
 $MediaSimDir = Join-Path $BuildDir "media-sim-classes"
