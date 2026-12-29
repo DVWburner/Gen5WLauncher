@@ -137,7 +137,13 @@
                     <TextBlock x:Name="TempReadout" Text="68°F" Width="38" Foreground="#FF34D399" FontWeight="Bold" VerticalAlignment="Center" />
                     <CheckBox x:Name="ChargingCheck" Content="Chg" ToolTip="Charging Active" Foreground="#FF34D399" VerticalAlignment="Center" Margin="4,0,6,0" Checked="OnSimChanged" Unchecked="OnSimChanged" />
                     <CheckBox x:Name="ParkCheck" Content="Park" Foreground="#FFF1F5F9" IsChecked="True" VerticalAlignment="Center" Margin="0,0,6,0" Checked="OnSimChanged" Unchecked="OnSimChanged" />
-                    <CheckBox x:Name="MediaPlayCheck" Content="Media" ToolTip="Simulate Now Playing active track + album art" Foreground="#FF93C5FD" IsChecked="True" VerticalAlignment="Center" Checked="OnSimChanged" Unchecked="OnSimChanged" />
+                    <CheckBox x:Name="MediaPlayCheck" Content="Media" ToolTip="Simulate Now Playing active track + album art" Foreground="#FF93C5FD" IsChecked="True" VerticalAlignment="Center" Margin="0,0,8,0" Checked="OnSimChanged" Unchecked="OnSimChanged" />
+                    <CheckBox x:Name="DayModeCheck" Content="Day" ToolTip="Preview Daytime theme look (applies day, background.day, and day map color matrices live)" Foreground="#FFFBBF24" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" Checked="OnSimChanged" Unchecked="OnSimChanged" />
+                    <ComboBox x:Name="SimMapSourceCombo" Width="130" SelectedIndex="0" VerticalAlignment="Center" ToolTip="Simulate active Live Map source (drives map.active, map.source, live_map preview &amp; visibleWhen rules)" SelectionChanged="OnSimMapSourceChanged">
+                        <ComboBoxItem Content="Map: Phone (AA)" Tag="phone" />
+                        <ComboBoxItem Content="Map: Car Nav" Tag="car" />
+                        <ComboBoxItem Content="Map: Off" Tag="none" />
+                    </ComboBox>
                 </StackPanel>
             </WrapPanel>
         </Border>
@@ -208,6 +214,7 @@
                             <Button Content="+ EV Hero" Background="#FF0D3B4C" BorderBrush="#FF0284C7" Click="OnAddPresetEvHeroClick" />
                             <Button Content="+ Tile" Background="#FF0D3B4C" BorderBrush="#FF0284C7" Click="OnAddPresetTileClick" />
                             <Button Content="+ Pill" Background="#FF0D3B4C" BorderBrush="#FF0284C7" Click="OnAddPresetPillClick" />
+                            <Button Content="+ Live Map" ToolTip="Add a Live Map widget (Phone AA / Car OEM Nav with fallback image, tint &amp; mask)" Background="#FF0D3B4C" BorderBrush="#FF0284C7" Click="OnAddLiveMapClick" />
                             <Button Content="+ Now Playing" ToolTip="Add editable Now Playing card (album art, title/artist, progress bar &amp; transport buttons)" Background="#FF1E294B" BorderBrush="#FF60A5FA" Click="OnAddPresetNowPlayingCardClick" />
                             <Button Content="+ Mini Player" ToolTip="Add compact horizontal Now Playing bar (break apart or customize any element)" Background="#FF1E294B" BorderBrush="#FF60A5FA" Click="OnAddPresetNowPlayingStripClick" />
                         </UniformGrid>
@@ -478,6 +485,89 @@
                                                 </ComboBox>
                                             </StackPanel>
                                         </Grid>
+                                    </StackPanel>
+
+                                    <!-- LIVE MAP SETTINGS (kind == live_map) -->
+                                    <StackPanel x:Name="LiveMapFieldsGroup" Visibility="Collapsed">
+                                        <TextBlock Text="Live Map Settings (Phone AA &amp; Car Nav)" FontWeight="Bold" Foreground="#FF7DD3FC" Margin="0,12,0,2" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,4,0">
+                                                <TextBlock Text="Map Source" Style="{StaticResource FieldLabel}" />
+                                                <ComboBox x:Name="MapSourceCombo" SelectionChanged="OnInspectorComboChanged">
+                                                    <ComboBoxItem Content="Auto (Phone &#x2192; Car)" Tag="" />
+                                                    <ComboBoxItem Content="Car Nav Only" Tag="car" />
+                                                    <ComboBoxItem Content="Phone AA Only" Tag="phone" />
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Margin="4,0,0,0">
+                                                <TextBlock Text="Fallback Scale" Style="{StaticResource FieldLabel}" />
+                                                <ComboBox x:Name="MapFallbackScaleCombo" SelectionChanged="OnInspectorComboChanged">
+                                                    <ComboBoxItem Content="cover" Tag="cover" />
+                                                    <ComboBoxItem Content="fit" Tag="fit" />
+                                                </ComboBox>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <TextBlock Text="Fallback Image (shown cleanly inside fixed bounds when map is off)" Style="{StaticResource FieldLabel}" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBox x:Name="MapFallbackBox" Grid.Column="0" LostFocus="OnInspectorTextApplied" />
+                                            <Button Content="+ Img" Grid.Column="1" Click="OnImportMapFallbackClick" />
+                                            <Button Content="Clr" Grid.Column="2" Click="OnClearMapFallbackClick" />
+                                        </Grid>
+
+                                        <TextBlock Text="Map Alpha Mask PNG (mapMask — fades map edges smoothly)" Style="{StaticResource FieldLabel}" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBox x:Name="MapMaskBox" Grid.Column="0" LostFocus="OnInspectorTextApplied" />
+                                            <Button Content="+ PNG" Grid.Column="1" Click="OnImportMapMaskClick" />
+                                            <Button Content="Clr" Grid.Column="2" Click="OnClearMapMaskClick" />
+                                        </Grid>
+
+                                        <TextBlock Text="Car Map Mask PNG (mapMaskCar — optional override for Car Nav)" Style="{StaticResource FieldLabel}" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBox x:Name="MapMaskCarBox" Grid.Column="0" LostFocus="OnInspectorTextApplied" />
+                                            <Button Content="+ PNG" Grid.Column="1" Click="OnImportMapMaskCarClick" />
+                                            <Button Content="Clr" Grid.Column="2" Click="OnClearMapMaskCarClick" />
+                                        </Grid>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,4,0">
+                                                <TextBlock Text="Phone Night Tint" Style="{StaticResource FieldLabel}" />
+                                                <ComboBox x:Name="MapPhoneNightPresetCombo" SelectionChanged="OnMapTintPresetChanged" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Margin="4,0,0,0">
+                                                <TextBlock Text="Phone Day Tint" Style="{StaticResource FieldLabel}" />
+                                                <ComboBox x:Name="MapPhoneDayPresetCombo" SelectionChanged="OnMapTintPresetChanged" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,4,0">
+                                                <TextBlock Text="Car Night Tint" Style="{StaticResource FieldLabel}" />
+                                                <ComboBox x:Name="MapCarNightPresetCombo" SelectionChanged="OnMapTintPresetChanged" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Margin="4,0,0,0">
+                                                <TextBlock Text="Car Day Tint" Style="{StaticResource FieldLabel}" />
+                                                <ComboBox x:Name="MapCarDayPresetCombo" SelectionChanged="OnMapTintPresetChanged" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <Expander Header="Advanced: Custom 20-Float Color Matrices" Foreground="#FF94A3B8" FontSize="11" Margin="0,6,0,0">
+                                            <StackPanel Margin="0,4,0,0">
+                                                <TextBlock Text="phoneColorMatrix (20 floats, comma-separated)" Style="{StaticResource FieldLabel}" />
+                                                <TextBox x:Name="MapPhoneNightMatrixBox" FontSize="11" LostFocus="OnInspectorTextApplied" />
+                                                <TextBlock Text="phoneDayColorMatrix (20 floats)" Style="{StaticResource FieldLabel}" />
+                                                <TextBox x:Name="MapPhoneDayMatrixBox" FontSize="11" LostFocus="OnInspectorTextApplied" />
+                                                <TextBlock Text="carColorMatrix (20 floats)" Style="{StaticResource FieldLabel}" />
+                                                <TextBox x:Name="MapCarNightMatrixBox" FontSize="11" LostFocus="OnInspectorTextApplied" />
+                                                <TextBlock Text="carDayColorMatrix (20 floats)" Style="{StaticResource FieldLabel}" />
+                                                <TextBox x:Name="MapCarDayMatrixBox" FontSize="11" LostFocus="OnInspectorTextApplied" />
+                                            </StackPanel>
+                                        </Expander>
                                     </StackPanel>
                                 </StackPanel>
 
@@ -758,6 +848,44 @@
                                     </Grid>
                                     <CheckBox x:Name="TransparentCheck" Content="Transparent Container (No Card Fill)" Foreground="#FFCBD5E1" Margin="0,8,0,8" Checked="OnInspectorCheckChanged" Unchecked="OnInspectorCheckChanged" />
                                 </StackPanel>
+
+                                <!-- DAY MODE OVERRIDE (OPTIONAL — IN-PLACE DAY/NIGHT THEMING) -->
+                                <Border x:Name="DayOverrideFieldsGroup" Background="#FF111C2E" BorderBrush="#FF334E73" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,4,0,6" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,2">
+                                            <Button DockPanel.Dock="Right" Content="Clear Day" Padding="6,2" FontSize="11" Click="OnClearNodeDayClick" />
+                                            <TextBlock Text="Day Mode Override (Optional)" FontWeight="Bold" Foreground="#FFFBBF24" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,4,0">
+                                                <TextBlock Text="Day Bg Color" Style="{StaticResource FieldLabel}" />
+                                                <TextBox x:Name="DayBgColorBox" Style="{StaticResource ColorTextBoxStyle}" LostFocus="OnInspectorTextApplied" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Margin="4,0,0,0">
+                                                <TextBlock Text="Day Text Color" Style="{StaticResource FieldLabel}" />
+                                                <TextBox x:Name="DayTextColorBox" Style="{StaticResource ColorTextBoxStyle}" LostFocus="OnInspectorTextApplied" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,4,0">
+                                                <TextBlock Text="Day Border Color" Style="{StaticResource FieldLabel}" />
+                                                <TextBox x:Name="DayBorderColorBox" Style="{StaticResource ColorTextBoxStyle}" LostFocus="OnInspectorTextApplied" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Margin="4,0,0,0">
+                                                <TextBlock Text="Day Accent Color" Style="{StaticResource FieldLabel}" />
+                                                <TextBox x:Name="DayAccentColorBox" Style="{StaticResource ColorTextBoxStyle}" LostFocus="OnInspectorTextApplied" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock x:Name="DayImageLabel" Text="Day Image / Card Bg" Style="{StaticResource FieldLabel}" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBox x:Name="DayImageBox" Grid.Column="0" LostFocus="OnInspectorTextApplied" />
+                                            <Button Grid.Column="1" Content="+ Img" Click="OnImportNodeDayImageClick" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
                                 <Button Content="Apply Property Edits" Background="#FF0E4A6F" BorderBrush="#FF38BDF8" Margin="0,8,0,12" Click="OnApplyInspectorButtonClick" />
                             </StackPanel>
                         </ScrollViewer>
@@ -857,6 +985,31 @@
                                     <StackPanel Grid.Column="1" Margin="4,0,0,0"><TextBlock Text="Media Dim Scrim" Style="{StaticResource FieldLabel}" /><TextBox x:Name="BgDimBox" Style="{StaticResource ColorTextBoxStyle}" LostFocus="OnThemeMetaApplied" /></StackPanel>
                                 </Grid>
                                 <Button Content="Import Static Wallpaper Image (.png / .jpg)..." Margin="0,10,0,4" Click="OnImportWallpaperClick" />
+
+                                <Border Background="#FF111C2E" BorderBrush="#FF334E73" BorderThickness="1" CornerRadius="8" Padding="9" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,2">
+                                            <Button DockPanel.Dock="Right" Content="Clear Day" Padding="6,2" FontSize="11" Click="OnClearBgDayClick" />
+                                            <TextBlock Text="Day Mode Backdrop Override (Optional)" FontWeight="Bold" Foreground="#FFFBBF24" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,4,0"><TextBlock Text="Day Primary" Style="{StaticResource FieldLabel}" /><TextBox x:Name="BgDayPrimaryBox" Style="{StaticResource ColorTextBoxStyle}" LostFocus="OnThemeMetaApplied" /></StackPanel>
+                                            <StackPanel Grid.Column="1" Margin="4,0,0,0"><TextBlock Text="Day Secondary" Style="{StaticResource FieldLabel}" /><TextBox x:Name="BgDaySecondaryBox" Style="{StaticResource ColorTextBoxStyle}" LostFocus="OnThemeMetaApplied" /></StackPanel>
+                                        </Grid>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,4,0"><TextBlock Text="Day Accent" Style="{StaticResource FieldLabel}" /><TextBox x:Name="BgDayAccentBox" Style="{StaticResource ColorTextBoxStyle}" LostFocus="OnThemeMetaApplied" /></StackPanel>
+                                            <StackPanel Grid.Column="1" Margin="4,0,0,0"><TextBlock Text="Day Dim Scrim" Style="{StaticResource FieldLabel}" /><TextBox x:Name="BgDayDimBox" Style="{StaticResource ColorTextBoxStyle}" LostFocus="OnThemeMetaApplied" /></StackPanel>
+                                        </Grid>
+                                        <TextBlock Text="Day Wallpaper / Frames Asset" Style="{StaticResource FieldLabel}" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBox x:Name="BgDayBitmapBox" Grid.Column="0" LostFocus="OnThemeMetaApplied" />
+                                            <Button Grid.Column="1" Content="+ Day Img" Click="OnImportDayWallpaperClick" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
 
                                 <Border Background="#FF162235" BorderBrush="#FF263B59" BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,12,0,0">
                                     <StackPanel>

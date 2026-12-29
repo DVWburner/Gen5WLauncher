@@ -90,6 +90,7 @@ public static class ThemePackageService
         return rawBytes;
     }
 
+    // NOTE: "live_map" is intentionally excluded so its fallback bitmapAsset / icon are preserved & bundled.
     private static readonly HashSet<string> NonIconWidgetKinds = new(StringComparer.OrdinalIgnoreCase)
     {
         "spacer", "divider", "text", "sensor", "label", "progress_bar",
@@ -131,6 +132,7 @@ public static class ThemePackageService
         if (pack.Background != null)
         {
             string bgType = (pack.Background.Type ?? "animated_aurora").Trim().ToLowerInvariant();
+            var bgDay = pack.Background.Day;
             switch (bgType)
             {
                 case "bitmap":
@@ -138,6 +140,12 @@ public static class ThemePackageService
                     pack.Background.FramesDir = null;
                     pack.Background.GifAsset = null;
                     pack.Background.VideoAsset = null;
+                    if (bgDay != null)
+                    {
+                        bgDay.FramesDir = null;
+                        bgDay.GifAsset = null;
+                        bgDay.VideoAsset = null;
+                    }
                     break;
 
                 case "animated_frames":
@@ -147,6 +155,12 @@ public static class ThemePackageService
                     pack.Background.BitmapAsset = null;
                     pack.Background.GifAsset = null;
                     pack.Background.VideoAsset = null;
+                    if (bgDay != null)
+                    {
+                        bgDay.BitmapAsset = null;
+                        bgDay.GifAsset = null;
+                        bgDay.VideoAsset = null;
+                    }
                     break;
 
                 case "animated_gif":
@@ -155,12 +169,25 @@ public static class ThemePackageService
                     pack.Background.VideoAsset = null;
                     if (!string.IsNullOrWhiteSpace(pack.Background.GifAsset))
                         pack.Background.FramesDir = null;
+                    if (bgDay != null)
+                    {
+                        bgDay.BitmapAsset = null;
+                        bgDay.VideoAsset = null;
+                        if (!string.IsNullOrWhiteSpace(bgDay.GifAsset))
+                            bgDay.FramesDir = null;
+                    }
                     break;
 
                 case "video":
                     pack.Background.GifAsset = null;
                     if (!string.IsNullOrWhiteSpace(pack.Background.VideoAsset))
                         pack.Background.FramesDir = null;
+                    if (bgDay != null)
+                    {
+                        bgDay.GifAsset = null;
+                        if (!string.IsNullOrWhiteSpace(bgDay.VideoAsset))
+                            bgDay.FramesDir = null;
+                    }
                     break;
 
                 default:
@@ -169,7 +196,20 @@ public static class ThemePackageService
                     pack.Background.FramesDir = null;
                     pack.Background.GifAsset = null;
                     pack.Background.VideoAsset = null;
+                    if (bgDay != null)
+                    {
+                        bgDay.BitmapAsset = null;
+                        bgDay.FramesDir = null;
+                        bgDay.GifAsset = null;
+                        bgDay.VideoAsset = null;
+                    }
                     break;
+            }
+
+            if (bgDay != null)
+            {
+                bgDay.NormalizeAliases();
+                if (bgDay.IsEmpty) pack.Background.Day = null;
             }
         }
 
@@ -184,6 +224,26 @@ public static class ThemePackageService
             node.Icon = null;
             node.BitmapAsset = null;
             node.AnimIcon = null;
+            if (node.Day != null)
+            {
+                node.Day.Icon = null;
+                node.Day.BitmapAsset = null;
+            }
+        }
+
+        if (node.IsPanel || !string.Equals(node.Kind, "live_map", StringComparison.OrdinalIgnoreCase))
+        {
+            node.MapSource = null;
+        }
+        else if (string.Equals(node.MapSource, "auto", StringComparison.OrdinalIgnoreCase))
+        {
+            node.MapSource = null;
+        }
+
+        if (node.Day != null)
+        {
+            node.Day.Normalize();
+            if (node.Day.IsEmpty) node.Day = null;
         }
 
         if (node.Children != null)
@@ -272,11 +332,13 @@ public static class ThemePackageService
         if (normalized.Background != null)
         {
             string bgType = (normalized.Background.Type ?? "animated_aurora").Trim().ToLowerInvariant();
+            var bgDay = normalized.Background.Day;
             switch (bgType)
             {
                 case "bitmap":
                 case "image":
                     AddFileRef(normalized.Background.BitmapAsset);
+                    AddFileRef(bgDay?.BitmapAsset);
                     break;
 
                 case "animated_frames":
@@ -284,6 +346,7 @@ public static class ThemePackageService
                 case "frame_loop":
                 case "sequence":
                     AddMediaOrFramesRef(normalized.Background.FramesDir);
+                    AddMediaOrFramesRef(bgDay?.FramesDir);
                     break;
 
                 case "animated_gif":
@@ -291,6 +354,12 @@ public static class ThemePackageService
                     AddMediaOrFramesRef(!string.IsNullOrWhiteSpace(normalized.Background.GifAsset)
                         ? normalized.Background.GifAsset
                         : normalized.Background.FramesDir);
+                    if (bgDay != null)
+                    {
+                        AddMediaOrFramesRef(!string.IsNullOrWhiteSpace(bgDay.GifAsset)
+                            ? bgDay.GifAsset
+                            : bgDay.FramesDir);
+                    }
                     break;
 
                 case "video":
@@ -298,6 +367,13 @@ public static class ThemePackageService
                         ? normalized.Background.VideoAsset
                         : normalized.Background.FramesDir);
                     AddFileRef(normalized.Background.BitmapAsset);
+                    if (bgDay != null)
+                    {
+                        AddMediaOrFramesRef(!string.IsNullOrWhiteSpace(bgDay.VideoAsset)
+                            ? bgDay.VideoAsset
+                            : bgDay.FramesDir);
+                        AddFileRef(bgDay.BitmapAsset);
+                    }
                     break;
             }
         }
@@ -308,14 +384,27 @@ public static class ThemePackageService
 
             AddFileRef(node.Style?.BgBitmapAsset);
             AddMediaOrFramesRef(node.Style?.BgAnimAsset);
+            AddFileRef(node.Style?.MapMask);
+            AddFileRef(node.Style?.MapMaskCar);
             AddFontRef(node.Style?.FontFamily);
             AddFontRef(node.Indicator?.FontFamily);
+
+            if (node.Day?.Style != null)
+            {
+                AddFileRef(node.Day.Style.BgBitmapAsset);
+                AddMediaOrFramesRef(node.Day.Style.BgAnimAsset);
+                AddFileRef(node.Day.Style.MapMask);
+                AddFileRef(node.Day.Style.MapMaskCar);
+                AddFontRef(node.Day.Style.FontFamily);
+            }
 
             if (!node.IsPanel && !IsNonIconWidgetKind(node.Kind))
             {
                 AddMediaOrFramesRef(node.AnimIcon);
                 AddFileRef(node.BitmapAsset);
                 AddFileRef(node.Icon);
+                AddFileRef(node.Day?.BitmapAsset);
+                AddFileRef(node.Day?.Icon);
             }
 
             if (node.Children != null)
