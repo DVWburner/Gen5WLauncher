@@ -32,7 +32,7 @@ import java.util.Set;
 public final class VisibilityRuleEvaluator {
     private static final double EPSILON_EQ = 1e-6;
     private static final double EPSILON_ZERO = 1e-9;
-    private static final int MAX_EXPRESSION_LENGTH = 512;
+    private static final int MAX_EXPRESSION_LENGTH = 2048;
     private static final int MAX_DEPTH = 32;
 
     private VisibilityRuleEvaluator() {
@@ -231,7 +231,12 @@ public final class VisibilityRuleEvaluator {
                     || "fault".equals(ident)
                     || "lo".equals(ident)
                     || "hi".equals(ident)
-                    || "auto".equals(ident);
+                    || "auto".equals(ident)
+                    || "day".equals(ident)
+                    || "night".equals(ident)
+                    || "phone".equals(ident)
+                    || "car".equals(ident)
+                    || "none".equals(ident);
         }
         return "PARK".equals(upper)
                 || "DRIVE".equals(upper)
@@ -262,7 +267,12 @@ public final class VisibilityRuleEvaluator {
                 || "NORMAL".equals(upper)
                 || "SPORT".equals(upper)
                 || "ECO".equals(upper)
-                || "N".equals(upper);
+                || "N".equals(upper)
+                || "DAY".equals(upper)
+                || "NIGHT".equals(upper)
+                || "PHONE".equals(upper)
+                || "CAR".equals(upper)
+                || "NONE".equals(upper);
     }
 
     static boolean isUnavailableToken(String s) {

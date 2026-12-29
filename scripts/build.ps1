@@ -496,6 +496,21 @@ if ($XmlDump -notmatch "0x0101040f.*0xffffffff") {
 if ($XmlDump -notmatch "android\.intent\.category\.HOME") {
     throw "Verification failed: android.intent.category.HOME missing from AndroidManifest.xml"
 }
+if ($XmlDump -notmatch 'E:\s*activity\b[\s\S]*?android:name\(0x01010003\)="com\.android\.launcher3\.view\.Launcher"[\s\S]*?android\.intent\.category\.HOME') {
+    throw "Verification failed: com.android.launcher3.view.Launcher must hold android.intent.category.HOME in compiled AndroidManifest.xml"
+}
+# Ensure the legacy .MainActivity activity-alias does NOT declare CATEGORY_HOME
+[xml]$ManifestXml = $ManifestRaw
+$nsMgr = New-Object System.Xml.XmlNamespaceManager($ManifestXml.NameTable)
+$nsMgr.AddNamespace("android", "http://schemas.android.com/apk/res/android")
+$launcherHomeNodes = $ManifestXml.SelectNodes("//activity[@android:name='com.android.launcher3.view.Launcher']/intent-filter/category[@android:name='android.intent.category.HOME']", $nsMgr)
+if ($null -eq $launcherHomeNodes -or $launcherHomeNodes.Count -lt 1) {
+    throw "Verification failed: app/AndroidManifest.xml must declare CATEGORY_HOME on com.android.launcher3.view.Launcher"
+}
+$aliasHomeNodes = $ManifestXml.SelectNodes("//activity-alias/intent-filter/category[@android:name='android.intent.category.HOME']", $nsMgr)
+if ($null -ne $aliasHomeNodes -and $aliasHomeNodes.Count -gt 0) {
+    throw "Verification failed: activity-alias must NOT declare CATEGORY_HOME"
+}
 if ($XmlDump -notmatch "ThemeManagerActivity") {
     throw "Verification failed: ThemeManagerActivity missing from AndroidManifest.xml"
 }
@@ -505,7 +520,7 @@ if ($XmlDump -notmatch "android\.permission\.INTERNET") {
 if ($XmlDump -notmatch "android\.intent\.category\.LAUNCHER") {
     throw "Verification failed: android.intent.category.LAUNCHER missing (required for NEMESIS launcher grid icon)"
 }
-Write-Host "ok  APK manifest: disableSS=true (0x0101040f), CATEGORY_HOME, CATEGORY_LAUNCHER, INTERNET, and ThemeManagerActivity present"
+Write-Host "ok  APK manifest: com.android.launcher3.view.Launcher holds CATEGORY_HOME, disableSS=true (0x0101040f), CATEGORY_LAUNCHER, INTERNET, and ThemeManagerActivity present"
 
 Invoke-Checked $Java @("-Xmx512M", "-jar", $ApkSignerJar, "verify", "--verbose", "--min-sdk-version", "19", $OutApk) "Verify APK v1 signature"
 
@@ -577,6 +592,7 @@ $HostTestSrcs = @(
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\HybridEconomy.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\IceEngineNormalizer.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\VisibilityRuleEvaluator.java"),
+    (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\CarLightDebouncer.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\UtilityModeSpec.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\WindowCommandSpec.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\StoreTlsHelper.java"),

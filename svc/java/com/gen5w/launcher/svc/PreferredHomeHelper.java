@@ -31,7 +31,24 @@ final class PreferredHomeHelper {
     static final ComponentName STOCK_HOME =
             new ComponentName("com.android.launcher3", "com.android.launcher3.view.Launcher");
     static final ComponentName CUSTOM_HOME =
+            new ComponentName("com.gen5w.launcher", "com.android.launcher3.view.Launcher");
+    static final ComponentName LEGACY_CUSTOM_HOME =
             new ComponentName("com.gen5w.launcher", "com.gen5w.launcher.MainActivity");
+
+    static boolean isAnyCustomHome(ComponentName cn) {
+        return CUSTOM_HOME.equals(cn) || LEGACY_CUSTOM_HOME.equals(cn);
+    }
+
+    static boolean isAnyCustomHome(String cn) {
+        if (cn == null) {
+            return false;
+        }
+        String trimmed = cn.trim();
+        return CUSTOM_HOME.flattenToString().equals(trimmed)
+                || CUSTOM_HOME.flattenToShortString().equals(trimmed)
+                || LEGACY_CUSTOM_HOME.flattenToString().equals(trimmed)
+                || LEGACY_CUSTOM_HOME.flattenToShortString().equals(trimmed);
+    }
 
     private static final int USER_OWNER = 0;
     private static final int MATCH_CATEGORY_EMPTY = IntentFilter.MATCH_CATEGORY_EMPTY; // 0x00100000
@@ -199,6 +216,33 @@ final class PreferredHomeHelper {
         return out.toArray(new ComponentName[out.size()]);
     }
 
+    boolean isHomeComponentRegistered(ComponentName target) {
+        if (target == null) {
+            return false;
+        }
+        ComponentName[] set = queryHomeSet(null);
+        for (ComponentName cn : set) {
+            if (target.equals(cn)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    boolean clearPackagePreferredActivities(String packageName) {
+        if (packageName == null || packageName.trim().isEmpty()) {
+            return false;
+        }
+        try {
+            Object service = ensurePm();
+            mClearPackagePreferredActivities.invoke(service, packageName.trim());
+            return true;
+        } catch (Throwable t) {
+            System.err.println("[HomeSwitcher] clearPackagePreferredActivities(" + packageName + ") failed: " + t);
+            return false;
+        }
+    }
+
     boolean setPreferredHome(ComponentName target) {
         if (target == null) {
             return false;
@@ -273,7 +317,7 @@ final class PreferredHomeHelper {
             }
             ComponentName after = resolveCurrentHome();
             boolean chooserReady = isResolverComponent(after)
-                    || (after != null && !STOCK_HOME.equals(after) && !CUSTOM_HOME.equals(after));
+                    || (after != null && !STOCK_HOME.equals(after) && !isAnyCustomHome(after));
             String msg = "clearHomePreferredActivities(before="
                     + (before == null ? "null" : before.flattenToShortString())
                     + ") -> resolved=" + (after == null ? "null" : after.flattenToShortString())

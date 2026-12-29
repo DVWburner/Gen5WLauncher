@@ -48,9 +48,15 @@ import java.util.Set;
  * Resolves and launches OEM automotive apps and side-loaded Android apps cleanly.
  */
 public final class AppLauncher {
-    private static final String SELF_HOME_COMPONENT = "com.gen5w.launcher/com.gen5w.launcher.MainActivity";
+    private static final String SELF_HOME_COMPONENT = "com.gen5w.launcher/com.android.launcher3.view.Launcher";
+    private static final String LEGACY_SELF_HOME_COMPONENT = "com.gen5w.launcher/com.gen5w.launcher.MainActivity";
     private static final Uri STOCK_ALL_MENU_URI =
             Uri.parse("content://com.hkmc.system.app.homesetting.provider/all_menu");
+
+    private static boolean isSelfHomeComponent(String componentKey) {
+        return SELF_HOME_COMPONENT.equals(componentKey)
+                || LEGACY_SELF_HOME_COMPONENT.equals(componentKey);
+    }
 
     public static final class AppEntry {
         public final String entryKey;
@@ -802,7 +808,7 @@ public final class AppLauncher {
             for (SwitcherClient.ModLauncherItem m : modEntries) {
                 if (m == null || m.packageName.isEmpty() || m.className.isEmpty()) continue;
                 String key = componentKey(m.packageName, m.className);
-                if (SELF_HOME_COMPONENT.equals(key)) continue;
+                if (isSelfHomeComponent(key)) continue;
                 modByComp.put(key, m);
             }
         }
@@ -884,7 +890,7 @@ public final class AppLauncher {
             for (ResolveInfo ri : resolved) {
                 if (ri.activityInfo == null) continue;
                 String key = componentKey(ri.activityInfo.packageName, ri.activityInfo.name);
-                if (SELF_HOME_COMPONENT.equals(key)) continue;
+                if (isSelfHomeComponent(key)) continue;
                 CharSequence cs = ri.loadLabel(pm);
                 String rawLabel = cs != null && cs.length() > 0 ? cs.toString() : ri.activityInfo.packageName;
                 String countKey = ri.activityInfo.packageName + "|" + rawLabel;
@@ -896,7 +902,7 @@ public final class AppLauncher {
                 String pkg = ri.activityInfo.packageName;
                 String cls = normalizeClassName(pkg, ri.activityInfo.name);
                 String key = componentKey(pkg, cls);
-                if (SELF_HOME_COMPONENT.equals(key) || allMap.containsKey(key)) {
+                if (isSelfHomeComponent(key) || allMap.containsKey(key)) {
                     continue;
                 }
                 CharSequence cs = ri.loadLabel(pm);
@@ -940,7 +946,7 @@ public final class AppLauncher {
         // Also ensure mod entries & installed StockMenuCatalog activities without CATEGORY_LAUNCHER appear in All Apps
         for (SwitcherClient.ModLauncherItem m : modByComp.values()) {
             String key = componentKey(m.packageName, m.className);
-            if (SELF_HOME_COMPONENT.equals(key) || allMap.containsKey(key)) continue;
+            if (isSelfHomeComponent(key) || allMap.containsKey(key)) continue;
             if (!isComponentPresent(pm, m.packageName, m.className)) continue;
             String label = !m.title.isEmpty() ? m.title : loadActivityLabel(pm, m.packageName, m.className, m.modId);
             String fullCls = normalizeClassName(m.packageName, m.className);
@@ -953,7 +959,7 @@ public final class AppLauncher {
             if (item.mode == StockMenuCatalog.Mode.BROADCAST || item.pkg.isEmpty() || item.cls.isEmpty()) continue;
             String fullCls = normalizeClassName(item.pkg, item.cls);
             String key = componentKey(item.pkg, fullCls);
-            if (SELF_HOME_COMPONENT.equals(key) || allMap.containsKey(key)) continue;
+            if (isSelfHomeComponent(key) || allMap.containsKey(key)) continue;
             if (!item.isTargetAvailable(pm)) continue;
             String label = stripArrowDetails(item.title);
             boolean isSpecial = isTopEcosystemEntry(label, item.pkg, fullCls, "");
@@ -1096,7 +1102,7 @@ public final class AppLauncher {
                     if (pkg.isEmpty() || "Empty view".equals(pkg) || cls.isEmpty()) continue;
                     String fullCls = normalizeClassName(pkg, cls);
                     String key = componentKey(pkg, fullCls);
-                    if (SELF_HOME_COMPONENT.equals(key) || stockMap.containsKey(key)) continue;
+                    if (isSelfHomeComponent(key) || stockMap.containsKey(key)) continue;
 
                     SwitcherClient.ModLauncherItem mod = modByComp.get(key);
                     if (mod != null) {
@@ -1193,7 +1199,7 @@ public final class AppLauncher {
             boolean preferSvg) {
         String fullCls = normalizeClassName(mod.packageName, mod.className);
         String key = componentKey(mod.packageName, fullCls);
-        if (SELF_HOME_COMPONENT.equals(key)) return;
+        if (isSelfHomeComponent(key)) return;
         if (!StockMenuCatalog.isPackageInstalled(pm, mod.packageName)) return;
         String label = !mod.title.isEmpty() ? mod.title : loadActivityLabel(pm, mod.packageName, fullCls, mod.modId);
         out.put(key, createConfiguredEntry(

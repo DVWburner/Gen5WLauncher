@@ -176,6 +176,9 @@ public final class TelemetryModel {
         if ("media_duration".equals(k)) return "media.duration";
         if ("media_progress".equals(k)) return "media.progress";
         if ("media_art".equals(k)) return "media.art";
+        if ("map_active".equals(k)) return "map.active";
+        if ("map_source".equals(k)) return "map.source";
+        if ("car_day_mode".equals(k)) return "car.day_mode";
         return k;
     }
 
@@ -184,7 +187,11 @@ public final class TelemetryModel {
         if (keys != null) {
             for (String raw : keys) {
                 String k = canonicalKey(raw);
-                if (!"gear_speed".equals(k) && !k.startsWith("media.") && VehicleQueryClient.isValidKey(k)) {
+                if (!"gear_speed".equals(k)
+                        && !k.startsWith("media.")
+                        && !k.startsWith("map.")
+                        && !"car.day_mode".equals(k)
+                        && VehicleQueryClient.isValidKey(k)) {
                     extraKeys.add(k);
                     if (k.startsWith("tyre.") && k.endsWith("_psi")) {
                         extraKeys.add(k.substring(0, k.length() - 4) + "_status");

@@ -1,6 +1,7 @@
 package com.gen5w.launcher;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
@@ -19,34 +20,41 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.android.launcher3.view.Launcher;
 import com.gen5w.launcher.action.AppLauncher;
 import com.gen5w.launcher.audio.SafeClickSoundPlayer;
 import com.gen5w.launcher.ipc.AppSearchMatcher;
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.ipc.NowPlayingNormalizer;
+import com.gen5w.launcher.ipc.CarLight;
 import com.gen5w.launcher.ipc.SwitcherClient;
 import com.gen5w.launcher.ipc.TelemetryModel;
 import com.gen5w.launcher.media.NowPlayingController;
 import com.gen5w.launcher.model.ActionSpec;
+import com.gen5w.launcher.model.BackgroundSpec;
 import com.gen5w.launcher.model.LayoutNode;
 import com.gen5w.launcher.model.ThemePack;
 import com.gen5w.launcher.model.WidgetSpec;
 import com.gen5w.launcher.render.AssetResolver;
 import com.gen5w.launcher.render.BackgroundHostView;
 import com.gen5w.launcher.render.LayoutEngine;
+import com.gen5w.launcher.render.LiveMapView;
 import com.gen5w.launcher.render.ThemePackLoader;
 import com.gen5w.launcher.render.ThemePackManager;
 
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * Standalone Gen5W HOME / Launcher Activity (com.gen5w.launcher/.MainActivity).
+ * Standalone Gen5W HOME / Launcher Activity. It runs as its subclass
+ * com.gen5w.launcher/com.android.launcher3.view.Launcher; see there for why.
  * Declared with android:disableSS="true" so HKMC RightScreenHome suppresses split-screen overlay.
  */
-public final class MainActivity extends Activity implements TelemetryModel.Listener {
+public class MainActivity extends Activity implements TelemetryModel.Listener, CarLight.Listener {
     private static final String PREFS = "gen5w_launcher_prefs";
     private static final String PREF_SHOW_BAR = "show_system_bar";
     private static final String PREF_BAR_PACK_KEY = "show_system_bar_pack_key";
@@ -58,6 +66,7 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
     private final TelemetryModel telemetry = new TelemetryModel();
     private NowPlayingController nowPlaying;
 
+    private CarLight carLight;
     private SharedPreferences prefs;
     private SafeClickSoundPlayer soundPlayer;
     private ThemePack currentPack;
@@ -84,6 +93,8 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
     private int loadedPackChangeSeq = -1;
     private String lastObservedProfileKey = "";
     private boolean resumed = false;
+    private boolean pendingBackgroundLookUpdate = false;
+    private String pendingForgetBgBitmap = "";
 
     private final Runnable periodicTicker = new Runnable() {
         @Override
@@ -104,7 +115,28 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        ComponentName cn = getComponentName();
+        if (cn != null && !"com.android.launcher3.view.Launcher".equals(cn.getClassName())) {
+            super.onCreate(savedInstanceState);
+            Intent forward = new Intent(this, Launcher.class);
+            Intent src = getIntent();
+            if (src != null) {
+                if (src.getAction() != null) {
+                    forward.setAction(src.getAction());
+                }
+                Bundle extras = src.getExtras();
+                if (extras != null) {
+                    forward.putExtras(extras);
+                }
+            }
+            forward.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(forward);
+            finish();
+            return;
+        }
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        carLight = CarLight.get(this);
+        carLight.setListener(this);
         loadPackFromPrefs();
         showSystemBar = resolveEffectiveSystemBar();
         appliedSystemBar = showSystemBar;
@@ -180,6 +212,9 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         applySystemBarMode();
         syncHomeAnimationsAndOverlayState();
         telemetry.start();
+        if (carLight != null) {
+            carLight.refresh();
+        }
         if (nowPlaying != null) {
             nowPlaying.start();
         }
@@ -199,6 +234,9 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
     @Override
     protected void onDestroy() {
         mainHandler.removeCallbacksAndMessages(null);
+        if (carLight != null) {
+            carLight.removeListener(this);
+        }
         telemetry.setListener(null);
         telemetry.stop();
         if (nowPlaying != null) {
@@ -212,7 +250,9 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         if (backgroundHost != null) {
             backgroundHost.setPaused(true);
         }
-        soundPlayer.release();
+        if (soundPlayer != null) {
+            soundPlayer.release();
+        }
         super.onDestroy();
     }
 
@@ -266,7 +306,16 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
 
     private TelemetryModel.Snapshot effectiveTelemetrySnapshot(TelemetryModel.Snapshot base) {
         TelemetryModel.Snapshot snap = base == null ? TelemetryModel.Snapshot.EMPTY : base;
-        return nowPlaying != null ? snap.withOverlay(nowPlaying.buildTelemetryOverlay()) : snap;
+        Map<String, String> overlay = new LinkedHashMap<String, String>();
+        if (nowPlaying != null) {
+            overlay.putAll(nowPlaying.buildTelemetryOverlay());
+        }
+        String mapSource = bindings != null ? bindings.getActiveMapSource() : "none";
+        boolean mapActive = !"none".equals(mapSource);
+        overlay.put("map.active", mapActive ? "1" : "0");
+        overlay.put("map.source", mapSource);
+        overlay.put("car.day_mode", (carLight != null && carLight.isDay()) ? "1" : "0");
+        return snap.withOverlay(overlay);
     }
 
     @Override
@@ -308,6 +357,51 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         if (!bgOverride.isEmpty()) {
             currentPack.background.type = bgOverride;
         }
+        currentPack.setDay(carLight.isDay());
+    }
+
+    /** The car went from day to night or back: the page takes the theme's other look as it stands. */
+    @Override
+    public void onCarLight(boolean day) {
+        if (currentPack != null && currentPack.isDay() != day) {
+            BackgroundSpec prevBg = currentPack.background;
+            String prevBitmap = prevBg != null ? prevBg.bitmapAsset : "";
+            currentPack.setDay(day);
+            if (bindings != null) {
+                bindings.applyLook();
+            }
+            if (prevBg == null || !prevBg.visualsEqual(currentPack.background)) {
+                String forgetRef = (!prevBitmap.isEmpty() && !prevBitmap.equals(currentPack.background.bitmapAsset))
+                        ? prevBitmap : "";
+                if (bindings != null && bindings.isSwiping()) {
+                    pendingBackgroundLookUpdate = true;
+                    pendingForgetBgBitmap = forgetRef;
+                } else {
+                    pendingBackgroundLookUpdate = false;
+                    pendingForgetBgBitmap = "";
+                    applyBackgroundSpec();
+                    if (!forgetRef.isEmpty() && assets != null) {
+                        assets.forget(forgetRef);
+                    }
+                }
+            }
+        }
+        if (bindings != null) {
+            bindings.updateTelemetry(effectiveTelemetrySnapshot(telemetry.getLatest()));
+        }
+    }
+
+    private void flushPendingBackgroundLookUpdate() {
+        if (!pendingBackgroundLookUpdate) {
+            return;
+        }
+        pendingBackgroundLookUpdate = false;
+        String forgetRef = pendingForgetBgBitmap;
+        pendingForgetBgBitmap = "";
+        applyBackgroundSpec();
+        if (!forgetRef.isEmpty() && assets != null) {
+            assets.forget(forgetRef);
+        }
     }
 
     private void applyBackgroundSpec() {
@@ -323,6 +417,8 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         }
         lastLayoutW = w;
         lastLayoutH = h;
+        pendingBackgroundLookUpdate = false;
+        pendingForgetBgBitmap = "";
         if (bindings != null) {
             bindings.release();
             bindings = null;
@@ -346,6 +442,20 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         packLayer.addView(rendered);
 
         if (bindings != null) {
+            bindings.setMapStateListener(new Runnable() {
+                @Override
+                public void run() {
+                    if (bindings != null) {
+                        bindings.updateTelemetry(effectiveTelemetrySnapshot(telemetry.getLatest()));
+                    }
+                }
+            });
+            bindings.setSwipeSettledCallback(new Runnable() {
+                @Override
+                public void run() {
+                    flushPendingBackgroundLookUpdate();
+                }
+            });
             bindings.setAnimationsActive(resumed && "none".equals(resolveActiveOverlayName()));
             bindings.updateClock();
             if (nowPlaying != null) {
@@ -376,7 +486,10 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
             return;
         }
         String t = action.type;
-        if ("open_car_controls".equals(t)
+        if ("preset".equals(t) && opensCarMap(action.cmd) && LiveMapView.showsPhoneMap(view)) {
+            // A tap on the map opens the map that is shown.
+            AppLauncher.launchPreset(this, "android_auto");
+        } else if ("open_car_controls".equals(t)
                 || ("preset".equals(t) && "car_controls_popup".equalsIgnoreCase(action.cmd))) {
             openCarControlOverlay();
         } else if (("preset".equals(t) || "car_cmd".equals(t))
@@ -451,6 +564,12 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
         } else if ("reload_pack".equals(t)) {
             reloadThemePack();
         }
+    }
+
+    private static boolean opensCarMap(String preset) {
+        return "map".equalsIgnoreCase(preset) || "map_app".equalsIgnoreCase(preset)
+                || "navi".equalsIgnoreCase(preset) || "navigation".equalsIgnoreCase(preset)
+                || "navi_app".equalsIgnoreCase(preset);
     }
 
     private boolean handleWidgetLongAction(View sourceView, ActionSpec action) {

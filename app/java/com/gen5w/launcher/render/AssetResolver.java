@@ -101,6 +101,16 @@ public final class AssetResolver {
         return bmp;
     }
 
+    /** Lets go of a picture that is off screen, so that the day and the night one are not both kept. */
+    public void forget(String ref) {
+        if (ref == null) {
+            return;
+        }
+        String key = ref.trim();
+        drawableCache.remove(key);
+        bitmapCache.remove(key);
+    }
+
     public static Bitmap decodeBitmapBounded(byte[] data, int maxW, int maxH) {
         if (data == null || data.length == 0) {
             return null;

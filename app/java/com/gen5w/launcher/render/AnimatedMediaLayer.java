@@ -20,6 +20,7 @@ import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.Surface;
 import android.view.TextureView;
+import android.view.View;
 import android.widget.FrameLayout;
 
 import org.json.JSONArray;
@@ -54,11 +55,13 @@ public final class AnimatedMediaLayer extends FrameLayout {
     private boolean externalPaused = false;
 
     // Frame sequence state (3-buffer ring off UI thread so GLES20DisplayList never races inBitmap)
+    private static final int MAX_FRAME_CACHE_BYTES = 4 * 1024 * 1024; // 4 MB cap per layer (KitKat Dalvik OOM guard)
     private final List<String> frameRefs = new ArrayList<String>();
+    /** Packed frame bytes cached up to MAX_FRAME_CACHE_BYTES; larger animations stream cleanly from disk. */
+    private byte[][] frameBytes;
     private int frameFps = 16;
     private boolean preferRgb565 = true;
-    private volatile boolean workerRunning = false;
-    private Thread decodeThread;
+    private volatile Thread decodeThread;
     private volatile Bitmap frontBitmap;
     private final Object bitmapLock = new Object();
     private final Paint drawPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -111,6 +114,7 @@ public final class AnimatedMediaLayer extends FrameLayout {
         stopPlayback();
         kind = Kind.NONE;
         frameRefs.clear();
+        frameBytes = null;
         gifMovie = null;
         gifSoftCanvas = null;
         gifSoftBitmap = null;
@@ -166,6 +170,7 @@ public final class AnimatedMediaLayer extends FrameLayout {
             return;
         }
         this.frameFps = Math.max(1, Math.min(30, fps));
+        this.frameBytes = new byte[frameRefs.size()][];
         this.kind = Kind.FRAMES;
         syncPlaybackState();
     }
@@ -247,7 +252,14 @@ public final class AnimatedMediaLayer extends FrameLayout {
     @Override
     protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
-        syncPlaybackState(visibility == VISIBLE && getWindowToken() != null && getVisibility() == VISIBLE);
+        syncPlaybackState(visibility == VISIBLE && getWindowToken() != null && isShown());
+    }
+
+    /** Also called when a parent is shown or hidden, which is how visibleWhen rules hide a widget. */
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (kind != null) syncPlaybackState();
     }
 
     @Override
@@ -265,7 +277,7 @@ public final class AnimatedMediaLayer extends FrameLayout {
     private void syncPlaybackState() {
         boolean visible = !externalPaused
                 && getWindowVisibility() == VISIBLE
-                && getVisibility() == VISIBLE
+                && isShown()
                 && getWindowToken() != null;
         syncPlaybackState(visible);
     }
@@ -285,19 +297,18 @@ public final class AnimatedMediaLayer extends FrameLayout {
     }
 
     private void stopPlayback() {
-        workerRunning = false;
-        if (decodeThread != null) {
-            decodeThread.interrupt();
-            decodeThread = null;
-        }
+        Thread worker = decodeThread;
+        decodeThread = null;
+        if (worker != null) worker.interrupt();
         releaseMediaPlayer();
     }
 
     private void startFrameWorker() {
-        if (workerRunning || frameRefs.isEmpty()) {
+        if (decodeThread != null || frameRefs.isEmpty()) {
             return;
         }
-        workerRunning = true;
+        final String[] refs = frameRefs.toArray(new String[0]);
+        final byte[][] packed = frameBytes;
         decodeThread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -306,16 +317,41 @@ public final class AnimatedMediaLayer extends FrameLayout {
                 byte[] tempStorage = new byte[16 * 1024];
                 int index = 0;
                 long frameDelayMs = Math.max(25L, 1000L / frameFps);
-                while (workerRunning && !Thread.currentThread().isInterrupted()) {
+                int cachedBytes = 0;
+                if (packed != null) {
+                    for (int i = 0; i < packed.length; i++) {
+                        if (packed[i] != null) {
+                            cachedBytes += packed[i].length;
+                        }
+                    }
+                }
+                while (decodeThread == Thread.currentThread() && !Thread.currentThread().isInterrupted()) {
+                    if (SwipeHold.active()) {
+                        try {
+                            Thread.sleep(20L);
+                        } catch (InterruptedException ignored) {
+                            break;
+                        }
+                        continue;
+                    }
                     long start = SystemClock.uptimeMillis();
-                    String ref = frameRefs.get(index % frameRefs.size());
+                    byte[] frameData = (packed != null && index < packed.length) ? packed[index] : null;
+                    if (frameData == null) {
+                        frameData = readFrame(refs[index]);
+                        if (frameData != null && frameData.length > 0
+                                && packed != null && index < packed.length
+                                && cachedBytes + frameData.length <= MAX_FRAME_CACHE_BYTES) {
+                            packed[index] = frameData;
+                            cachedBytes += frameData.length;
+                        }
+                    }
                     Bitmap candidate = pool[poolSlot];
                     synchronized (bitmapLock) {
                         if (candidate == frontBitmap) {
                             candidate = null;
                         }
                     }
-                    Bitmap decoded = decodeFrame(ref, candidate, tempStorage);
+                    Bitmap decoded = decodeFrame(frameData, candidate, tempStorage);
                     if (decoded != null) {
                         pool[poolSlot] = decoded;
                         poolSlot = (poolSlot + 1) % pool.length;
@@ -324,7 +360,7 @@ public final class AnimatedMediaLayer extends FrameLayout {
                         }
                         postInvalidate();
                     }
-                    index = (index + 1) % frameRefs.size();
+                    index = (index + 1) % refs.length;
                     long elapsed = SystemClock.uptimeMillis() - start;
                     long sleep = Math.max(8L, frameDelayMs - elapsed);
                     try {
@@ -339,15 +375,20 @@ public final class AnimatedMediaLayer extends FrameLayout {
         decodeThread.start();
     }
 
-    private Bitmap decodeFrame(String ref, Bitmap reusable, byte[] tempStorage) {
-        if (assets == null) {
+    private byte[] readFrame(String ref) {
+        AssetResolver from = assets;
+        try {
+            return from == null ? null : from.readAssetBytes(ref);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private Bitmap decodeFrame(byte[] bytes, Bitmap reusable, byte[] tempStorage) {
+        if (bytes == null || bytes.length == 0) {
             return null;
         }
         try {
-            byte[] bytes = assets.readAssetBytes(ref);
-            if (bytes == null || bytes.length == 0) {
-                return null;
-            }
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inMutable = true;
             opts.inSampleSize = 1;
@@ -489,7 +530,7 @@ public final class AnimatedMediaLayer extends FrameLayout {
                 gifSoftCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
                 gifMovie.draw(gifSoftCanvas, 0f, 0f);
                 drawCenterCrop(canvas, w, h, gifSoftBitmap, true);
-                if (!externalPaused && getWindowVisibility() == VISIBLE && getVisibility() == VISIBLE) {
+                if (!externalPaused && getWindowVisibility() == VISIBLE && isShown()) {
                     postInvalidateOnAnimation();
                 }
             }

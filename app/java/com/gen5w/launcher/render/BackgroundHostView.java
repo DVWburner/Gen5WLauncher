@@ -190,6 +190,7 @@ public final class BackgroundHostView extends FrameLayout {
             animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator animation) {
+                    if (SwipeHold.active()) return;
                     phase = ((Float) animation.getAnimatedValue()).floatValue();
                     invalidate();
                 }

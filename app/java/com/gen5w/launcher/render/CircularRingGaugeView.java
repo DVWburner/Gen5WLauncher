@@ -36,6 +36,12 @@ public final class CircularRingGaugeView extends View {
         valuePaint.setTextAlign(Paint.Align.CENTER);
     }
 
+    void setAccentColor(int color) {
+        if (arcPaint.getColor() == accentColor) arcPaint.setColor(color);
+        accentColor = color;
+        invalidate();
+    }
+
     public void setStyleOptions(Typeface typeface, int textColor, float textSizePx, int trackColor) {
         if (typeface != null) {
             valuePaint.setTypeface(typeface);

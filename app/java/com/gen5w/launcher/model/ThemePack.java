@@ -21,6 +21,63 @@ public final class ThemePack {
     public BackgroundSpec background = new BackgroundSpec();
     public PanelSpec root = new PanelSpec();
 
+    private BackgroundSpec otherBackground;
+    private boolean day;
+
+    public boolean isDay() {
+        return day;
+    }
+
+    /** Whether anything in this theme looks different by day. */
+    public boolean hasDayLook() {
+        return otherBackground != null || hasDayLook(root);
+    }
+
+    private static boolean hasDayLook(LayoutNode node) {
+        if (node == null) {
+            return false;
+        }
+        if (node.hasDayLook()) {
+            return true;
+        }
+        if (node instanceof PanelSpec) {
+            for (LayoutNode child : ((PanelSpec) node).children) {
+                if (hasDayLook(child)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Puts the day or night look on every node. Views built before need LayoutEngine.Bindings.applyLook(). */
+    public void setDay(boolean value) {
+        if (day == value) {
+            return;
+        }
+        day = value;
+        if (otherBackground != null) {
+            // The type can be the owner's own choice, made after loading.
+            otherBackground.type = background.type;
+            BackgroundSpec next = otherBackground;
+            otherBackground = background;
+            background = next;
+        }
+        swapLook(root);
+    }
+
+    private static void swapLook(LayoutNode node) {
+        if (node == null) {
+            return;
+        }
+        node.swapLook();
+        if (node instanceof PanelSpec) {
+            for (LayoutNode child : ((PanelSpec) node).children) {
+                swapLook(child);
+            }
+        }
+    }
+
     public static ThemePack fromJson(String jsonText, String sourceLabel, String baseDir) throws Exception {
         JSONObject obj = new JSONObject(jsonText);
         ThemePack pack = new ThemePack();
@@ -36,6 +93,12 @@ public final class ThemePack {
         pack.referenceHeight = Math.max(240, obj.optInt("referenceHeight", 720));
         pack.tokens = ThemeTokens.fromJson(obj.optJSONObject("tokens"));
         pack.background = BackgroundSpec.fromJson(obj.optJSONObject("background"));
+
+        JSONObject bgObj = obj.optJSONObject("background");
+        JSONObject bgDay = bgObj == null ? null : bgObj.optJSONObject("day");
+        if (BackgroundSpec.hasAnyDayOverride(bgDay)) {
+            pack.otherBackground = BackgroundSpec.forDay(bgObj, bgDay);
+        }
 
         JSONObject rootObj = obj.optJSONObject("root");
         if (rootObj != null) {

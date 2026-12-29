@@ -20,6 +20,7 @@ public final class VisibilityRuleEvaluatorTest {
         testBooleanOperatorsAndPrecedence();
         testUnavailableAndDisconnectedSafety();
         testReferencedKeyExtraction();
+        testMapAndDayModeRulesAndLongExpressions();
         testResolverExceptionSafety();
         System.out.println("ALL VISIBILITY RULE EVALUATOR TESTS PASSED");
     }
@@ -249,6 +250,73 @@ public final class VisibilityRuleEvaluatorTest {
         check(!dmKeys.contains("SPORT"), "State literal SPORT must NOT be extracted as a telemetry key");
         check(VisibilityRuleEvaluator.extractKeys("invalid ===").isEmpty(), "Invalid rule extracts no keys");
         System.out.println("ok  Telemetry key extraction from visibleWhen rules verified");
+    }
+
+    private static void testMapAndDayModeRulesAndLongExpressions() {
+        Map<String, ResolvedValue> m = new LinkedHashMap<String, ResolvedValue>();
+        m.put("map.active", ResolvedValue.of("1", "ACTIVE", 1.0, true));
+        m.put("map.source", ResolvedValue.ofText("phone", "phone"));
+        m.put("car.day_mode", ResolvedValue.of("1", "DAY", 1.0, true));
+        ValueResolver res = mapResolver(m);
+
+        check(VisibilityRuleEvaluator.evaluate("map.active", res), "map.active=1 must be truthy");
+        check(!VisibilityRuleEvaluator.evaluate("!map.active", res), "!map.active must be false when active");
+        check(VisibilityRuleEvaluator.evaluate("map.active == ACTIVE", res), "map.active == ACTIVE");
+        check(VisibilityRuleEvaluator.evaluate("map.source == 'phone'", res), "map.source == 'phone'");
+        check(VisibilityRuleEvaluator.evaluate("map.source == PHONE", res), "map.source == PHONE");
+        check(!VisibilityRuleEvaluator.evaluate("map.source == CAR", res), "map.source != CAR");
+        check(VisibilityRuleEvaluator.evaluate("car.day_mode", res), "car.day_mode=1 must be truthy");
+        check(VisibilityRuleEvaluator.evaluate("car.day_mode == DAY", res), "car.day_mode == DAY");
+        check(!VisibilityRuleEvaluator.evaluate("car.day_mode == NIGHT", res), "car.day_mode != NIGHT");
+
+        // Switch to car map at night
+        m.put("map.source", ResolvedValue.ofText("car", "car"));
+        m.put("car.day_mode", ResolvedValue.of("0", "NIGHT", 0.0, true));
+        check(VisibilityRuleEvaluator.evaluate("map.source == CAR && !car.day_mode", res), "car map at night");
+        check(VisibilityRuleEvaluator.evaluate("car.day_mode == NIGHT", res), "car.day_mode == NIGHT");
+
+        // Switch to no map (fallback)
+        m.put("map.active", ResolvedValue.of("0", "OFF", 0.0, true));
+        m.put("map.source", ResolvedValue.ofText("none", "none"));
+        check(!VisibilityRuleEvaluator.evaluate("map.active", res), "map.active=0 must be falsy");
+        check(VisibilityRuleEvaluator.evaluate("!map.active", res), "!map.active true when fallback");
+        check(VisibilityRuleEvaluator.evaluate("map.source == NONE", res), "map.source == NONE");
+        check(VisibilityRuleEvaluator.evaluate("map.source == 'none'", res), "map.source == 'none'");
+        check(!VisibilityRuleEvaluator.evaluate("map.source", res), "map.source='none' must be falsy");
+
+        // Key extraction must NOT include state literals DAY/NIGHT/PHONE/CAR/NONE
+        Set<String> keys = VisibilityRuleEvaluator.extractKeys(
+                "(map.source == PHONE || map.source == CAR || map.source == NONE) && (car.day_mode == DAY || car.day_mode == NIGHT)");
+        check(keys.contains("map.source") && keys.contains("car.day_mode"), "Expected map.source & car.day_mode keys");
+        for (String lit : new String[] { "DAY", "NIGHT", "PHONE", "CAR", "NONE", "day", "night", "phone", "car", "none" }) {
+            check(VisibilityRuleEvaluator.isKnownStateLiteral(lit), "Expected known state literal: " + lit);
+            check(!keys.contains(lit), "State literal must NOT be extracted as telemetry key: " + lit);
+        }
+
+        // Long expression > 512 chars (up to 2048) must compile & evaluate accurately
+        StringBuilder longExpr = new StringBuilder();
+        for (int i = 0; i < 36; i++) {
+            if (i > 0) longExpr.append(" || ");
+            longExpr.append("(map.source == PHONE && car.day_mode == DAY)");
+        }
+        longExpr.append(" || (map.source == NONE && car.day_mode == NIGHT)");
+        check(longExpr.length() > 1000 && longExpr.length() <= 2048,
+                "Expected test rule length in (1000..2048], got " + longExpr.length());
+        CompiledRule longRule = VisibilityRuleEvaluator.compile(longExpr.toString());
+        check(longRule.isValid(), "Rule of length " + longExpr.length() + " must be valid under 2048 limit");
+        check(longRule.evaluate(res), "Long rule must evaluate true for NONE + NIGHT");
+        m.put("car.day_mode", ResolvedValue.of("1", "DAY", 1.0, true));
+        check(!longRule.evaluate(res), "Long rule must evaluate false for NONE + DAY");
+
+        // > 2048 chars must safely fail invalid -> always visible
+        StringBuilder tooLong = new StringBuilder();
+        while (tooLong.length() <= 2050) {
+            if (tooLong.length() > 0) tooLong.append(" || ");
+            tooLong.append("map.active == 1");
+        }
+        CompiledRule overLimit = VisibilityRuleEvaluator.compile(tooLong.toString());
+        check(!overLimit.isValid() && overLimit.evaluate(res), ">2048 char rule must fail safe to invalid/visible");
+        System.out.println("ok  map.active, map.source, car.day_mode rules, literals & 2048-char limit verified");
     }
 
     private static void testResolverExceptionSafety() {

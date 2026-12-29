@@ -36,7 +36,7 @@ final class SwitcherStateStore {
     synchronized State load() {
         State s = new State();
         if (!stateFile.isFile()) {
-            s.schemaVersion = 3;
+            s.schemaVersion = 4;
             return s;
         }
         Properties p = new Properties();
@@ -74,7 +74,7 @@ final class SwitcherStateStore {
 
     synchronized void save(State s) {
         Properties p = new Properties();
-        p.setProperty("schemaVersion", Integer.toString(Math.max(3, s.schemaVersion)));
+        p.setProperty("schemaVersion", Integer.toString(Math.max(4, s.schemaVersion)));
         p.setProperty("homeEnabled", Boolean.toString(s.homeEnabled));
         p.setProperty("userChoseStock", Boolean.toString(s.userChoseStock));
         p.setProperty("autoActivateOnBoot", Boolean.toString(s.autoActivateOnBoot));

@@ -1,5 +1,7 @@
 package com.gen5w.launcher;
 
+import com.android.launcher3.view.Launcher;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -2131,7 +2133,7 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
     }
 
     private void openGen5WHome() {
-        Intent home = new Intent(this, MainActivity.class);
+        Intent home = new Intent(this, Launcher.class);
         home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         startActivity(home);
         finish();

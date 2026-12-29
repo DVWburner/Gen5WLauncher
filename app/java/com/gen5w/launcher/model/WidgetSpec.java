@@ -2,15 +2,19 @@ package com.gen5w.launcher.model;
 
 import org.json.JSONObject;
 
+import java.util.Locale;
+
 /**
  * Leaf node representing a visual or interactive widget in a ThemePack.
  */
 public final class WidgetSpec extends LayoutNode {
-    public String kind = "tile"; // tile | ev_hero | soc_ring | ring_gauge | progress_bar | text | sensor | icon | image | telemetry_badge | clock | switcher_status | action_pill | page_indicator | label | divider | spacer
+    public String kind = "tile"; // tile | ev_hero | soc_ring | ring_gauge | progress_bar | text | sensor | icon | image | telemetry_badge | clock | switcher_status | action_pill | page_indicator | live_map | label | divider | spacer
     public String title = "";
     public String subtitle = "";
     public String icon = "";
+    private String otherIcon;
     public String bitmapAsset = "";
+    private String otherBitmapAsset;
     public String animIcon = "";
     public String badgeText = "";
     public String telemetryKey = "";
@@ -22,6 +26,7 @@ public final class WidgetSpec extends LayoutNode {
     public boolean wrapText = false;
     public int maxLines = 1;
     public String scaleType = "fit"; // fit | cover
+    public String mapSource = "auto"; // auto | car | phone (for live_map)
 
     public static WidgetSpec fromJson(JSONObject obj) {
         WidgetSpec w = new WidgetSpec();
@@ -34,6 +39,21 @@ public final class WidgetSpec extends LayoutNode {
         w.subtitle = obj.optString("subtitle", "");
         w.icon = obj.optString("icon", "");
         w.bitmapAsset = obj.optString("bitmapAsset", "");
+        JSONObject day = obj.optJSONObject("day");
+        if (day != null) {
+            if (day.has("bitmapAsset") && !day.isNull("bitmapAsset")) {
+                String dayBmp = day.optString("bitmapAsset", "").trim();
+                if (!dayBmp.isEmpty()) {
+                    w.otherBitmapAsset = dayBmp;
+                }
+            }
+            if (day.has("icon") && !day.isNull("icon")) {
+                String dayIcon = day.optString("icon", "").trim();
+                if (!dayIcon.isEmpty()) {
+                    w.otherIcon = dayIcon;
+                }
+            }
+        }
         w.animIcon = obj.optString("animIcon", "");
         w.badgeText = obj.optString("badgeText", "");
         w.telemetryKey = obj.optString("telemetryKey", "");
@@ -48,7 +68,57 @@ public final class WidgetSpec extends LayoutNode {
         w.showText = obj.optBoolean("showText", false);
         w.wrapText = obj.optBoolean("wrapText", false);
         w.maxLines = Math.max(1, obj.optInt("maxLines", w.wrapText ? 4 : 1));
-        w.scaleType = obj.optString("scaleType", w.scaleType);
+        String defaultScale = "live_map".equals(w.kind) ? "cover" : w.scaleType;
+        if (!obj.isNull("scaleType")) {
+            String rawScale = obj.optString("scaleType", defaultScale);
+            w.scaleType = (rawScale == null || rawScale.trim().isEmpty()) ? defaultScale : rawScale.trim();
+        } else {
+            w.scaleType = defaultScale;
+        }
+        if (!obj.isNull("mapSource")) {
+            w.mapSource = normalizeMapSource(obj.optString("mapSource", "auto"));
+        }
         return w;
+    }
+
+    public static String normalizeMapSource(String raw) {
+        if (raw == null) {
+            return "auto";
+        }
+        String low = raw.trim().toLowerCase(Locale.US);
+        if ("car".equals(low) || "phone".equals(low)) {
+            return low;
+        }
+        return "auto";
+    }
+
+    @Override
+    public boolean hasDayLook() {
+        return otherBitmapAsset != null || otherIcon != null || super.hasDayLook();
+    }
+
+    /** The picture of the look that is not shown now, or null. */
+    public String otherBitmapAsset() {
+        return otherBitmapAsset;
+    }
+
+    /** The icon of the look that is not shown now, or null. */
+    public String otherIcon() {
+        return otherIcon;
+    }
+
+    @Override
+    void swapLook() {
+        super.swapLook();
+        if (otherBitmapAsset != null) {
+            String next = otherBitmapAsset;
+            otherBitmapAsset = bitmapAsset;
+            bitmapAsset = next;
+        }
+        if (otherIcon != null) {
+            String next = otherIcon;
+            otherIcon = icon;
+            icon = next;
+        }
     }
 }

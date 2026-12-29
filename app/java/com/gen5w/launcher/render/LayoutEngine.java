@@ -113,7 +113,14 @@ public final class LayoutEngine {
         final InteractiveCardFrame cardFrame;
         final AnimatedMediaLayer mediaLayer;
 
+        final LiveMapView liveMap;
+
         PageScopedAnim(int pageIndex, WidgetAnimator.IdleHandle idleHandle, InteractiveCardFrame cardFrame, AnimatedMediaLayer mediaLayer) {
+            this(pageIndex, idleHandle, cardFrame, mediaLayer, null);
+        }
+
+        PageScopedAnim(int pageIndex, WidgetAnimator.IdleHandle idleHandle, InteractiveCardFrame cardFrame, AnimatedMediaLayer mediaLayer, LiveMapView liveMap) {
+            this.liveMap = liveMap;
             this.pageIndex = pageIndex;
             this.idleHandle = idleHandle;
             this.cardFrame = cardFrame;
@@ -124,12 +131,14 @@ public final class LayoutEngine {
             if (idleHandle != null) idleHandle.setPaused(paused);
             if (cardFrame != null) cardFrame.setExternalPaused(paused);
             if (mediaLayer != null) mediaLayer.setExternalPaused(paused);
+            if (liveMap != null) liveMap.setExternalPaused(paused);
         }
 
         void release() {
             if (idleHandle != null) idleHandle.release();
             if (cardFrame != null) cardFrame.setExternalPaused(true);
             if (mediaLayer != null) mediaLayer.clear();
+            if (liveMap != null) liveMap.release();
         }
     }
 
@@ -165,8 +174,56 @@ public final class LayoutEngine {
         public boolean preferMph = false;
         public boolean preferCelsius = false;
         private boolean animationsActive = true;
+        private Runnable mapStateListener;
+        private Runnable swipeSettledCallback;
+        private String lastReportedMapSource = "none";
         private final SimpleDateFormat clockTimeFormat = new SimpleDateFormat("h:mm a", Locale.US);
         private final SimpleDateFormat clockDateFormat = new SimpleDateFormat("EEE, MMM d", Locale.US);
+
+        public void setMapStateListener(Runnable listener) {
+            this.mapStateListener = listener;
+        }
+
+        public void setSwipeSettledCallback(Runnable callback) {
+            this.swipeSettledCallback = callback;
+        }
+
+        public boolean isSwiping() {
+            return SwipeHold.active();
+        }
+
+        /** Active live map source on the current page: "phone", "car", or "none". */
+        public String getActiveMapSource() {
+            int activePage = pagers.isEmpty() ? 0 : pagers.get(0).getCurrentPage();
+            boolean foundCar = false;
+            for (PageScopedAnim a : scopedAnims) {
+                if (a.liveMap == null) continue;
+                boolean onVisiblePage = a.pageIndex < 0 || a.pageIndex == activePage;
+                if (!onVisiblePage) continue;
+                String src = a.liveMap.getActiveSource();
+                if (LiveMapView.SOURCE_PHONE.equals(src)) {
+                    return LiveMapView.SOURCE_PHONE;
+                }
+                if (LiveMapView.SOURCE_CAR.equals(src)) {
+                    foundCar = true;
+                }
+            }
+            return foundCar ? LiveMapView.SOURCE_CAR : "none";
+        }
+
+        public boolean isMapActive() {
+            return !"none".equals(getActiveMapSource());
+        }
+
+        void notifyMapStateMaybeChanged() {
+            String cur = getActiveMapSource();
+            if (!cur.equals(lastReportedMapSource)) {
+                lastReportedMapSource = cur;
+                if (mapStateListener != null) {
+                    mapStateListener.run();
+                }
+            }
+        }
 
         public void setAnimationsActive(boolean active) {
             this.animationsActive = active;
@@ -184,6 +241,7 @@ public final class LayoutEngine {
                 boolean onVisiblePage = a.pageIndex < 0 || a.pageIndex == activePage;
                 a.applyPaused(!(animationsActive && onVisiblePage));
             }
+            notifyMapStateMaybeChanged();
         }
 
         public void release() {
@@ -216,6 +274,22 @@ public final class LayoutEngine {
             return false;
         }
 
+        /** Repaint jobs of everything that looks different by day. */
+        private final List<Runnable> looks = new ArrayList<Runnable>();
+        private boolean lookDue;
+
+        /** Shows the look that the theme now holds. Nothing is rebuilt, so the map and the page stay. */
+        public void applyLook() {
+            if (SwipeHold.active()) {
+                lookDue = true;
+                return;
+            }
+            lookDue = false;
+            for (Runnable paint : looks) {
+                paint.run();
+            }
+        }
+
         public void updateClock() {
             if (clockTimes.isEmpty() && clockDates.isEmpty()) {
                 return;
@@ -233,7 +307,23 @@ public final class LayoutEngine {
             }
         }
 
+        /** The newest values that came in during a swipe. */
+        private TelemetryModel.Snapshot heldTelemetry;
+
+        void onSwipeSettled() {
+            syncScopedAnimations();
+            TelemetryModel.Snapshot s = heldTelemetry;
+            heldTelemetry = null;
+            if (lookDue) applyLook();
+            if (swipeSettledCallback != null) swipeSettledCallback.run();
+            if (s != null) updateTelemetry(s);
+        }
+
         public void updateTelemetry(TelemetryModel.Snapshot s) {
+            if (SwipeHold.active()) {
+                heldTelemetry = s;
+                return;
+            }
             for (BadgeBinding b : telemetryBadges) {
                 setTextIfChanged(b.valueView, resolveTelemetryValue(b.spec.telemetryKey, b.spec.unit, s));
             }
@@ -629,6 +719,7 @@ public final class LayoutEngine {
                     || "climate.smart_vent".equals(k) || "climate.auto_defog".equals(k)
                     || "climate.after_blow".equals(k) || "audio.muted".equals(k)
                     || "media.playing".equals(k) || "media.has_art".equals(k)
+                    || "map.active".equals(k) || "car.day_mode".equals(k)
                     || "sunroof.open".equals(k) || "trunk.open".equals(k)
                     || "trunk.ptg_state".equals(k) || "hood.open".equals(k)
                     || "charge_door.open".equals(k)
@@ -1012,6 +1103,16 @@ public final class LayoutEngine {
             if ("media.playing".equals(k)) {
                 return fmtBinaryFlag(s.getRaw(k), "PLAYING", "PAUSED");
             }
+            if ("map.active".equals(k)) {
+                return fmtBinaryFlag(s.getRaw(k), "ACTIVE", "OFF");
+            }
+            if ("map.source".equals(k)) {
+                String r = s.getRaw(k);
+                return "--".equals(r) ? "none" : r;
+            }
+            if ("car.day_mode".equals(k)) {
+                return fmtBinaryFlag(s.getRaw(k), "DAY", "NIGHT");
+            }
             if ("media.title".equals(k)) {
                 String r = s.getRaw(k);
                 return "--".equals(r) ? "Not Playing" : r;
@@ -1352,6 +1453,35 @@ public final class LayoutEngine {
         this.bindings.preferCelsius = pack.tokens != null && "c".equalsIgnoreCase(pack.tokens.tempUnit);
     }
 
+    private static final int TEXT = 0;
+    private static final int SUB_TEXT = 1;
+    private static final int ACCENT = 2;
+
+    /** Paints now, and again on each change between day and night. The job must read node.style anew. */
+    private void paint(LayoutNode node, Runnable job) {
+        job.run();
+        if (node.hasDayLook()) {
+            bindings.looks.add(job);
+        }
+    }
+
+    /** For parts that are painted as they are built: only the repaint on a change. */
+    private void onLook(LayoutNode node, Runnable job) {
+        if (node.hasDayLook()) {
+            bindings.looks.add(job);
+        }
+    }
+
+    private void tint(final TextView view, final WidgetSpec w, final int which) {
+        paint(w, new Runnable() {
+            @Override
+            public void run() {
+                WidgetStyle st = w.style;
+                view.setTextColor(which == TEXT ? st.textColor : which == ACCENT ? st.accentColor : st.subTextColor);
+            }
+        });
+    }
+
     private int effectiveCornerRadiusPx(WidgetStyle st) {
         if (st != null && st.hasCornerRadiusOverride) {
             return st.cornerRadiusPx;
@@ -1531,10 +1661,10 @@ public final class LayoutEngine {
         View host = wrapContainerEffectsIfNeeded(container, panel, !panelHasAction);
         applyOpacity(host, panel.style);
         if (panelHasAction) {
-            applyInteractiveStyle(host, panel.style);
+            applyInteractiveStyle(host, panel);
             bindClickAndAnim(host, panel, panel.action);
         } else {
-            applyContainerStyle(host, panel.style);
+            applyContainerStyle(host, panel);
             registerIdleAnim(WidgetAnimator.attach(host, panel.animation, false));
         }
         return host;
@@ -1548,7 +1678,7 @@ public final class LayoutEngine {
                 sy(panel.paddingPx[1]),
                 sx(panel.paddingPx[2]),
                 sy(panel.paddingPx[3]));
-        applyContainerStyle(shell, panel.style);
+        applyContainerStyle(shell, panel);
         applyOpacity(shell, panel.style);
 
         HorizontalPagerView pager = new HorizontalPagerView(context);
@@ -1573,14 +1703,22 @@ public final class LayoutEngine {
         }
         currentBuildPageIndex = prevPageIndex;
         bindings.pagers.add(pager);
+        final HorizontalPagerView swipePager = pager;
         if (isPrimaryPager) {
             pager.addOnPageChangeListener(new HorizontalPagerView.OnPageChangeListener() {
                 @Override
                 public void onPageSelected(int index) {
-                    bindings.syncScopedAnimations();
+                    // Stopping one page and starting the next would hold up the slide.
+                    if (!swipePager.isSwiping()) bindings.syncScopedAnimations();
                 }
             });
         }
+        swipePager.setSettledListener(new Runnable() {
+            @Override
+            public void run() {
+                bindings.onSwipeSettled();
+            }
+        });
         shell.addView(pager, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -1665,8 +1803,13 @@ public final class LayoutEngine {
             return new View(context);
         }
         if ("divider".equals(w.kind)) {
-            View div = new View(context);
-            div.setBackgroundColor(w.style.borderColor != 0 ? w.style.borderColor : 0x3364748B);
+            final View div = new View(context);
+            paint(w, new Runnable() {
+                @Override
+                public void run() {
+                    div.setBackgroundColor(w.style.borderColor != 0 ? w.style.borderColor : 0x3364748B);
+                }
+            });
             applyOpacity(div, w.style);
             return div;
         }
@@ -1682,7 +1825,7 @@ public final class LayoutEngine {
         if ("page_indicator".equals(w.kind)) {
             FrameLayout slot = new FrameLayout(context);
             applyInsetsOrDefault(slot, w.style, w.style.transparent ? 0 : 8, w.style.transparent ? 0 : 4);
-            applyContainerStyle(slot, w.style);
+            applyContainerStyle(slot, w);
             applyOpacity(slot, w.style);
             slot.setTag(w);
             bindings.pageIndicatorSlots.add(slot);
@@ -1706,7 +1849,82 @@ public final class LayoutEngine {
         if ("action_pill".equals(w.kind)) {
             return buildActionPillWidget(w, ancestorHandlesClicks);
         }
+        if ("live_map".equals(w.kind)) {
+            return buildLiveMapWidget(w, ancestorHandlesClicks);
+        }
         return buildTileWidget(w, ancestorHandlesClicks);
+    }
+
+    /** Live map drawn by Android Auto or the car's navigation app, with clean fixed-bounds fallback image/text. */
+    private View buildLiveMapWidget(final WidgetSpec w, boolean ancestorHandlesClicks) {
+        final FrameLayout fallbackHost = new FrameLayout(context);
+        paint(w, new Runnable() {
+            @Override
+            public void run() {
+                fallbackHost.setBackgroundColor(0xFF000000 | w.style.bgEndColor);
+            }
+        });
+
+        final ImageView fallbackImage = new ImageView(context);
+        fallbackImage.setScaleType("fit".equalsIgnoreCase(w.scaleType)
+                ? ImageView.ScaleType.FIT_CENTER
+                : ImageView.ScaleType.CENTER_CROP);
+        fallbackHost.addView(fallbackImage, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final TextView fallbackText = new TextView(context);
+        fallbackText.setText(w.title == null || w.title.isEmpty() ? "Map unavailable" : w.title);
+        tint(fallbackText, w, SUB_TEXT);
+        applyTextTypography(fallbackText, w.style, 24f, false, false);
+        fallbackText.setGravity(Gravity.CENTER);
+        fallbackHost.addView(fallbackText, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        final LiveMapView map = new LiveMapView(
+                context, smin(effectiveCornerRadiusPx(w.style)), fallbackHost, fallbackImage, fallbackText);
+        map.setTheme(pack.id);
+        map.setMapSource(w.mapSource);
+        map.setPhoneColors(w.style.phoneColorMatrix, w.style.phoneDayColorMatrix);
+        map.setCarColors(w.style.carColorMatrix, w.style.carDayColorMatrix);
+        map.setCarDayMode(pack.isDay());
+        map.setStateListener(new LiveMapView.StateListener() {
+            @Override
+            public void onMapStateChanged() {
+                bindings.notifyMapStateMaybeChanged();
+            }
+        });
+        paint(w, new Runnable() {
+            @Override
+            public void run() {
+                String fbRef = !w.bitmapAsset.isEmpty() ? w.bitmapAsset : w.icon;
+                Drawable fbDr = fbRef.isEmpty() ? null : loadTintedDrawable(fbRef, w.style.iconTint);
+                map.setFallbackDrawable(fbDr);
+                String otherBmp = w.otherBitmapAsset();
+                if (otherBmp != null && !otherBmp.isEmpty() && !otherBmp.equals(w.bitmapAsset)) {
+                    assets.forget(otherBmp);
+                }
+                map.setMasks(assets.loadBitmap(w.style.mapMask), assets.loadBitmap(w.style.mapMaskCar));
+            }
+        });
+        // Always update carDayMode on day/night switches even when carDayColorMatrix is defined without a "day" block.
+        bindings.looks.add(new Runnable() {
+            @Override
+            public void run() {
+                map.setCarDayMode(pack.isDay());
+            }
+        });
+        bindings.scopedAnims.add(new PageScopedAnim(currentBuildPageIndex, null, null, null, map));
+
+        FrameLayout frame = new FrameLayout(context);
+        applyInsetsOrDefault(frame, w.style, 0, 0);
+        frame.addView(map, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        boolean ownAction = !ancestorHandlesClicks && hasAction(w.action);
+        View host = wrapContainerEffectsIfNeeded(frame, w, !ownAction);
+        applyOpacity(host, w.style);
+        finalizeInteractiveOrStatic(host, w, ownAction);
+        return host;
     }
 
     private View buildTextWidget(WidgetSpec w, boolean ancestorHandlesClicks) {
@@ -1722,7 +1940,7 @@ public final class LayoutEngine {
         boolean isAtomicText = "text".equals(w.kind) || "sensor".equals(w.kind);
 
         TextView title = new TextView(context);
-        title.setTextColor(w.style.textColor);
+        tint(title, w, TEXT);
         applyTextTypography(title, w.style, 22f, false, true);
         title.setGravity(hGrav);
         if (w.wrapText || w.maxLines > 1) {
@@ -1743,7 +1961,7 @@ public final class LayoutEngine {
         boolean hasSubBinding = containsToken(w.subtitle);
         if (w.subtitle != null && !w.subtitle.isEmpty()) {
             sub = new TextView(context);
-            sub.setTextColor(w.style.subTextColor);
+            tint(sub, w, SUB_TEXT);
             applyTextTypography(sub, w.style, 15f, true, false);
             sub.setGravity(hGrav);
             sub.setSingleLine(!w.wrapText);
@@ -1766,21 +1984,23 @@ public final class LayoutEngine {
         return host;
     }
 
-    private View buildProgressBarWidget(WidgetSpec w, boolean ancestorHandlesClicks) {
+    private View buildProgressBarWidget(final WidgetSpec w, boolean ancestorHandlesClicks) {
         boolean vertical = "vertical".equalsIgnoreCase(w.orientation);
-        int trackColor = w.style.transparent ? 0x55293B52 : w.style.bgColor;
-        int fillStart = w.style.accentColor;
-        int fillEnd = w.style.bgEndColor;
         float radius = w.style.cornerRadiusPx >= 0 ? smin(w.style.cornerRadiusPx) : sy(10);
         int borderPx = w.style.borderWidthPx > 0 ? Math.max(1, smin(w.style.borderWidthPx)) : 0;
         Typeface tf = assets.loadTypeface(w.style.fontFamily,
                 !"normal".equalsIgnoreCase(w.style.fontWeight), w.style.fontItalic);
         float textSize = smin(w.style.titleSizePx > 0 ? w.style.titleSizePx : 14f);
 
-        LinearGaugeView bar = new LinearGaugeView(
-                context, vertical, trackColor, fillStart, fillEnd,
-                w.style.borderColor, borderPx, radius,
-                w.showText, w.style.textColor, tf, textSize);
+        final LinearGaugeView bar = new LinearGaugeView(
+                context, vertical, borderPx, radius, w.showText, tf, textSize);
+        paint(w, new Runnable() {
+            @Override
+            public void run() {
+                WidgetStyle st = w.style;
+                bar.setColors(st.transparent ? 0x55293B52 : st.bgColor, st.accentColor, st.bgEndColor, st.borderColor, st.textColor);
+            }
+        });
         bindings.progressBars.add(new ProgressBarBinding(w, bar));
 
         boolean ownAction = !ancestorHandlesClicks && hasAction(w.action);
@@ -1794,8 +2014,12 @@ public final class LayoutEngine {
         return host;
     }
 
-    private View buildImageWidget(WidgetSpec w, boolean ancestorHandlesClicks) {
-        String assetRef = !w.animIcon.isEmpty() ? w.animIcon : (!w.bitmapAsset.isEmpty() ? w.bitmapAsset : (!w.icon.isEmpty() ? w.icon : w.style.bgBitmapAsset));
+    private static String imageRef(WidgetSpec w) {
+        return !w.animIcon.isEmpty() ? w.animIcon : (!w.bitmapAsset.isEmpty() ? w.bitmapAsset : (!w.icon.isEmpty() ? w.icon : w.style.bgBitmapAsset));
+    }
+
+    private View buildImageWidget(final WidgetSpec w, boolean ancestorHandlesClicks) {
+        String assetRef = imageRef(w);
         View mediaView;
         boolean explicitStretch = (w.width > 0 && w.height > 0) || w.flexWeight > 0f || w.bounds != null;
         int fallbackSize = smin(w.style.iconSizePx > 0 ? w.style.iconSizePx : 64);
@@ -1806,9 +2030,17 @@ public final class LayoutEngine {
             String fallbackRef = !assetRef.isEmpty() ? assetRef : "icons/disc.svg";
             Drawable fallbackDrawable = loadTintedDrawable(fallbackRef, w.style.iconTint);
             float artRadius = smin(effectiveCornerRadiusPx(w.style));
-            AlbumArtView artView = new AlbumArtView(
+            final AlbumArtView artView = new AlbumArtView(
                     context, fallbackDrawable, fallbackSize, artRadius,
                     !"fit".equalsIgnoreCase(w.scaleType));
+            onLook(w, new Runnable() {
+                @Override
+                public void run() {
+                    String ref = imageRef(w);
+                    Drawable next = loadTintedDrawable(!ref.isEmpty() ? ref : "icons/disc.svg", w.style.iconTint);
+                    if (next != null) artView.setFallback(next);
+                }
+            });
             bindings.albumArts.add(artView);
             mediaView = artView;
         } else if (!w.animIcon.isEmpty()) {
@@ -1827,7 +2059,22 @@ public final class LayoutEngine {
                 iv = new ImageView(context);
             }
             iv.setScaleType("cover".equalsIgnoreCase(w.scaleType) ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
-            maybeBindPlayPauseIcon(iv, w, assetRef);
+            if (!maybeBindPlayPauseIcon(iv, w, assetRef)) {
+                final ImageView view = iv;
+                onLook(w, new Runnable() {
+                    @Override
+                    public void run() {
+                        String ref = imageRef(w);
+                        Drawable next = ref.isEmpty() ? null : loadTintedDrawable(ref, w.style.iconTint);
+                        view.setImageDrawable(next);
+                        // Only one of the two pictures stays in memory: each fills much of the screen.
+                        String otherBmp = w.otherBitmapAsset();
+                        if (otherBmp != null && !otherBmp.isEmpty() && !otherBmp.equals(w.bitmapAsset)) {
+                            assets.forget(otherBmp);
+                        }
+                    }
+                });
+            }
             mediaView = iv;
         }
 
@@ -1849,16 +2096,22 @@ public final class LayoutEngine {
         return host;
     }
 
-    private View buildSocRingWidget(WidgetSpec w, boolean ancestorHandlesClicks) {
+    private View buildSocRingWidget(final WidgetSpec w, boolean ancestorHandlesClicks) {
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
         applyInsetsOrDefault(card, w.style, w.style.transparent ? 4 : 14, w.style.transparent ? 4 : 12);
 
         int ringSize = smin(w.style.iconSizePx > 0 ? w.style.iconSizePx : 88);
-        CircularRingGaugeView ring = new CircularRingGaugeView(context, w.style.accentColor);
-        Typeface tf = assets.loadTypeface(w.style.fontFamily, !"normal".equalsIgnoreCase(w.style.fontWeight), w.style.fontItalic);
-        ring.setStyleOptions(tf, w.style.textColor, 0f, w.style.transparent ? 0 : (w.style.borderColor != 0 ? w.style.borderColor : 0x44334155));
+        final CircularRingGaugeView ring = new CircularRingGaugeView(context, w.style.accentColor);
+        final Typeface tf = assets.loadTypeface(w.style.fontFamily, !"normal".equalsIgnoreCase(w.style.fontWeight), w.style.fontItalic);
+        paint(w, new Runnable() {
+            @Override
+            public void run() {
+                ring.setAccentColor(w.style.accentColor);
+                ring.setStyleOptions(tf, w.style.textColor, 0f, w.style.transparent ? 0 : (w.style.borderColor != 0 ? w.style.borderColor : 0x44334155));
+            }
+        });
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(ringSize, ringSize);
         if ((w.title != null && !w.title.isEmpty()) || (w.subtitle != null && !w.subtitle.isEmpty())) {
             rp.bottomMargin = sy(8);
@@ -1868,7 +2121,7 @@ public final class LayoutEngine {
         if (w.title != null && !w.title.isEmpty()) {
             TextView label = new TextView(context);
             label.setText(w.title);
-            label.setTextColor(w.style.textColor);
+            tint(label, w, TEXT);
             applyTextTypography(label, w.style, 17f, false, true);
             label.setSingleLine(true);
             card.addView(label);
@@ -1877,7 +2130,7 @@ public final class LayoutEngine {
         if (w.subtitle != null && !w.subtitle.isEmpty()) {
             TextView sub = new TextView(context);
             sub.setText(w.subtitle);
-            sub.setTextColor(w.style.subTextColor);
+            tint(sub, w, SUB_TEXT);
             applyTextTypography(sub, w.style, 13f, true, false);
             sub.setSingleLine(true);
             card.addView(sub);
@@ -1899,12 +2152,12 @@ public final class LayoutEngine {
         applyInsetsOrDefault(ll, w.style, w.style.transparent ? 0 : 12, w.style.transparent ? 0 : 6);
 
         TextView time = new TextView(context);
-        time.setTextColor(w.style.textColor);
+        tint(time, w, TEXT);
         applyTextTypography(time, w.style, 28f, false, true);
         time.setText("--:--");
 
         TextView date = new TextView(context);
-        date.setTextColor(w.style.accentColor);
+        tint(date, w, ACCENT);
         applyTextTypography(date, w.style, 14f, true, false);
         date.setText("---");
 
@@ -1931,13 +2184,13 @@ public final class LayoutEngine {
 
         TextView label = new TextView(context);
         label.setText(w.title);
-        label.setTextColor(w.style.subTextColor);
+        tint(label, w, SUB_TEXT);
         applyTextTypography(label, w.style, 13f, true, false);
         label.setSingleLine(true);
 
         TextView val = new TextView(context);
         val.setText("--");
-        val.setTextColor(w.style.textColor);
+        tint(val, w, TEXT);
         applyTextTypography(val, w.style, 21f, false, true);
         val.setSingleLine(true);
 
@@ -1972,11 +2225,11 @@ public final class LayoutEngine {
         titleCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(context);
         title.setText(w.title);
-        title.setTextColor(w.style.textColor);
+        tint(title, w, TEXT);
         applyTextTypography(title, w.style, 22f, false, true);
         TextView status = new TextView(context);
         status.setText("GEN5W VEHICLE BUS");
-        status.setTextColor(w.style.accentColor);
+        tint(status, w, ACCENT);
         applyTextTypography(status, w.style, 15f, true, false);
         titleCol.addView(title);
         titleCol.addView(status);
@@ -1994,7 +2247,13 @@ public final class LayoutEngine {
         socLp.bottomMargin = sy(10);
         card.addView(socBig, socLp);
 
-        SocGaugeView gauge = new SocGaugeView(context, w.style.accentColor);
+        final SocGaugeView gauge = new SocGaugeView(context, w.style.accentColor);
+        onLook(w, new Runnable() {
+            @Override
+            public void run() {
+                gauge.setAccentColor(w.style.accentColor);
+            }
+        });
         LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, sy(22));
         gp.bottomMargin = sy(18);
@@ -2002,7 +2261,7 @@ public final class LayoutEngine {
 
         TextView aux = new TextView(context);
         aux.setText("12V AUX --%   \u2022   EXT --\u00B0F   \u2022   ODO -- km");
-        aux.setTextColor(w.style.subTextColor);
+        tint(aux, w, SUB_TEXT);
         aux.setTextSize(TypedValue.COMPLEX_UNIT_PX, smin(17));
         card.addView(aux);
 
@@ -2029,7 +2288,7 @@ public final class LayoutEngine {
         card.setGravity(Gravity.CENTER);
         card.setPadding(sx(14), sy(4), sx(14), sy(4));
         applyOpacity(card, w.style);
-        applyInteractiveStyle(card, w.style);
+        applyInteractiveStyle(card, w);
 
         TextView title = new TextView(context);
         title.setText(w.title);
@@ -2039,16 +2298,25 @@ public final class LayoutEngine {
 
         TextView sub = new TextView(context);
         sub.setText("Checking home-switcher...");
-        sub.setTextColor(w.style.subTextColor);
+        tint(sub, w, SUB_TEXT);
         applyTextTypography(sub, w.style, 13f, true, false);
         sub.setSingleLine(true);
 
         card.addView(title);
         card.addView(sub);
-        bindings.switcherPills.add(new SwitcherBinding(
+        final SwitcherBinding pill = new SwitcherBinding(
                 card, w, title, sub,
                 Math.max(2, smin(w.style.borderWidthPx)),
-                smin(effectiveCornerRadiusPx(w.style))));
+                smin(effectiveCornerRadiusPx(w.style)));
+        bindings.switcherPills.add(pill);
+        onLook(w, new Runnable() {
+            @Override
+            public void run() {
+                if (!pill.hasAccent) return;
+                pill.hasAccent = false;
+                Bindings.setCardAccent(pill, pill.lastAccentColor);
+            }
+        });
         if (!ancestorHandlesClicks && hasAction(w.action)) {
             bindClickAndAnim(card, w, w.action);
         }
@@ -2078,7 +2346,7 @@ public final class LayoutEngine {
         title.setText(hasTitleBinding
                 ? bindings.formatDynamicText(w.title, w.telemetryKey, w.unit, TelemetryModel.Snapshot.EMPTY, true)
                 : w.title);
-        title.setTextColor(w.style.textColor);
+        tint(title, w, TEXT);
         applyTextTypography(title, w.style, 19f, false, true);
         title.setSingleLine(true);
         textCol.addView(title);
@@ -2099,7 +2367,7 @@ public final class LayoutEngine {
             sub.setText(hasSubBinding
                     ? bindings.formatDynamicText(pillSubRaw, w.telemetryKey, w.unit, TelemetryModel.Snapshot.EMPTY, autoPillSub)
                     : pillSubRaw);
-            sub.setTextColor(w.style.accentColor);
+            tint(sub, w, ACCENT);
             applyTextTypography(sub, w.style, 13f, true, false);
             sub.setSingleLine(true);
             textCol.addView(sub);
@@ -2151,11 +2419,17 @@ public final class LayoutEngine {
                 badge.setTypeface(Typeface.DEFAULT_BOLD);
                 badge.setTextSize(TypedValue.COMPLEX_UNIT_PX, smin(12f));
                 badge.setPadding(sx(10), sy(4), sx(10), sy(4));
-                GradientDrawable bg = new GradientDrawable();
-                bg.setColor((w.style.accentColor & 0x00FFFFFF) | 0x44000000);
-                bg.setCornerRadius(smin(10f));
-                bg.setStroke(1, w.style.accentColor);
-                badge.setBackground(bg);
+                final TextView badgeView = badge;
+                paint(w, new Runnable() {
+                    @Override
+                    public void run() {
+                        GradientDrawable bg = new GradientDrawable();
+                        bg.setColor((w.style.accentColor & 0x00FFFFFF) | 0x44000000);
+                        bg.setCornerRadius(smin(10f));
+                        bg.setStroke(1, w.style.accentColor);
+                        badgeView.setBackground(bg);
+                    }
+                });
                 topRow.addView(badge);
             }
             LinearLayout.LayoutParams trp = new LinearLayout.LayoutParams(
@@ -2169,7 +2443,7 @@ public final class LayoutEngine {
         title.setText(hasTitleBinding
                 ? bindings.formatDynamicText(w.title, w.telemetryKey, w.unit, TelemetryModel.Snapshot.EMPTY, true)
                 : w.title);
-        title.setTextColor(w.style.textColor);
+        tint(title, w, TEXT);
         applyTextTypography(title, w.style, 26f, false, true);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
@@ -2190,7 +2464,7 @@ public final class LayoutEngine {
             sub.setText(hasSubBinding
                     ? bindings.formatDynamicText(tileSubRaw, w.telemetryKey, w.unit, TelemetryModel.Snapshot.EMPTY, autoTileSub)
                     : tileSubRaw);
-            sub.setTextColor(w.style.subTextColor);
+            tint(sub, w, SUB_TEXT);
             applyTextTypography(sub, w.style, 16f, true, false);
             sub.setSingleLine(true);
             sub.setEllipsize(TextUtils.TruncateAt.END);
@@ -2216,7 +2490,7 @@ public final class LayoutEngine {
         return host;
     }
 
-    private View createIconOrAnimView(WidgetSpec w, int sizePx) {
+    private View createIconOrAnimView(final WidgetSpec w, int sizePx) {
         if (w.animIcon != null && !w.animIcon.trim().isEmpty()) {
             AnimatedMediaLayer anim = new AnimatedMediaLayer(context);
             String ref = w.animIcon.trim();
@@ -2229,7 +2503,21 @@ public final class LayoutEngine {
             return anim;
         }
         ImageView iv = createIconView(w.icon, sizePx, w.style.iconTint);
-        maybeBindPlayPauseIcon(iv, w, w.icon);
+        if (iv == null && w.otherIcon() != null && !w.otherIcon().isEmpty()) {
+            iv = new ImageView(context);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setMinimumWidth(sizePx);
+            iv.setMinimumHeight(sizePx);
+        }
+        if (iv != null && !maybeBindPlayPauseIcon(iv, w, w.icon)) {
+            final ImageView iconView = iv;
+            onLook(w, new Runnable() {
+                @Override
+                public void run() {
+                    iconView.setImageDrawable(w.icon.isEmpty() ? null : loadTintedDrawable(w.icon, w.style.iconTint));
+                }
+            });
+        }
         return iv;
     }
 
@@ -2245,9 +2533,10 @@ public final class LayoutEngine {
         return iconDrawable;
     }
 
-    private void maybeBindPlayPauseIcon(ImageView iv, WidgetSpec w, String iconRef) {
+    /** Returns whether the icon is now changed by the player, and by it alone. */
+    private boolean maybeBindPlayPauseIcon(ImageView iv, final WidgetSpec w, final String iconRef) {
         if (iv == null || w == null) {
-            return;
+            return false;
         }
         String canon = TelemetryModel.canonicalKey(w.telemetryKey);
         boolean isPlayPauseAction = w.action != null
@@ -2258,9 +2547,20 @@ public final class LayoutEngine {
             Drawable playDr = loadTintedDrawable(iconRef, w.style.iconTint);
             Drawable pauseDr = loadTintedDrawable("icons/pause.svg", w.style.iconTint);
             if (playDr != null && pauseDr != null) {
-                bindings.playPauseIcons.add(new PlayPauseIconBinding(iv, playDr, pauseDr));
+                final PlayPauseIconBinding icon = new PlayPauseIconBinding(iv, playDr, pauseDr);
+                bindings.playPauseIcons.add(icon);
+                onLook(w, new Runnable() {
+                    @Override
+                    public void run() {
+                        String ref = !w.icon.isEmpty() ? w.icon : iconRef;
+                        icon.setDrawables(loadTintedDrawable(ref, w.style.iconTint),
+                                loadTintedDrawable("icons/pause.svg", w.style.iconTint));
+                    }
+                });
+                return true;
             }
         }
+        return false;
     }
 
     private ImageView createIconView(String ref, int sizePx, int iconTint) {
@@ -2276,22 +2576,31 @@ public final class LayoutEngine {
         return iv;
     }
 
-    private View wrapContainerEffectsIfNeeded(View content, LayoutNode node, boolean respectTransparentSkip) {
+    private View wrapContainerEffectsIfNeeded(View content, final LayoutNode node, boolean respectTransparentSkip) {
         WidgetStyle st = node.style;
         String fx = node.animation != null && node.animation.idleEffect != null ? node.animation.idleEffect : "none";
-        boolean needsFrame = (!st.bgAnimAsset.isEmpty() || !st.bgBitmapAsset.isEmpty()
+        boolean hasDayBg = node.hasDayBgMedia();
+        boolean needsFrame = (!st.bgAnimAsset.isEmpty() || !st.bgBitmapAsset.isEmpty() || hasDayBg
                 || "shimmer".equals(fx) || "glow".equals(fx) || "border_glow".equals(fx) || "ev_reactive".equals(fx));
-        if (!needsFrame || (respectTransparentSkip && st.transparent && st.bgAnimAsset.isEmpty() && st.bgBitmapAsset.isEmpty())) {
+        if (!needsFrame || (respectTransparentSkip && st.transparent
+                && st.bgAnimAsset.isEmpty() && st.bgBitmapAsset.isEmpty() && !hasDayBg)) {
             return content;
         }
-        InteractiveCardFrame frame = new InteractiveCardFrame(context);
+        final InteractiveCardFrame frame = new InteractiveCardFrame(context);
         frame.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         frame.configureVisualEffects(st, node.animation, assets, smin(effectiveCornerRadiusPx(st)));
         registerCardFrameAnim(frame);
-        if ("ev_reactive".equals(fx)) {
+        final boolean updateGlowColor = !"ev_reactive".equals(fx);
+        if (!updateGlowColor) {
             bindings.evReactiveCards.add(frame);
         }
+        onLook(node, new Runnable() {
+            @Override
+            public void run() {
+                frame.applyDayStyle(node.style, assets, updateGlowColor);
+            }
+        });
         return frame;
     }
 
@@ -2319,10 +2628,10 @@ public final class LayoutEngine {
 
     private void finalizeInteractiveOrStatic(View host, LayoutNode node, boolean interactive) {
         if (interactive) {
-            applyInteractiveStyle(host, node.style);
+            applyInteractiveStyle(host, node);
             bindClickAndAnim(host, node, node.action);
         } else {
-            applyContainerStyle(host, node.style);
+            applyContainerStyle(host, node);
             registerIdleAnim(WidgetAnimator.attach(host, node.animation, false));
         }
     }
@@ -2434,7 +2743,25 @@ public final class LayoutEngine {
         }
     }
 
-    private void applyContainerStyle(View v, WidgetStyle style) {
+    private void applyContainerStyle(final View v, final LayoutNode node) {
+        paint(node, new Runnable() {
+            @Override
+            public void run() {
+                setContainerBackground(v, node.style);
+            }
+        });
+    }
+
+    private void applyInteractiveStyle(final View v, final LayoutNode node) {
+        paint(node, new Runnable() {
+            @Override
+            public void run() {
+                setInteractiveBackground(v, node.style);
+            }
+        });
+    }
+
+    private void setContainerBackground(View v, WidgetStyle style) {
         if (style == null || style.transparent) {
             return;
         }
@@ -2446,7 +2773,7 @@ public final class LayoutEngine {
                 smin(effectiveCornerRadiusPx(style))));
     }
 
-    private void applyInteractiveStyle(View v, WidgetStyle style) {
+    private void setInteractiveBackground(View v, WidgetStyle style) {
         if (style == null || style.transparent) {
             return;
         }
@@ -2649,8 +2976,8 @@ public final class LayoutEngine {
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private final boolean vertical;
-        private final int fillStartColor;
-        private final int fillEndColor;
+        private int fillStartColor;
+        private int fillEndColor;
         private final int borderPx;
         private final float cornerRadiusPx;
         private final boolean showText;
@@ -2662,34 +2989,35 @@ public final class LayoutEngine {
         public LinearGaugeView(
                 Context context,
                 boolean vertical,
-                int trackColor,
-                int fillStartColor,
-                int fillEndColor,
-                int borderColor,
                 int borderPx,
                 float cornerRadiusPx,
                 boolean showText,
-                int textColor,
                 Typeface typeface,
                 float textSizePx) {
             super(context);
             this.vertical = vertical;
-            this.fillStartColor = fillStartColor;
-            this.fillEndColor = fillEndColor;
             this.borderPx = borderPx;
             this.cornerRadiusPx = cornerRadiusPx;
             this.showText = showText;
 
-            trackPaint.setColor(trackColor);
             borderPaint.setStyle(Paint.Style.STROKE);
-            borderPaint.setColor(borderColor);
             borderPaint.setStrokeWidth(borderPx);
-            fillPaint.setColor(fillStartColor);
-
-            textPaint.setColor(textColor);
             if (typeface != null) textPaint.setTypeface(typeface);
             textPaint.setTextSize(Math.max(10f, textSizePx));
             textPaint.setTextAlign(Paint.Align.CENTER);
+        }
+
+        void setColors(int track, int fillStart, int fillEnd, int border, int text) {
+            trackPaint.setColor(track);
+            borderPaint.setColor(border);
+            textPaint.setColor(text);
+            fillStartColor = fillStart;
+            fillEndColor = fillEnd;
+            fillPaint.setShader(null);
+            fillPaint.setColor(fillStart);
+            lastShaderW = -1;
+            lastShaderH = -1;
+            invalidate();
         }
 
         public void setTelemetry(float pct, String text) {
@@ -2762,6 +3090,12 @@ public final class LayoutEngine {
             fillPaint.setColor(accentColor);
         }
 
+        void setAccentColor(int color) {
+            accentColor = color;
+            fillPaint.setColor(charging ? 0xFF10B981 : color);
+            invalidate();
+        }
+
         public void setProgress(float pct, boolean isCharging) {
             float nextPct = Math.max(0f, Math.min(100f, pct));
             if (Math.abs(nextPct - this.progressPct) < 0.01f && isCharging == this.charging) {
@@ -2793,14 +3127,20 @@ public final class LayoutEngine {
 
     public static final class PlayPauseIconBinding {
         private final ImageView view;
-        private final Drawable playDrawable;
-        private final Drawable pauseDrawable;
+        private Drawable playDrawable;
+        private Drawable pauseDrawable;
         private Boolean lastPlaying = null;
 
         PlayPauseIconBinding(ImageView view, Drawable playDrawable, Drawable pauseDrawable) {
             this.view = view;
             this.playDrawable = playDrawable;
             this.pauseDrawable = pauseDrawable;
+        }
+
+        void setDrawables(Drawable play, Drawable pause) {
+            playDrawable = play;
+            pauseDrawable = pause;
+            view.setImageDrawable(lastPlaying != null && lastPlaying.booleanValue() ? pause : play);
         }
 
         void setPlaying(boolean playing) {
@@ -2818,7 +3158,7 @@ public final class LayoutEngine {
      * and falls back cleanly to the widget's configured SVG/bitmap icon when no art is present.
      */
     public static final class AlbumArtView extends View {
-        private final Drawable fallbackDrawable;
+        private Drawable fallbackDrawable;
         private final int fallbackIconSizePx;
         private final float cornerRadiusPx;
         private final boolean centerCrop;
@@ -2835,6 +3175,11 @@ public final class LayoutEngine {
             this.fallbackIconSizePx = fallbackIconSizePx;
             this.cornerRadiusPx = Math.max(0f, cornerRadiusPx);
             this.centerCrop = centerCrop;
+        }
+
+        void setFallback(Drawable next) {
+            fallbackDrawable = next;
+            invalidate();
         }
 
         public void setAlbumArt(Bitmap bmp) {

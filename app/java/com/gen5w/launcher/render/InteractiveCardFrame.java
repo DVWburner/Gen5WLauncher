@@ -11,6 +11,7 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.view.View;
 import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 
@@ -24,6 +25,8 @@ import com.gen5w.launcher.model.WidgetStyle;
 public final class InteractiveCardFrame extends FrameLayout {
     private Bitmap bgBitmap;
     private BitmapShader bgBitmapShader;
+    private String currentBgBitmapRef = "";
+    private String currentBgAnimRef = "";
     private final Matrix bgMatrix = new Matrix();
     private final Rect bgDstRect = new Rect();
     private AnimatedMediaLayer animLayer;
@@ -63,29 +66,86 @@ public final class InteractiveCardFrame extends FrameLayout {
         this.dimAlpha = style != null ? style.bgDimAlpha : 85;
         this.bgBitmap = null;
         this.bgBitmapShader = null;
+        this.currentBgBitmapRef = "";
+        this.currentBgAnimRef = "";
 
-        if (style != null && assets != null && !style.bgAnimAsset.isEmpty()) {
-            ensureAnimLayer();
-            animLayer.setCornerRadiusPx(scaledRadiusPx);
-            animLayer.setExternalPaused(externalPaused);
-            if (AnimatedMediaLayer.isGifAsset(style.bgAnimAsset)) {
-                animLayer.setGif(assets, style.bgAnimAsset, dimAlpha);
-            } else if (AnimatedMediaLayer.isVideoAsset(style.bgAnimAsset)) {
-                animLayer.setVideo(assets, style.bgAnimAsset, style.bgBitmapAsset, dimAlpha);
-            } else {
-                animLayer.setFrames(assets, style.bgAnimAsset, style.bgAnimFps, true, dimAlpha);
-            }
-        } else if (style != null && assets != null && !style.bgBitmapAsset.isEmpty()) {
-            this.bgBitmap = assets.loadBitmap(style.bgBitmapAsset);
-            if (this.bgBitmap != null) {
-                this.bgBitmapShader = new BitmapShader(this.bgBitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            }
-        }
+        applyBackgroundMedia(style, assets);
 
         if (shimmerEnabled || glowEnabled || bgBitmap != null) {
             setWillNotDraw(false);
         }
         syncAnimator();
+    }
+
+    /** Updates day/night style overrides (glow color, dim alpha, bgBitmapAsset, bgAnimAsset) strictly in place. */
+    public void applyDayStyle(WidgetStyle style, AssetResolver assets) {
+        applyDayStyle(style, assets, true);
+    }
+
+    public void applyDayStyle(WidgetStyle style, AssetResolver assets, boolean updateGlowColor) {
+        if (style == null) {
+            return;
+        }
+        if (updateGlowColor) {
+            this.glowColor = style.accentColor;
+        }
+        int nextDim = style.bgDimAlpha;
+        String nextAnim = style.bgAnimAsset == null ? "" : style.bgAnimAsset.trim();
+        String nextBmp = style.bgBitmapAsset == null ? "" : style.bgBitmapAsset.trim();
+        String prevBmp = this.currentBgBitmapRef;
+        boolean dimChanged = (this.dimAlpha != nextDim);
+        boolean mediaChanged = !nextAnim.equals(this.currentBgAnimRef)
+                || !nextBmp.equals(this.currentBgBitmapRef)
+                || (dimChanged && !nextAnim.isEmpty());
+        this.dimAlpha = nextDim;
+
+        if (mediaChanged) {
+            applyBackgroundMedia(style, assets);
+            if (assets != null && !prevBmp.isEmpty() && !prevBmp.equals(this.currentBgBitmapRef)) {
+                assets.forget(prevBmp);
+            }
+        }
+        if (shimmerEnabled || glowEnabled || bgBitmap != null) {
+            setWillNotDraw(false);
+        }
+        invalidate();
+    }
+
+    private void applyBackgroundMedia(WidgetStyle style, AssetResolver assets) {
+        String animRef = (style != null && style.bgAnimAsset != null) ? style.bgAnimAsset.trim() : "";
+        String bmpRef = (style != null && style.bgBitmapAsset != null) ? style.bgBitmapAsset.trim() : "";
+        this.currentBgAnimRef = animRef;
+        this.currentBgBitmapRef = bmpRef;
+
+        if (style != null && assets != null && !animRef.isEmpty()) {
+            this.bgBitmap = null;
+            this.bgBitmapShader = null;
+            ensureAnimLayer();
+            animLayer.setVisibility(VISIBLE);
+            animLayer.setCornerRadiusPx(cornerRadiusPx);
+            animLayer.setExternalPaused(externalPaused);
+            if (AnimatedMediaLayer.isGifAsset(animRef)) {
+                animLayer.setGif(assets, animRef, dimAlpha);
+            } else if (AnimatedMediaLayer.isVideoAsset(animRef)) {
+                animLayer.setVideo(assets, animRef, bmpRef, dimAlpha);
+            } else {
+                animLayer.setFrames(assets, animRef, style.bgAnimFps, true, dimAlpha);
+            }
+        } else {
+            if (animLayer != null) {
+                animLayer.clear();
+                animLayer.setVisibility(GONE);
+            }
+            if (style != null && assets != null && !bmpRef.isEmpty()) {
+                this.bgBitmap = assets.loadBitmap(bmpRef);
+                this.bgBitmapShader = this.bgBitmap != null
+                        ? new BitmapShader(this.bgBitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                        : null;
+            } else {
+                this.bgBitmap = null;
+                this.bgBitmapShader = null;
+            }
+        }
     }
 
     public void setExternalPaused(boolean paused) {
@@ -117,7 +177,14 @@ public final class InteractiveCardFrame extends FrameLayout {
     @Override
     protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
-        syncAnimator(visibility == VISIBLE && getWindowToken() != null && getVisibility() == VISIBLE);
+        syncAnimator(visibility == VISIBLE && getWindowToken() != null && isShown());
+    }
+
+    /** Also called when an ancestor panel changes visibility (e.g. visibleWhen rules). */
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        syncAnimator();
     }
 
     @Override
@@ -135,7 +202,7 @@ public final class InteractiveCardFrame extends FrameLayout {
     private void syncAnimator() {
         syncAnimator(!externalPaused
                 && getWindowVisibility() == VISIBLE
-                && getVisibility() == VISIBLE
+                && isShown()
                 && getWindowToken() != null);
     }
 
@@ -155,6 +222,7 @@ public final class InteractiveCardFrame extends FrameLayout {
         fxAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator animation) {
+                if (SwipeHold.active()) return;
                 phase = ((Float) animation.getAnimatedValue()).floatValue();
                 invalidate();
             }

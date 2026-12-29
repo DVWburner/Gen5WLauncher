@@ -1,4 +1,5 @@
 import com.gen5w.launcher.ipc.AppSearchMatcher;
+import com.gen5w.launcher.ipc.CarLightDebouncer;
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.ipc.NowPlayingNormalizer;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
@@ -82,6 +83,8 @@ public final class ThemeStoreHostTest {
             testAppSearchMatcher();
             testDriverProfileNormalizer();
             testSwipeEnabledAndVisibilitySchemaParsing();
+            testLiveMapAndDayNightSchemaParsing();
+            testCarLightTunnelDebounce();
             testWindowCommandPolarity();
             testUtilityModeSpec();
             if (runLive) {
@@ -885,6 +888,196 @@ public final class ThemeStoreHostTest {
         check("door.any_open".equals(wCol.visibleWhen) && "collapse".equals(wCol.hideMode), "Widget collapse hideMode mismatch");
         check("".equals(wNulls.visibleWhen) && "hidden".equals(wNulls.hideMode), "Null visibleWhen/hideMode must stay default (not literal 'null')");
         System.out.println("ok  ThemePack schema parsing verified for swipeEnabled, visibleWhen, and hideMode (incl. null safety)");
+    }
+
+    private static void testLiveMapAndDayNightSchemaParsing() throws Exception {
+        String json = "{\n"
+                + "  \"formatVersion\": 2,\n"
+                + "  \"id\": \"livemap-daynight-test\",\n"
+                + "  \"name\": \"Live Map Day/Night Test\",\n"
+                + "  \"background\": {\n"
+                + "    \"type\": \"gradient\",\n"
+                + "    \"primaryColor\": \"#FF070C14\",\n"
+                + "    \"secondaryColor\": \"#FF0F2038\",\n"
+                + "    \"accentColor\": \"#FF1E6B9E\",\n"
+                + "    \"secondaryAccentColor\": \"#FF164E63\",\n"
+                + "    \"dimColor\": \"#48060B12\",\n"
+                + "    \"bitmapAsset\": \"img/bg_night.jpg\",\n"
+                + "    \"framesDir\": \"anim/night\",\n"
+                + "    \"gifAsset\": \"anim/night.gif\",\n"
+                + "    \"videoAsset\": \"media/night.mp4\",\n"
+                + "    \"day\": {\n"
+                + "      \"primaryColor\": \"#FFEFF6FF\",\n"
+                + "      \"secondaryColor\": \"#FFDBEAFE\",\n"
+                + "      \"accentColor\": \"#FF0284C7\",\n"
+                + "      \"secondaryAccentColor\": \"#FF38BDF8\",\n"
+                + "      \"dimColor\": \"#18FFFFFF\",\n"
+                + "      \"bitmapAsset\": \"img/bg_day.jpg\",\n"
+                + "      \"framesDir\": \"anim/day\",\n"
+                + "      \"gifAsset\": \"anim/day.gif\",\n"
+                + "      \"videoAsset\": \"media/day.mp4\"\n"
+                + "    }\n"
+                + "  },\n"
+                + "  \"root\": {\n"
+                + "    \"id\": \"r\", \"type\": \"panel\", \"layout\": \"flex_row\",\n"
+                + "    \"style\": { \"bgColor\": \"#CC111827\", \"bgAnimAsset\": \"anim/card_night\", \"bgDimAlpha\": 90 },\n"
+                + "    \"day\": { \"style\": { \"bgColor\": \"#EEF8FAFC\", \"bgBitmapAsset\": \"img/card_day.png\", \"bgDimAlpha\": 20 } },\n"
+                + "    \"children\": [\n"
+                + "      {\n"
+                + "        \"id\": \"m_car\", \"kind\": \"live_map\", \"mapSource\": \"car\",\n"
+                + "        \"bitmapAsset\": \"img/map_fb_night.png\", \"icon\": \"icons/moon.svg\",\n"
+                + "        \"style\": {\n"
+                + "          \"bgColor\": \"#FF0A0F1A\", \"textColor\": \"#FFF1F5F9\",\n"
+                + "          \"phoneColorMatrix\": [1,0,0,0,0, 0,1,0,0,0, 0,0,1,0,0, 0,0,0,1,0],\n"
+                + "          \"phoneDayColorMatrix\": [0.9,0,0,0,10, 0,0.9,0,0,10, 0,0,0.9,0,10, 0,0,0,1,0],\n"
+                + "          \"carColorMatrix\": [0.8,0,0,0,0, 0,0.9,0,0,0, 0,0,1.1,0,0, 0,0,0,1,0],\n"
+                + "          \"carDayColorMatrix\": [1.05,0,0,0,5, 0,1.05,0,0,5, 0,0,1.0,0,0, 0,0,0,1,0],\n"
+                + "          \"mapMask\": \"img/mask_night.png\", \"mapMaskCar\": \"img/mask_car_night.png\"\n"
+                + "        },\n"
+                + "        \"day\": {\n"
+                + "          \"bitmapAsset\": \"img/map_fb_day.png\", \"icon\": \"icons/sun.svg\",\n"
+                + "          \"style\": { \"bgColor\": \"#FFFFFFFF\", \"textColor\": \"#FF0F172A\", \"mapMask\": \"img/mask_day.png\", \"mapMaskCar\": \"img/mask_car_day.png\" }\n"
+                + "        }\n"
+                + "      },\n"
+                + "      {\n"
+                + "        \"id\": \"m_phone\", \"kind\": \"live_map\", \"mapSource\": \"phone\", \"scaleType\": \"fit\",\n"
+                + "        \"day\": { \"bitmapAsset\": \"img/phone_fb_day_only.png\" }\n"
+                + "      },\n"
+                + "      {\n"
+                + "        \"id\": \"m_auto\", \"kind\": \"live_map\",\n"
+                + "        \"style\": { \"carColorMatrix\": [1,0,0] }\n"
+                + "      }\n"
+                + "    ]\n"
+                + "  }\n"
+                + "}\n";
+
+        com.gen5w.launcher.model.ThemePack pack = com.gen5w.launcher.model.ThemePack.fromJson(json, "test", "");
+        check(pack.hasDayLook(), "ThemePack must report hasDayLook()==true");
+        check(!pack.isDay(), "ThemePack must start in night mode");
+
+        // Verify night background & root panel
+        check(pack.background.primaryColor == 0xFF070C14 && "img/bg_night.jpg".equals(pack.background.bitmapAsset)
+                && "anim/night".equals(pack.background.framesDir) && "anim/night.gif".equals(pack.background.gifAsset)
+                && "media/night.mp4".equals(pack.background.videoAsset), "Night background mismatch");
+        check(pack.root.hasDayBgMedia(), "Root panel must report hasDayBgMedia()==true");
+        check("anim/card_night".equals(pack.root.style.bgAnimAsset) && pack.root.style.bgDimAlpha == 90,
+                "Root night bg media mismatch");
+
+        com.gen5w.launcher.model.WidgetSpec mCar = (com.gen5w.launcher.model.WidgetSpec) pack.root.children.get(0);
+        com.gen5w.launcher.model.WidgetSpec mPhone = (com.gen5w.launcher.model.WidgetSpec) pack.root.children.get(1);
+        com.gen5w.launcher.model.WidgetSpec mAuto = (com.gen5w.launcher.model.WidgetSpec) pack.root.children.get(2);
+
+        check("live_map".equals(mCar.kind) && "car".equals(mCar.mapSource) && "cover".equals(mCar.scaleType),
+                "live_map defaults/mapSource mismatch: " + mCar.mapSource + "/" + mCar.scaleType);
+        check("phone".equals(mPhone.mapSource) && "fit".equals(mPhone.scaleType),
+                "phone live_map scaleType/mapSource mismatch");
+        check("auto".equals(mAuto.mapSource) && "cover".equals(mAuto.scaleType),
+                "auto live_map default mismatch");
+        check(mCar.style.phoneColorMatrix != null && mCar.style.phoneColorMatrix.length == 20
+                && mCar.style.phoneDayColorMatrix != null && mCar.style.phoneDayColorMatrix.length == 20
+                && mCar.style.carColorMatrix != null && mCar.style.carColorMatrix.length == 20
+                && mCar.style.carDayColorMatrix != null && mCar.style.carDayColorMatrix.length == 20,
+                "All 4 live_map 20-float ColorMatrix arrays must parse");
+        check(Math.abs(mCar.style.carColorMatrix[12] - 1.1f) < 1e-5f
+                && Math.abs(mCar.style.carDayColorMatrix[4] - 5f) < 1e-5f,
+                "carColorMatrix / carDayColorMatrix values mismatch");
+        check(mAuto.style.carColorMatrix == null, "Malformed <20 float carColorMatrix must parse as null");
+        check("img/mask_night.png".equals(mCar.style.mapMask) && "img/mask_car_night.png".equals(mCar.style.mapMaskCar),
+                "Night mapMask/mapMaskCar mismatch");
+        check(mPhone.hasDayLook() && "".equals(mPhone.bitmapAsset) && "img/phone_fb_day_only.png".equals(mPhone.otherBitmapAsset()),
+                "day.bitmapAsset must work even when base bitmapAsset is empty");
+
+        // Switch to DAY look in place
+        com.gen5w.launcher.model.BackgroundSpec nightBgSnap = pack.background;
+        pack.background.type = "bitmap"; // simulate runtime user bg override
+        pack.setDay(true);
+        check(pack.isDay(), "pack.isDay() must be true after setDay(true)");
+        check(!nightBgSnap.visualsEqual(pack.background), "Day background must differ from night background");
+        check("bitmap".equals(pack.background.type), "setDay(true) must preserve runtime background.type");
+        check(pack.background.primaryColor == 0xFFEFF6FF && pack.background.secondaryColor == 0xFFDBEAFE
+                && pack.background.accentColor == 0xFF0284C7 && pack.background.secondaryAccentColor == 0xFF38BDF8
+                && pack.background.dimColor == 0x18FFFFFF
+                && "img/bg_day.jpg".equals(pack.background.bitmapAsset)
+                && "anim/day".equals(pack.background.framesDir)
+                && "anim/day.gif".equals(pack.background.gifAsset)
+                && "media/day.mp4".equals(pack.background.videoAsset),
+                "background.day full override mismatch");
+        check(pack.root.style.bgColor == 0xEEF8FAFC && "img/card_day.png".equals(pack.root.style.bgBitmapAsset)
+                && "".equals(pack.root.style.bgAnimAsset) && pack.root.style.bgDimAlpha == 20 && pack.root.hasDayBgMedia(),
+                "Root day style media/dim override mismatch");
+        check("img/map_fb_day.png".equals(mCar.bitmapAsset) && "icons/sun.svg".equals(mCar.icon)
+                && mCar.style.bgColor == 0xFFFFFFFF && mCar.style.textColor == 0xFF0F172A
+                && "img/mask_day.png".equals(mCar.style.mapMask) && "img/mask_car_day.png".equals(mCar.style.mapMaskCar),
+                "mCar day overrides mismatch");
+        check("img/phone_fb_day_only.png".equals(mPhone.bitmapAsset) && "".equals(mPhone.otherBitmapAsset()),
+                "mPhone day-only bitmapAsset swap mismatch");
+
+        // Switch back to NIGHT look in place
+        pack.setDay(false);
+        check(!pack.isDay(), "pack.isDay() must be false after setDay(false)");
+        check("img/bg_night.jpg".equals(pack.background.bitmapAsset) && pack.background.primaryColor == 0xFF070C14,
+                "Background failed to restore night values");
+        check("anim/card_night".equals(pack.root.style.bgAnimAsset) && pack.root.style.bgDimAlpha == 90,
+                "Root panel failed to restore night bgAnimAsset");
+        check("img/map_fb_night.png".equals(mCar.bitmapAsset) && "icons/moon.svg".equals(mCar.icon)
+                && "img/mask_night.png".equals(mCar.style.mapMask) && "img/mask_car_night.png".equals(mCar.style.mapMaskCar),
+                "mCar failed to restore night values");
+        check("".equals(mPhone.bitmapAsset) && "img/phone_fb_day_only.png".equals(mPhone.otherBitmapAsset()),
+                "mPhone failed to restore empty night bitmapAsset");
+        System.out.println("ok  ThemePack live_map (mapSource, 4 ColorMatrices, masks) & full day/background.day schema verified");
+    }
+
+    private static void testCarLightTunnelDebounce() {
+        check(CarLightDebouncer.AUTO_DEBOUNCE_MS == 4000L, "AUTO_DEBOUNCE_MS must be 4000ms");
+
+        // 1. Seeded from prefs (night), first live reading (day) applies immediately (0ms)
+        CarLightDebouncer deb = new CarLightDebouncer(false, false);
+        CarLightDebouncer.Decision d0 = deb.evaluate(true, false, 100L);
+        check(d0.applyNow && d0.newDay && d0.scheduleDelayMs == 0L && deb.isCurrentDay() && deb.isInitialized(),
+                "Initial boot reading must apply immediately");
+
+        // 2. Short tunnel drive-through (< 4000ms): must NOT flicker to night!
+        CarLightDebouncer.Decision enterTunnel = deb.evaluate(false, false, 10_000L);
+        check(!enterTunnel.applyNow && enterTunnel.scheduleDelayMs == 4000L && deb.isCurrentDay() && deb.hasPendingChange(),
+                "Entering tunnel must schedule 4000ms debounce without flipping");
+
+        // Repeated sensor callback mid-tunnel must NOT reset the original 4000ms deadline
+        CarLightDebouncer.Decision midTunnel = deb.evaluate(false, false, 12_000L);
+        check(!midTunnel.applyNow && midTunnel.scheduleDelayMs == 2000L && deb.isCurrentDay(),
+                "Mid-tunnel repeat must keep remaining 2000ms delay");
+
+        // Exiting tunnel at 3.5s reverts sensor to day -> cancels pending flip
+        CarLightDebouncer.Decision exitTunnel = deb.evaluate(true, false, 13_500L);
+        check(!exitTunnel.applyNow && exitTunnel.cancelPending && !deb.hasPendingChange() && deb.isCurrentDay(),
+                "Exiting tunnel before 4s must cancel pending night flip");
+
+        // 3. Sustained dusk/night (>= 4000ms): commits cleanly at 4000ms
+        CarLightDebouncer.Decision duskStart = deb.evaluate(false, false, 20_000L);
+        check(!duskStart.applyNow && duskStart.scheduleDelayMs == 4000L, "Dusk start must schedule 4000ms");
+        CarLightDebouncer.Decision earlyTimer = deb.onTimerFired(23_999L);
+        check(!earlyTimer.applyNow && earlyTimer.scheduleDelayMs == 1L && deb.isCurrentDay(),
+                "Timer firing 1ms early must reschedule rather than flip prematurely");
+        CarLightDebouncer.Decision duskCommit = deb.evaluate(false, false, 24_000L);
+        check(duskCommit.applyNow && !duskCommit.newDay && !deb.isCurrentDay() && !deb.hasPendingChange(),
+                "Sustained 4000ms night reading must commit");
+
+        // 4. Manual OEM MODE_DAY/MODE_NIGHT or user override applies immediately (0ms) and cancels pending auto flip
+        CarLightDebouncer.Decision pendingAuto = deb.evaluate(true, false, 30_000L);
+        check(!pendingAuto.applyNow && deb.hasPendingChange(), "Auto flip to day should be pending");
+        CarLightDebouncer.Decision manualDay = deb.evaluate(true, true, 30_500L);
+        check(manualDay.applyNow && manualDay.newDay && manualDay.cancelPending && manualDay.scheduleDelayMs == 0L
+                && deb.isCurrentDay() && !deb.hasPendingChange(),
+                "Manual OEM MODE_DAY must apply immediately and cancel pending auto timer");
+        CarLightDebouncer.Decision overrideNight = deb.evaluate(false, true, 31_000L);
+        check(overrideNight.applyNow && !overrideNight.newDay && overrideNight.scheduleDelayMs == 0L && !deb.isCurrentDay(),
+                "User settings override to night must apply immediately");
+
+        // 5. onTimerFired commit path (when sensor read fails at timer expiry)
+        deb.evaluate(true, false, 40_000L);
+        CarLightDebouncer.Decision timerCommit = deb.onTimerFired(44_000L);
+        check(timerCommit.applyNow && timerCommit.newDay && deb.isCurrentDay(),
+                "onTimerFired at 4000ms must commit pending change");
+        System.out.println("ok  CarLightDebouncer 4000ms tunnel debounce, immediate boot/manual/override & cancel paths verified");
     }
 
     private static void testWindowCommandPolarity() {

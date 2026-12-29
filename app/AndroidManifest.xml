@@ -21,7 +21,7 @@
         android:theme="@style/LauncherTheme">
 
         <activity
-            android:name=".MainActivity"
+            android:name="com.android.launcher3.view.Launcher"
             android:clearTaskOnLaunch="true"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|locale|mcc|mnc"
             android:disableSS="true"
@@ -38,6 +38,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- Old name of the Home activity, for anything that still starts it directly. -->
+        <activity-alias
+            android:name=".MainActivity"
+            android:exported="true"
+            android:targetActivity="com.android.launcher3.view.Launcher" />
 
         <activity
             android:name=".ThemeManagerActivity"

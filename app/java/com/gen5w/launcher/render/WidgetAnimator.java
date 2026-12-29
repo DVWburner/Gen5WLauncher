@@ -83,6 +83,11 @@ public final class WidgetAnimator {
                         case MotionEvent.ACTION_UP:
                         case MotionEvent.ACTION_CANCEL:
                             v.animate().cancel();
+                            if (SwipeHold.active()) {
+                                v.setScaleX(1f);
+                                v.setScaleY(1f);
+                                break;
+                            }
                             v.animate().scaleX(1f).scaleY(1f)
                                     .setDuration(140).setInterpolator(DECEL).start();
                             break;

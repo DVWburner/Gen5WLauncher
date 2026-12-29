@@ -24,6 +24,14 @@ public class JSONObject {
         return map.containsKey(name);
     }
 
+    public int length() {
+        return map.size();
+    }
+
+    public java.util.Iterator<String> keys() {
+        return map.keySet().iterator();
+    }
+
     public boolean isNull(String name) {
         return !map.containsKey(name) || map.get(name) == null || map.get(name) == NULL;
     }

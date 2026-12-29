@@ -29,6 +29,17 @@ public final class HorizontalPagerView extends ViewGroup {
         void onPageSelected(int index);
     }
 
+    /** Longest time a page's pictures may stand still, for a finger that stays down. */
+    private static final long MAX_HOLD_MS = 2000L;
+    private boolean swiping;
+    private Runnable settledListener;
+    private final Runnable endSwipe = new Runnable() {
+        @Override
+        public void run() {
+            endSwipe();
+        }
+    };
+
     private static final int INVALID_POINTER = -1;
     private final Scroller scroller;
     private final int touchSlop;
@@ -56,6 +67,105 @@ public final class HorizontalPagerView extends ViewGroup {
         ViewConfiguration vc = ViewConfiguration.get(context);
         touchSlop = vc.getScaledTouchSlop();
         minFlingVel = vc.getScaledMinimumFlingVelocity();
+    }
+
+    /** From the first movement until the page stands still, unless the finger rests for long. */
+    public boolean isSwiping() {
+        return swiping;
+    }
+
+    /** Called when a swipe is over. Work for the new page belongs here, not in onPageSelected. */
+    public void setSettledListener(Runnable listener) {
+        settledListener = listener;
+    }
+
+    /**
+     * The pages slide as finished pictures: each is drawn once into a hardware layer, and nothing
+     * on it changes until it stands still.
+     */
+    private void beginSwipe() {
+        beginSwipe(-1);
+    }
+
+    private void beginSwipe(int targetPage) {
+        removeCallbacks(endSwipe);
+        postDelayed(endSwipe, MAX_HOLD_MS);
+        if (swiping) {
+            if (targetPage >= 0) {
+                setPageLayers(LAYER_TYPE_HARDWARE, targetPage);
+            }
+            return;
+        }
+        swiping = true;
+        SwipeHold.begin(this);
+        setPageLayers(LAYER_TYPE_HARDWARE, targetPage);
+    }
+
+    private void endSwipe() {
+        removeCallbacks(endSwipe);
+        if (!swiping) return;
+        swiping = false;
+        SwipeHold.end(this);
+        setPageLayers(LAYER_TYPE_NONE, -1);
+        if (settledListener != null) settledListener.run();
+    }
+
+    private void setPageLayers(int type, int targetPage) {
+        int count = getChildCount();
+        if (type == LAYER_TYPE_NONE) {
+            for (int i = 0; i < count; i++) {
+                getChildAt(i).setLayerType(LAYER_TYPE_NONE, null);
+            }
+            return;
+        }
+        if (type == LAYER_TYPE_HARDWARE && !canUseLayers()) return;
+        int swipeableCount = swipeableIndices.size();
+        if (swipeableCount <= 3) {
+            for (int i = 0; i < count; i++) {
+                if (isPageSwipeEnabled(i)) getChildAt(i).setLayerType(type, null);
+            }
+            return;
+        }
+        // On 4+ swipeable page themes, restrict KitKat hardware layers to current, adjacent, and target
+        // pages to avoid burning 5.5 MB * N of GPU VRAM simultaneously.
+        boolean[] useLayer = new boolean[count];
+        markLayerNeighborhood(useLayer, currentPage);
+        if (targetPage >= 0) {
+            markLayerNeighborhood(useLayer, targetPage);
+        } else if (!isPageSwipeEnabled(currentPage) && lastSwipeablePage >= 0) {
+            markLayerNeighborhood(useLayer, lastSwipeablePage);
+        }
+        for (int i = 0; i < count; i++) {
+            getChildAt(i).setLayerType(useLayer[i] ? LAYER_TYPE_HARDWARE : LAYER_TYPE_NONE, null);
+        }
+    }
+
+    private void markLayerNeighborhood(boolean[] useLayer, int pageIdx) {
+        int count = useLayer.length;
+        if (pageIdx >= 0 && pageIdx < count) {
+            useLayer[pageIdx] = true;
+        }
+        int slot = swipeableIndices.indexOf(Integer.valueOf(pageIdx));
+        if (slot >= 0) {
+            if (slot - 1 >= 0) {
+                int prev = swipeableIndices.get(slot - 1).intValue();
+                if (prev >= 0 && prev < count) useLayer[prev] = true;
+            }
+            if (slot + 1 < swipeableIndices.size()) {
+                int next = swipeableIndices.get(slot + 1).intValue();
+                if (next >= 0 && next < count) useLayer[next] = true;
+            }
+        }
+    }
+
+    boolean canUseLayers() {
+        return isHardwareAccelerated();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        endSwipe();
+        super.onDetachedFromWindow();
     }
 
     public void addPage(View page, String title) {
@@ -146,10 +256,11 @@ public final class HorizontalPagerView extends ViewGroup {
         if (!scroller.isFinished()) {
             scroller.abortAnimation();
         }
-        boolean allowSmooth = smooth && getWidth() > 0
+        int dx = targetX - getScrollX();
+        boolean allowSmooth = smooth && getWidth() > 0 && dx != 0
                 && (!changed || (isPageSwipeEnabled(prevPage) && isPageSwipeEnabled(clamped)));
         if (allowSmooth) {
-            int dx = targetX - getScrollX();
+            beginSwipe(clamped);
             scroller.startScroll(getScrollX(), 0, dx, 0, 280);
             invalidate();
         } else {
@@ -158,6 +269,7 @@ public final class HorizontalPagerView extends ViewGroup {
         if (changed) {
             notifyListeners(clamped);
         }
+        if (!allowSmooth) endSwipe();
     }
 
     public boolean navigateNextSwipeable(boolean smooth) {
@@ -318,10 +430,12 @@ public final class HorizontalPagerView extends ViewGroup {
                     scroller.abortAnimation();
                     if (remaining > touchSlop) {
                         dragging = true;
+                        beginSwipe();
                         requestDisallowIntercept(true);
                     } else {
                         scrollTo(scroller.getFinalX(), 0);
                         dragging = false;
+                        post(endSwipe);
                     }
                 } else {
                     dragging = false;
@@ -340,6 +454,7 @@ public final class HorizontalPagerView extends ViewGroup {
                 if (dx > touchSlop && dx > dy * 1.2f) {
                     dragging = true;
                     lastX = x;
+                    beginSwipe();
                     requestDisallowIntercept(true);
                     return true;
                 }
@@ -475,6 +590,9 @@ public final class HorizontalPagerView extends ViewGroup {
         if (scroller.computeScrollOffset()) {
             scrollTo(scroller.getCurrX(), scroller.getCurrY());
             postInvalidateOnAnimation();
+        } else if (swiping && !dragging) {
+            // Not from inside a drawing pass.
+            post(endSwipe);
         }
     }
 

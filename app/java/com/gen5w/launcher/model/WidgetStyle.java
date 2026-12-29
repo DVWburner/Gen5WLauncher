@@ -2,7 +2,10 @@ package com.gen5w.launcher.model;
 
 import android.graphics.Color;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
+
+import java.util.Iterator;
 
 /**
  * Visual styling properties for panels and widgets.
@@ -34,6 +37,18 @@ public final class WidgetStyle {
     public String bgAnimAsset = ""; // frames directory (with frames.json or images) or .gif/.mp4
     public int bgAnimFps = 15;
     public int bgDimAlpha = 95;
+    /** Recolors the phone's map on a live_map widget, or null: 4 rows of r, g, b, a, offset (0..255). */
+    public float[] phoneColorMatrix;
+    /** The same for a bright daytime map. */
+    public float[] phoneDayColorMatrix;
+    /** Recolors the car's OEM map on a live_map widget, or null: 4 rows of r, g, b, a, offset (0..255). */
+    public float[] carColorMatrix;
+    /** The same for the car's OEM map in daytime mode. */
+    public float[] carDayColorMatrix;
+    /** A PNG for a live_map widget, or "": the map is as solid as this picture, so its edges can fade out. */
+    public String mapMask = "";
+    /** The same while the car's own map is shown. "" uses mapMask for both. */
+    public String mapMaskCar = "";
     public int[] paddingPx;
     public boolean hasCornerRadiusOverride = false;
     public boolean hasAccentColorOverride = false;
@@ -79,12 +94,93 @@ public final class WidgetStyle {
         s.bgAnimAsset = obj.optString("bgAnimAsset", obj.optString("animAsset", ""));
         s.bgAnimFps = Math.max(1, Math.min(30, obj.optInt("bgAnimFps", obj.optInt("animFps", s.bgAnimFps))));
         s.bgDimAlpha = Math.max(0, Math.min(230, obj.optInt("bgDimAlpha", s.bgDimAlpha)));
+        s.phoneColorMatrix = parseColorMatrix(obj.optJSONArray("phoneColorMatrix"));
+        s.phoneDayColorMatrix = parseColorMatrix(obj.optJSONArray("phoneDayColorMatrix"));
+        s.carColorMatrix = parseColorMatrix(obj.optJSONArray("carColorMatrix"));
+        s.carDayColorMatrix = parseColorMatrix(obj.optJSONArray("carDayColorMatrix"));
+        s.mapMask = obj.optString("mapMask", "");
+        s.mapMaskCar = obj.optString("mapMaskCar", "");
         Object padObj = obj.opt("paddingPx");
         if (padObj != null) {
             s.paddingPx = new int[] { 0, 0, 0, 0 };
             LayoutNode.parseInsets(padObj, s.paddingPx);
         }
         return s;
+    }
+
+    private static final String[] DAY_STRING_KEYS = {
+            "bgColor", "bgEndColor", "gradientEndColor", "pressedColor", "borderColor",
+            "accentColor", "textColor", "subTextColor", "iconTint",
+            "bgBitmapAsset", "bgAnimAsset", "animAsset",
+            "mapMask", "mapMaskCar"
+    };
+
+    static boolean hasAnyDayOverride(JSONObject day) {
+        if (day == null) {
+            return false;
+        }
+        if (day.has("bgDimAlpha") && !day.isNull("bgDimAlpha")) {
+            return true;
+        }
+        for (String key : DAY_STRING_KEYS) {
+            if (day.has(key) && !day.isNull(key) && !day.optString(key, "").trim().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * This style with daytime visual overrides (colors, card background media, dim alpha, and map masks).
+     * Layout/sizing stays identical so nothing shifts or rebuilds on a day/night switch.
+     */
+    static WidgetStyle forDay(JSONObject style, JSONObject day) {
+        JSONObject merged = new JSONObject();
+        try {
+            if (style != null) {
+                for (Iterator<String> keys = style.keys(); keys.hasNext(); ) {
+                    String key = keys.next();
+                    merged.put(key, style.opt(key));
+                }
+            }
+            if (day != null) {
+                for (String key : DAY_STRING_KEYS) {
+                    if (day.has(key) && !day.isNull(key)) {
+                        String val = day.optString(key, "").trim();
+                        if (!val.isEmpty()) {
+                            merged.put(key, val);
+                        }
+                    }
+                }
+                if (day.has("bgBitmapAsset") && !day.isNull("bgBitmapAsset")
+                        && !day.optString("bgBitmapAsset", "").trim().isEmpty()
+                        && (!day.has("bgAnimAsset") || day.isNull("bgAnimAsset") || day.optString("bgAnimAsset", "").trim().isEmpty())
+                        && (!day.has("animAsset") || day.isNull("animAsset") || day.optString("animAsset", "").trim().isEmpty())) {
+                    merged.put("bgAnimAsset", "");
+                    merged.put("animAsset", "");
+                }
+                if (day.has("bgDimAlpha") && !day.isNull("bgDimAlpha")) {
+                    merged.put("bgDimAlpha", day.optInt("bgDimAlpha", 95));
+                }
+            }
+        } catch (Exception e) {
+            return fromJson(style);
+        }
+        return fromJson(merged);
+    }
+
+    private static float[] parseColorMatrix(JSONArray values) {
+        if (values == null || values.length() != 20) {
+            return null;
+        }
+        float[] m = new float[20];
+        for (int i = 0; i < 20; i++) {
+            m[i] = (float) values.optDouble(i, Double.NaN);
+            if (Float.isNaN(m[i]) || Float.isInfinite(m[i])) {
+                return null;
+            }
+        }
+        return m;
     }
 
     public static int parseColor(String hex, int fallback) {
