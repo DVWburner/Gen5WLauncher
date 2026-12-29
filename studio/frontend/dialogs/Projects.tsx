@@ -166,6 +166,12 @@ export function ThemeActions({ s }: Props) {
 
 export function Library({ s }: Props) {
   const [query, search] = useState('')
+  const [error, setError] = useState('')
+  function report(error: unknown) {
+    if (!s.desktop) throw error
+    setError(error instanceof Error ? error.message : String(error))
+  }
+
   const recent = localStorage.getItem('recentList')?.split(',') ?? []
   const [recentOnly, showRecent] = useState(false)
   const ordered = recent.flatMap((key) => s.entries.filter((e) => e.key === key))
@@ -212,6 +218,7 @@ export function Library({ s }: Props) {
           </button>
         )}
       </div>
+      {error && !s.error && <p role="alert">{error}</p>}
       <ul className={s.desktop ? 'project-cards' : undefined}>
         {!matches.length && <li className="col-span-full py-2 text-slate-400">No matching themes.</li>}
         {matches.map((e) => (
@@ -222,9 +229,10 @@ export function Library({ s }: Props) {
               aria-current={e.key === s.pack?.key}
               onClick={() => {
                 if (e.key === s.pack?.key) return s.open(undefined)
+                setError('')
                 void s.switchProject(async () => {
                   await s.save()
-                  await s.load(e.key)
+                  await s.load(e.key).catch(report)
                 })
               }}
             >
@@ -248,7 +256,10 @@ export function Library({ s }: Props) {
                 className="project-folder"
                 title="Open in file manager"
                 aria-label={'Open folder for ' + e.name}
-                onClick={() => void s.run(() => api('packs/' + e.key + '/open-folder', {}))}
+                onClick={() => {
+                  setError('')
+                  void s.run(() => api('packs/' + e.key + '/open-folder', {}).catch(report))
+                }}
               >
                 <FolderOpen />
               </button>
@@ -266,8 +277,10 @@ export function Library({ s }: Props) {
                       ' from your library?' +
                       (s.desktop ? ' The folder and files will stay on disk.' : ''),
                   )
-                )
+                ) {
+                  setError('')
                   void s.switchProject(() => s.forget(e.key))
+                }
               }}
             >
               <Trash2 />

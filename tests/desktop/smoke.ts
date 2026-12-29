@@ -9,6 +9,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -243,6 +244,16 @@ async function smoke(app: ElectronApplication) {
   await button('Open folder').click()
   await preview('Midnight')
   console.log('Passed cancellation, occupied folder, creation, autosave, Save as and reopen')
+
+  renameSync(copy, copy + '-moved')
+  await button('Open').click()
+  const moved = dialog.getByRole('listitem').filter({ hasText: 'Sunrise' })
+  await expect(moved.getByText('Project folder was deleted or moved.')).toBeVisible()
+  await moved.getByTitle('Sunrise', { exact: true }).click()
+  await expect(dialog.getByRole('alert')).toContainText('Project folder was deleted or moved.')
+  await page.keyboard.press('Escape')
+  await preview('Midnight')
+  renameSync(copy + '-moved', copy)
 
   for (const [i, zip] of [bundledZip(), ...process.argv.slice(2)].entries()) {
     const source = await unzip(readFileSync(zip))

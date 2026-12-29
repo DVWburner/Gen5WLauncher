@@ -88,9 +88,21 @@ test('the file manager opens only a registered project folder', async (t) => {
   const path = realpathSync.native(selected)
   assert.equal((await app.inject('/api/packs')).json()[0].folder, path)
   assert.equal((await post(url, { path: other })).statusCode, 200)
+  const status = '/api/packs/' + key + '/folder-status'
+  assert.deepEqual((await app.inject(status)).json(), { missing: false })
   renameSync(selected, selected + '-moved')
-  assert.equal((await post(url)).statusCode, 404)
+  assert.deepEqual((await app.inject(status)).json(), { missing: true })
+  for (const result of [await app.inject('/api/packs/' + key), await post(url)]) {
+    assert.equal(result.statusCode, 404)
+    assert.match(result.json().error, /folder was deleted or moved/i)
+  }
   assert.deepEqual(calls, ['create', path])
+  assert.deepEqual((await app.inject('/api/packs')).json(), [])
+  mkdirSync(selected)
+  assert.deepEqual((await app.inject(status)).json(), { missing: false })
+  const missingLayout = await app.inject('/api/packs/' + key)
+  assert.equal(missingLayout.statusCode, 404)
+  assert.doesNotMatch(missingLayout.json().error, /deleted or moved/i)
 })
 
 test('desktop cancellation, invalid paths and occupied folders never write a theme', async (t) => {
@@ -126,6 +138,7 @@ test('open edits in place, ignores unrelated files and rejects a redirected them
   assert.equal(readFileSync(join(existing, 'notes.txt'), 'utf8'), 'private')
   renameSync(existing, existing + '-moved')
   symlinkSync(existing + '-moved', existing, 'junction')
+  assert.equal((await app.inject('/api/packs/' + key + '/folder-status')).statusCode, 404)
   assert.equal((await app.inject('/api/packs/' + key)).statusCode, 404)
   assert.deepEqual((await app.inject('/api/packs')).json(), [])
   choices.push(existing)

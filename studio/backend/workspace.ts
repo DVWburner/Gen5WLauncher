@@ -25,9 +25,19 @@ export type DesktopOptions = {
 }
 export class Cancelled extends Error {}
 
-function directory(path: string) {
-  if (!isAbsolute(path) || !lstatSync(path, { throwIfNoEntry: false })?.isDirectory())
-    throw new PackError('Theme folder unavailable. Open the folder again.', 404)
+export class MissingProjectFolder extends PackError {
+  constructor() {
+    super(
+      'Project folder was deleted or moved. Restore it or use Open folder to select its new location.',
+      404,
+    )
+  }
+}
+
+function directory(path: string, registered = false) {
+  const stat = isAbsolute(path) ? lstatSync(path, { throwIfNoEntry: false }) : undefined
+  if (!stat && registered) throw new MissingProjectFolder()
+  if (!stat?.isDirectory()) throw new PackError('Theme folder unavailable. Open the folder again.', 404)
   return realpathSync.native(path)
 }
 function child(parent: string, name: string) {
@@ -86,7 +96,7 @@ export class Workspace {
     if (typeof key !== 'string' || !workspaceKey.test(key)) throw new PackError('Invalid theme key.')
     const path = this.desktop ? this.folders.get(key) : resolve(this.root, key)
     if (!path) throw new PackError('Theme no longer exists.', 404)
-    const canonical = directory(path)
+    const canonical = directory(path, !!this.desktop)
     if (this.desktop && canonical !== path)
       throw new PackError('Theme location changed. Open the folder again.')
     return canonical

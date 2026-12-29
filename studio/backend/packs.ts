@@ -17,7 +17,7 @@ import {
 } from './packs-archive.ts'
 import { blank, layoutBytes, layoutFrom, referenced, release, slug } from './packs-layout.ts'
 import { convert } from './packs-media.ts'
-import { Workspace, type Purpose } from './workspace.ts'
+import { MissingProjectFolder, Workspace, type Purpose } from './workspace.ts'
 import {
   assetDirectory,
   cleanFiles,
@@ -147,6 +147,15 @@ export function registerPacks(app: FastifyInstance, source: string | Workspace) 
   app.get('/api/workspace', async () => ({ desktop: !!desktop }))
   if (desktop) {
     app.post('/api/packs/open', async () => root.open((dir, key) => detail(dir, key, starter, 'open')))
+    app.get<Params>('/api/packs/:key/folder-status', async (req) => {
+      try {
+        root.directory(req.params.key)
+        return { missing: false }
+      } catch (error) {
+        if (error instanceof MissingProjectFolder) return { missing: true }
+        throw error
+      }
+    })
     app.post<Params>('/api/packs/:key/open-folder', async (req) => {
       await desktop.openFolder(root.directory(req.params.key))
       return { ok: true }
