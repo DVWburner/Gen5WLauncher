@@ -766,12 +766,14 @@ public final class HomeSwitcher {
         }
 
         DirectCarServiceBridge.CommandReply reply;
+        // Two separate settings may need read-back and rollback. Keep normal commands fast.
+        long waitMs = "projection_width".equalsIgnoreCase(carCmd) ? 21_000L : CAR_CMD_TIMEOUT_MS;
         try {
-            reply = future.get(CAR_CMD_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            reply = future.get(waitMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException te) {
             future.cancel(true);
-            System.err.println("[HomeSwitcher] CAR_CMD timed out after " + CAR_CMD_TIMEOUT_MS + "ms: " + carCmd);
-            return buildCarCmdJson(false, "Timed out (1.8s): " + carCmd + " did not respond on this vehicle");
+            System.err.println("[HomeSwitcher] CAR_CMD timed out after " + waitMs + "ms: " + carCmd);
+            return buildCarCmdJson(false, "Timed out: " + carCmd + " did not respond on this vehicle");
         } catch (ExecutionException ee) {
             Throwable cause = ee.getCause();
             String errMsg = cause == null ? ee.getMessage() : cause.getMessage();

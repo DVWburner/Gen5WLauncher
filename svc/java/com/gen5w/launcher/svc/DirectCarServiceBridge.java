@@ -1081,7 +1081,80 @@ final class DirectCarServiceBridge {
         }
     }
 
+    private boolean supportsProjectionWidth() {
+        try {
+            Method get = Class.forName("android.os.SystemProperties").getMethod("get", String.class, String.class);
+            return "left_right".equals(get.invoke(null, "ro.device.splitscreen", ""))
+                    && "105".equals(get.invoke(null, "ro.product.opt.stepofspec", ""))
+                    && "".equals(get.invoke(null, "ro.product.opt.useppsettings", ""));
+        } catch (Throwable unavailable) {
+            return false;
+        }
+    }
+
+    private CommandReply projectionWidth(String request, final Map<String, String> snap) {
+        if (!supportsProjectionWidth()) {
+            return new CommandReply(false, "Unsupported projection settings on this unit.");
+        }
+        try {
+            String result = ProjectionWidth.execute(new ProjectionWidth.Settings() {
+                @Override
+                public String profile() {
+                    return ProjectionWidth.profile(
+                            callIntNoArg(SVC_USER_PROFILE, IFACE_USER_PROFILE, "getUserId", false),
+                            callBoolNoArg(SVC_USER_PROFILE, IFACE_USER_PROFILE, "isDriver1", false),
+                            callBoolNoArg(SVC_USER_PROFILE, IFACE_USER_PROFILE, "isDriver2", false),
+                            callBoolNoArg(SVC_USER_PROFILE, IFACE_USER_PROFILE, "isGuest", false),
+                            callBoolNoArg(SVC_USER_PROFILE, IFACE_USER_PROFILE, "isNoUserState", false));
+                }
+
+                @Override
+                public boolean parked() {
+                    Integer liveGearP = callIntNoArg(SVC_SYSTEM, IFACE_SYSTEM, "getGearPStatus", false);
+                    Integer liveMoving = callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "IsCarMoving", true);
+                    Float liveSpeed = callFloatArgByte(SVC_HSCAN, IFACE_HSCAN, "getCarSpeed", (byte) 0, true);
+                    return ProjectionWidth.isParkedAndStationary(
+                            liveGearP,
+                            snap != null ? snap.get("gear.park") : null,
+                            liveMoving,
+                            liveSpeed,
+                            snap != null ? snap.get("moving") : null,
+                            snap != null ? snap.get("speed") : null);
+                }
+
+                // The shell fragment is constant. All operands are separate positional arguments.
+                private PreferredHomeHelper.CommandResult settings(String... args) {
+                    String[] cmd = new String[4 + args.length];
+                    cmd[0] = "/system/bin/sh";
+                    cmd[1] = "-c";
+                    cmd[2] = "export PATH=/sbin:/vendor/bin:/system/sbin:/system/bin:/system/xbin "
+                            + "LD_LIBRARY_PATH=/vendor/lib:/system/lib; exec settings \"$@\" 2>/dev/null";
+                    cmd[3] = "projection";
+                    System.arraycopy(args, 0, cmd, 4, args.length);
+                    return PreferredHomeHelper.runCommandCapture(cmd, 1400L);
+                }
+
+                @Override
+                public String read(String key) {
+                    PreferredHomeHelper.CommandResult response = settings("get", "system", key);
+                    return response.exitCode == 0 ? response.output.trim() : "";
+                }
+
+                @Override
+                public boolean write(String key, String value) {
+                    return settings("put", "system", key, value).exitCode == 0;
+                }
+            }, request);
+            return new CommandReply(true, result);
+        } catch (IllegalStateException e) {
+            return new CommandReply(false, e.getMessage());
+        }
+    }
+
     private CommandReply executeCommandInternal(String cmd, String arg, Map<String, String> snap) {
+        if ("projection_width".equals(cmd)) {
+            return projectionWidth(arg, snap);
+        }
 
         // --- Doors & Locks ---
         if ("door_lock".equals(cmd) || "door_unlock".equals(cmd) || "door_lock_toggle".equals(cmd)) {

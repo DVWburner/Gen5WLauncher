@@ -22,6 +22,7 @@ import android.widget.Toast;
 
 import com.android.launcher3.view.Launcher;
 import com.gen5w.launcher.action.AppLauncher;
+import com.gen5w.launcher.action.StockMenuCatalog;
 import com.gen5w.launcher.audio.SafeClickSoundPlayer;
 import com.gen5w.launcher.ipc.AppSearchMatcher;
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
@@ -85,6 +86,7 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
     private SwitcherOverlayDialog switcherDialog;
     private StockButtonsOverlay stockButtonsOverlay;
     private CarControlOverlayDialog carControlDialog;
+    private QuietModeController quietMode;
     private ThemedSettingsLabOverlay themedSettingsLab;
 
     private SwitcherClient.Status latestSwitcherStatus = new SwitcherClient.Status();
@@ -144,6 +146,20 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
         requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         super.onCreate(savedInstanceState);
+        quietMode = new QuietModeController(this, telemetry, new QuietModeController.Listener() {
+            @Override
+            public void changed(String state, String notice) {
+                if (!resumed || isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (carControlDialog != null) {
+                    carControlDialog.setQuietMode(state);
+                }
+                if (notice != null && !notice.isEmpty()) {
+                    Toast.makeText(MainActivity.this, notice, Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
         soundPlayer = new SafeClickSoundPlayer(this);
         soundPlayer.setMode(prefs.getString(PREF_SOUND_MODE, currentPack.tokens.soundMode));
 
@@ -212,6 +228,9 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
         applySystemBarMode();
         syncHomeAnimationsAndOverlayState();
         telemetry.start();
+        if (quietMode != null && carControlDialog != null && carControlDialog.getVisibility() == View.VISIBLE) {
+            quietMode.refresh();
+        }
         if (carLight != null) {
             carLight.refresh();
         }
@@ -224,15 +243,27 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
 
     @Override
     protected void onPause() {
+        if (switcherDialog != null) {
+            switcherDialog.dismissProjection();
+        }
         resumed = false;
         mainHandler.removeCallbacks(periodicTicker);
         syncHomeAnimationsAndOverlayState();
+        if (quietMode != null) {
+            quietMode.reset();
+        }
         telemetry.stop();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        if (switcherDialog != null) {
+            switcherDialog.dismissProjection();
+        }
+        if (quietMode != null) {
+            quietMode.reset();
+        }
         mainHandler.removeCallbacksAndMessages(null);
         if (carLight != null) {
             carLight.removeListener(this);
@@ -320,6 +351,9 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
 
     @Override
     public void onTelemetryUpdated(TelemetryModel.Snapshot snapshot) {
+        if (resumed && quietMode != null) {
+            quietMode.profileChanged(carControlDialog != null && carControlDialog.getVisibility() == View.VISIBLE);
+        }
         if (snapshot != null) {
             String pKey = snapshot.getRaw("profile.key");
             String pName = snapshot.getRaw("profile.name");
@@ -492,6 +526,13 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
         } else if ("open_car_controls".equals(t)
                 || ("preset".equals(t) && "car_controls_popup".equalsIgnoreCase(action.cmd))) {
             openCarControlOverlay();
+        } else if ("preset".equals(t) && ("quiet_mode".equalsIgnoreCase(action.cmd) || "quiet".equalsIgnoreCase(action.cmd))) {
+            StockMenuCatalog.StockItem stock = StockMenuCatalog.findPresetItem("quiet_mode");
+            if (stock != null && stock.isTargetAvailable(getPackageManager())) {
+                AppLauncher.launchAction(this, action);
+            } else if (quietMode != null) {
+                quietMode.toggle();
+            }
         } else if (("preset".equals(t) || "car_cmd".equals(t))
                 && NowPlayingController.isMediaCommand(action.cmd)) {
             if (nowPlaying != null) {
@@ -894,6 +935,13 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
                 }
 
                 @Override
+                public void onQuietModeRequested() {
+                    if (quietMode != null) {
+                        quietMode.toggle();
+                    }
+                }
+
+                @Override
                 public void onCommandDispatched() {
                     telemetry.requestImmediateRefresh();
                 }
@@ -905,6 +953,9 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
         carControlDialog.bringToFront();
         syncHomeAnimationsAndOverlayState();
         carControlDialog.update(telemetry.getLatest());
+        if (quietMode != null) {
+            quietMode.refresh();
+        }
         telemetry.requestImmediateRefresh();
     }
 
@@ -948,9 +999,12 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
             appDrawer.setVisibility(View.GONE);
             closed = true;
         }
-        if (switcherDialog != null && switcherDialog.getVisibility() == View.VISIBLE) {
-            switcherDialog.setVisibility(View.GONE);
-            closed = true;
+        if (switcherDialog != null) {
+            switcherDialog.dismissProjection();
+            if (switcherDialog.getVisibility() == View.VISIBLE) {
+                switcherDialog.setVisibility(View.GONE);
+                closed = true;
+            }
         }
         if (stockButtonsOverlay != null && stockButtonsOverlay.getVisibility() == View.VISIBLE) {
             stockButtonsOverlay.setVisibility(View.GONE);
@@ -993,6 +1047,7 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
                         return;
                     }
                     if (switcherDialog != null) {
+                        switcherDialog.dismissProjection();
                         switcherDialog.setVisibility(View.GONE);
                         syncHomeAnimationsAndOverlayState();
                     }
