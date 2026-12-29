@@ -14,6 +14,7 @@ export type Dialog =
   | 'library'
   | 'new'
   | 'add'
+  | 'actionPresets'
   | 'export'
   | 'assets'
   | 'store'
@@ -44,7 +45,10 @@ export function useStudio() {
   const { theme, node, edit, commit, setPages, inspect } = editor
   const project = useProject({
     theme,
-    applyLayout,
+    applyLayout(layout) {
+      if (dialog === 'actionPresets' && node && !find(layout.root, node.id)) open(undefined)
+      applyLayout(layout)
+    },
     dialog,
     busy,
     error,

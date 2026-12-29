@@ -365,6 +365,7 @@ function App() {
                 edit={s.edit}
                 select={s.select}
                 showTheme={s.showTheme}
+                browsePresets={() => s.open('actionPresets')}
               />
               <div className="row tools">
                 <button onClick={() => s.open('ai')}>

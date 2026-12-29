@@ -7,6 +7,7 @@ import {
   AlignCenterHorizontal,
   AlignEndHorizontal,
   ChevronRight,
+  LayoutGrid,
   Layers,
   type LucideIcon,
 } from 'lucide-react'
@@ -217,6 +218,7 @@ export function Inspector({
   edit,
   select,
   showTheme,
+  browsePresets,
 }: {
   theme: Theme
   node: LayoutNode
@@ -224,6 +226,7 @@ export function Inspector({
   edit: Edit
   select: (id: string) => void
   showTheme: boolean
+  browsePresets: () => void
 }) {
   const [error, fail] = useState('')
   const container = parent(theme.root, node.id)
@@ -347,30 +350,11 @@ export function Inspector({
           </summary>
           {s === 'action' && (
             <>
-              <select
-                aria-label="Action preset"
-                value=""
-                onChange={(e) => {
-                  const a = c.actionPresets[Number(e.target.value)]
-                  edit((t) => {
-                    const n = find(t.root, node.id)!
-                    n.action = { type: a.actionType, cmd: a.cmd }
-                    if (a.defaultIcon) n.icon = a.defaultIcon
-                    if (a.defaultTitle) n.title = a.defaultTitle
-                    if (a.defaultSubtitle) n.subtitle = a.defaultSubtitle
-                    if (a.defaultSensorKey) n.telemetryKey = a.defaultSensorKey
-                  })
-                }}
-              >
-                <option value="" disabled>
-                  Apply a preset…
-                </option>
-                {c.actionPresets.map((a, i) => (
-                  <option key={i} disabled={a.isHeader} value={i}>
-                    {a.display}
-                  </option>
-                ))}
-              </select>
+              <button className="browse-presets" aria-haspopup="dialog" onClick={browsePresets}>
+                <LayoutGrid aria-hidden />
+                Browse presets
+                <ChevronRight className="ml-auto" aria-hidden />
+              </button>
               {node.action?.type === 'launch_search' && (
                 <details>
                   <summary>App search help</summary>

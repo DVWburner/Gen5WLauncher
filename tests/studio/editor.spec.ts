@@ -156,6 +156,61 @@ async function openShortcutLayer(page: Page) {
   await page.getByTitle('caption', { exact: true }).click()
 }
 
+test('browse, filter and dismiss action presets without editing the layer', async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 })
+  await openShortcutLayer(page)
+  await page.getByText('Action', { exact: true }).click()
+  const browse = page.getByRole('button', { name: 'Browse presets' })
+  const dialog = page.getByRole('dialog', { name: 'Action presets' })
+  const search = dialog.getByLabel('Search presets')
+  const mode = dialog.getByRole('button', { name: 'Hyundai N Mode', exact: true })
+  await browse.click()
+  await expect(search).toBeFocused()
+  await expect(mode).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '(Custom / None)', exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Utility Mode OFF', exact: true })).toBeVisible()
+  await dialog.getByRole('button', { name: /Radio, audio & media/i }).click()
+  await expect(mode).toBeHidden()
+  await search.fill('no_such_command')
+  await dialog.getByRole('button', { name: 'Reset filters' }).click()
+  await search.fill('N_MODE')
+  await expect(mode).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(browse).toBeFocused()
+  await browse.click()
+  await page.mouse.click(4, 4)
+  await expect(dialog).toBeHidden()
+  await expect(page.getByTitle('Undo', { exact: true })).toBeDisabled()
+})
+
+test('an action preset applies its defaults to the selected layer in one undo step', async ({ page }) => {
+  await openShortcutLayer(page)
+  await page.getByText('Action', { exact: true }).click()
+  await page.getByRole('button', { name: 'Browse presets' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Action presets' })
+  await dialog.getByLabel('Search presets').fill('media_play_pause')
+  await page.keyboard.press('ArrowDown')
+  await expect(dialog.getByRole('button', { name: 'Now Playing: Play / Pause', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Browse presets' })).toBeFocused()
+  await page.getByTitle('Edit layout.json').click()
+  const { root } = JSON.parse(await page.getByLabel('Document').inputValue())
+  expect(root.children[0]).toMatchObject({
+    id: 'caption',
+    action: { type: 'preset', cmd: 'media_play_pause' },
+    title: 'Play / Pause',
+    subtitle: '{value}',
+    telemetryKey: 'media.playing',
+    icon: 'icons/play.svg',
+  })
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.getByLabel('Title', { exact: true })).toHaveValue('EV')
+  await expect(page.getByTitle('Undo', { exact: true })).toBeDisabled()
+})
+
 test('Inspector fields use the same undo and redo history as the toolbar', async ({ page }) => {
   await openShortcutLayer(page)
   const undo = page.getByTitle('Undo', { exact: true })

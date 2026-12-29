@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { GalleryVerticalEnd, Store as StoreIcon, X } from 'lucide-react'
 import { api, dataURL, download, type Pack } from './api.ts'
 import type { Studio } from './useStudio.ts'
 import { buildNode, composites, layouts, validate } from './tree.ts'
+import { ActionPresets } from './dialogs/ActionPresets.tsx'
 import { Assets } from './dialogs/Assets.tsx'
 import { Export } from './dialogs/Export.tsx'
 import { Library, NewTheme, ThemeActions } from './dialogs/Projects.tsx'
@@ -161,6 +162,7 @@ const titles = {
   new: 'New theme',
   saveAs: 'Save a copy',
   add: 'Insert layer',
+  actionPresets: 'Action presets',
   assets: 'Assets',
   export: 'Export',
   store: 'Theme Store',
@@ -169,17 +171,19 @@ const titles = {
   news: 'Release notes',
   simulation: 'Simulate vehicle data',
 }
+function showDialog(dialog: HTMLDialogElement | null) {
+  if (!dialog) return
+  dialog.showModal()
+  return () => dialog.close()
+}
+
 export function Dialogs({ s }: Props) {
-  const ref = useRef<HTMLDialogElement>(null)
   const d = s.dialog
-  useEffect(() => {
-    if (d) ref.current?.showModal()
-  }, [d])
   if (!d) return null
   return (
     <dialog
       key={d}
-      ref={ref}
+      ref={showDialog}
       closedby="any"
       onCancel={(e) => {
         e.preventDefault()
@@ -208,6 +212,8 @@ export function Dialogs({ s }: Props) {
           <NewTheme s={s} />
         ) : d === 'export' ? (
           <Export s={s} thumbnail={thumbnail} />
+        ) : d === 'actionPresets' ? (
+          <ActionPresets s={s} />
         ) : d === 'assets' ? (
           <Assets s={s} />
         ) : d === 'simulation' ? (
