@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { HashRouter, NavLink, useLocation } from 'react-router'
+import { HashRouter, NavLink } from 'react-router'
 import {
   Activity,
   ChevronDown,
@@ -118,14 +118,10 @@ function LayersPanel({ s }: { s: Studio }) {
         </button>
       </div>
       <div className="px-3 pb-2">
-        <input
-          placeholder="Find a layer"
-          value={query}
-          onChange={(e) => search(e.target.value.toLowerCase())}
-        />
+        <input placeholder="Find a layer" value={query} onChange={(e) => search(e.target.value)} />
       </div>
       <div className="grow overflow-auto">
-        <Branch n={s.theme!.root} s={s} filter={query} />
+        <Branch n={s.theme!.root} s={s} filter={query.toLowerCase()} />
       </div>
       <div className="row tools">
         {(
@@ -136,13 +132,7 @@ function LayersPanel({ s }: { s: Studio }) {
             ['remove', Trash2],
           ] as const
         ).map(([name, Icon]) => (
-          <button
-            disabled={s.node === s.theme!.root}
-            key={name}
-            title={name}
-            aria-label={name}
-            onClick={() => s.command(name)}
-          >
+          <button {...s.actions[name]} key={name} title={name} aria-label={name}>
             <Icon />
           </button>
         ))}
@@ -154,7 +144,7 @@ function Stage({ s }: { s: Studio }) {
   const t = s.theme!,
     n = s.node!
   const [zoom, scale] = useState(100)
-  const full = useLocation().pathname === '/preview'
+  const { full } = s
   const pagers = walk(t.root).filter((x) => x.layout === 'pager')
   const p = parent(t.root, n.id)
   function onPage(id: string, page: number) {
@@ -171,15 +161,11 @@ function Stage({ s }: { s: Studio }) {
   return (
     <section className="stage">
       <div className="row toolbar">
-        <button
-          className={!s.simulate && !full ? 'active' : ''}
-          onClick={() => s.play(false)}
-          disabled={full}
-        >
+        <button className={!s.simulate ? 'active' : ''} onClick={() => s.play(false)} disabled={full}>
           <MousePointer2 />
           Edit
         </button>
-        <button className={s.simulate || full ? 'active' : ''} onClick={() => s.play(true)}>
+        <button className={s.simulate ? 'active' : ''} onClick={() => s.play(true)}>
           <Play />
           Simulate
         </button>
@@ -231,7 +217,7 @@ function Stage({ s }: { s: Studio }) {
             selected={n === t.root ? '' : n.id}
             onSelect={s.select}
             onBounds={(id, bounds) => s.edit((theme) => setBounds(theme, id, bounds), id)}
-            simulate={s.simulate || full}
+            simulate={s.simulate}
             telemetry={s.telemetry}
             pages={s.pages}
             onPage={onPage}
@@ -247,7 +233,7 @@ function Stage({ s }: { s: Studio }) {
               className={(s.pages[pager.id] ?? 0) === i ? 'active' : ''}
               onClick={() => {
                 onPage(pager.id, i)
-                if (!s.simulate && !full) s.select(page.id)
+                if (!s.simulate) s.select(page.id)
               }}
             >
               {page.pageTitle || page.id}
@@ -268,7 +254,7 @@ function Stage({ s }: { s: Studio }) {
 }
 function App() {
   const s = useStudio()
-  const full = useLocation().pathname === '/preview'
+  const { full } = s
   return (
     <div
       className={'app ' + (full ? 'wide' : '')}
@@ -296,16 +282,7 @@ function App() {
             <FilePlus2 />
             New
           </button>
-          <button
-            disabled={!s.theme || s.busy || s.conflict}
-            onClick={() =>
-              void s.run(async () => {
-                await s.save()
-                s.notify('Saved locally')
-              })
-            }
-            title="Save locally"
-          >
+          <button {...s.actions.save} title="Save locally">
             <Save />
             Save{s.dirty ? ' *' : ''}
           </button>
@@ -313,10 +290,10 @@ function App() {
             <Copy />
             <span className="optional">Save as</span>
           </button>
-          <button title="Undo" disabled={!s.canUndo} onClick={() => s.undo()}>
+          <button title="Undo" {...s.actions.undo}>
             <Undo2 />
           </button>
-          <button title="Redo" disabled={!s.canRedo} onClick={() => s.undo(true)}>
+          <button title="Redo" {...s.actions.redo}>
             <Redo2 />
           </button>
           <div className="grow" />

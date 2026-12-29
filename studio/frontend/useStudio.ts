@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router'
 import { produce } from 'immer'
 import type { LayoutNode } from '../shared/model.ts'
 import { accepts, find, insert, move, parent, replaceLayer, reveal, copyNode } from './tree.ts'
@@ -23,16 +24,23 @@ export type Dialog =
   | 'saveAs'
 type Activity = 'working' | 'switching'
 export type Studio = ReturnType<typeof useStudio>
+
+function action(enabled: boolean, onClick: () => void) {
+  return { disabled: !enabled, onClick: enabled ? onClick : undefined }
+}
+
 export function useStudio() {
+  const full = useLocation().pathname === '/preview'
   const [dialog, open] = useState<Dialog>()
   const [notice, notify] = useState('')
   const [error, fail] = useState('')
   const [activity, lock] = useState<Activity>()
   const busy = activity !== undefined
-  const [simulate, play] = useState(false)
+  const [playing, play] = useState(false)
+  const simulate = full || playing
   const [telemetry, sensors] = useState<Record<string, string>>({})
   const running = useRef(false)
-  const { reset: resetEditor, applyLayout, ...editor } = useEditorHistory()
+  const { reset: resetEditor, applyLayout, undo, canUndo, canRedo, ...editor } = useEditorHistory()
   const { theme, node, edit, commit, setPages, inspect } = editor
   const project = useProject({
     theme,
@@ -106,6 +114,32 @@ export function useStudio() {
     if (next >= 0 && next < p.children.length) edit((t) => move(t.root, node.id, p.id, next))
   }
 
+  function saveLocally() {
+    void run(async () => {
+      await project.save()
+      notify('Saved locally')
+    })
+  }
+  function nudge(dx: number, dy: number) {
+    edit((t) => {
+      const bounds = find(t.root, node!.id)!.bounds!
+      bounds[0] += dx
+      bounds[1] += dy
+    })
+  }
+
+  const ready = !dialog && !busy
+  const canEditLayer = ready && !simulate && !!node && node !== theme?.root
+  const actions = {
+    save: action(ready && !!theme && !project.conflict, saveLocally),
+    undo: action(ready && canUndo, () => undo()),
+    redo: action(ready && canRedo, () => undo(true)),
+    duplicate: action(canEditLayer, () => command('duplicate')),
+    remove: action(canEditLayer, () => command('remove')),
+    up: action(canEditLayer, () => command('up')),
+    down: action(canEditLayer, () => command('down')),
+  }
+
   const studio = {
     ...project,
     ...preview,
@@ -120,7 +154,9 @@ export function useStudio() {
     switching: activity === 'switching',
     switchProject: (task: () => Promise<unknown>) => run(task, 'switching'),
     run,
-    command,
+    actions,
+    nudge: canEditLayer && node.bounds ? nudge : undefined,
+    full,
     add,
     simulate,
     play,

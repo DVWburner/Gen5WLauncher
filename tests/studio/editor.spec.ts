@@ -143,6 +143,154 @@ async function openPreview(page: Page, layout: { name: string }, assets: Record<
   return canvas
 }
 
+async function openShortcutLayer(page: Page) {
+  const layout = {
+    name: 'Shortcut controls',
+    root: {
+      id: 'root',
+      layout: 'freeform',
+      children: [{ id: 'caption', kind: 'text', title: 'EV', bounds: [20, 5, 300, 80] }],
+    },
+  }
+  await openPreview(page, layout, {})
+  await page.getByTitle('caption', { exact: true }).click()
+}
+
+test('Inspector fields use the same undo and redo history as the toolbar', async ({ page }) => {
+  await openShortcutLayer(page)
+  const undo = page.getByTitle('Undo', { exact: true })
+  const redo = page.getByTitle('Redo', { exact: true })
+  const title = page.getByLabel('Title', { exact: true })
+  await title.fill('Battery')
+  await title.press('ControlOrMeta+z')
+  await expect(title).toHaveValue('EV')
+  await expect(undo).toBeDisabled()
+  await redo.click()
+  await expect(title).toHaveValue('Battery')
+
+  const x = page.getByLabel('Bounds X')
+  await x.press('ArrowUp')
+  await expect(x).toHaveValue('21')
+  await x.press('ControlOrMeta+z')
+  await expect(x).toHaveValue('20')
+  await redo.click()
+  await expect(x).toHaveValue('21')
+
+  await page.getByText('Appearance', { exact: true }).click()
+  const picker = page.getByLabel('Pick Fill Color', { exact: true })
+  const fill = page.getByLabel('Fill Color', { exact: true })
+  await picker.fill('#44cc22')
+  await picker.press('ControlOrMeta+z')
+  await expect(fill).toHaveValue('')
+  await picker.press('ControlOrMeta+y')
+  await expect(fill).toHaveValue('#FF44cc22')
+  await undo.click()
+  await expect(fill).toHaveValue('')
+})
+
+test('keyboard save and layer commands match toolbar actions and respect focus', async ({ page }) => {
+  await openShortcutLayer(page)
+  const title = page.getByLabel('Title', { exact: true })
+  await title.fill('Battery')
+  await title.press('ControlOrMeta+s')
+  await expect(page.getByRole('status')).toHaveText('Saved locally')
+  const search = page.getByPlaceholder('Find a layer')
+  await search.fill('Bat')
+  await expect(page.getByTitle('caption', { exact: true })).toBeVisible()
+  await search.press('ControlOrMeta+z')
+  await expect(title).toHaveValue('Battery')
+  await expect(search).toHaveValue('')
+  const layer = page.getByTitle('caption', { exact: true })
+  await layer.click()
+  await page.keyboard.press('ControlOrMeta+d')
+  const id = page.getByLabel('Id', { exact: true })
+  const copyId = await id.inputValue()
+  expect(copyId).not.toBe('caption')
+  await expect(title).toHaveValue('Battery')
+  await page.getByTitle('remove', { exact: true }).click()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(id).toHaveValue(copyId)
+  await page.keyboard.press('Delete')
+  await expect(id).toHaveValue('root')
+  await page.getByTitle('Undo', { exact: true }).click()
+  await expect(id).toHaveValue(copyId)
+})
+
+test('preview modes block layer edits through both shortcuts and buttons', async ({ page }) => {
+  await openShortcutLayer(page)
+  const check = async () => {
+    for (const key of ['ArrowRight', 'ControlOrMeta+d', 'Delete', 'Backspace']) await page.keyboard.press(key)
+    await expect(page.getByTitle('Undo', { exact: true })).toBeDisabled()
+  }
+  await page.getByTitle('Full preview').click()
+  await page.getByTitle('Exit preview').waitFor()
+  await check()
+  await page.getByTitle('Exit preview').click()
+  await page.getByRole('button', { name: 'Simulate', exact: true }).click()
+  await expect(page.getByTitle('remove', { exact: true })).toBeDisabled()
+  await expect(page.getByTitle('duplicate', { exact: true })).toBeDisabled()
+  await check()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await page.keyboard.press('Shift+ArrowRight')
+  await expect(page.getByLabel('Bounds X')).toHaveValue('30')
+})
+
+test('undo and redo while an Inspector dropdown has focus', async ({ page }) => {
+  const layout = { name: 'Dropdown history', root: { id: 'root', layout: 'freeform', children: [] } }
+  await openPreview(page, layout, {})
+  const dropdown = page.getByRole('combobox', { name: 'Layout', exact: true })
+  await dropdown.focus()
+  await dropdown.selectOption('grid')
+  await expect(dropdown).toBeFocused()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(dropdown).toHaveValue('freeform')
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect(dropdown).toHaveValue('grid')
+})
+
+test('edit bounds and reset layer alignment without changing text styling', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  const layout = {
+    name: 'Layout controls',
+    root: {
+      id: 'root',
+      layout: 'freeform',
+      children: [
+        {
+          id: 'title',
+          kind: 'text',
+          bounds: [100, 50, 1280, 80],
+          style: { verticalAlign: 'top', paddingPx: [1, 2, 3, 4] },
+        },
+      ],
+    },
+  }
+  await openPreview(page, layout, {})
+  await page.getByTitle('title', { exact: true }).click()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const bottom = button('Align bottom')
+  await page.getByLabel('Bounds X', { exact: true }).fill('240')
+  await button('Align right').click()
+  await bottom.press('Space')
+  await expect(bottom).toHaveAttribute('aria-pressed', 'true')
+  await page.getByTitle('Undo', { exact: true }).click()
+  await expect(bottom).toHaveAttribute('aria-pressed', 'false')
+  await page.getByTitle('Redo', { exact: true }).click()
+  await expect(bottom).toHaveAttribute('aria-pressed', 'true')
+  await bottom.click()
+  await page.getByText('Spacing', { exact: true }).click()
+  await page.getByLabel('Padding (px) Left', { exact: true }).filter({ visible: true }).fill('16')
+  await page.getByTitle('Edit layout.json').click()
+  const { root } = JSON.parse(await page.getByLabel('Document').inputValue())
+  expect(root.children[0]).toMatchObject({
+    bounds: [240, 50, 1280, 80],
+    horizontalAlign: 'right',
+    paddingPx: [16, 0, 0, 0],
+    style: { verticalAlign: 'top', paddingPx: [1, 2, 3, 4] },
+  })
+  expect(root.children[0]).not.toHaveProperty('verticalAlign')
+})
+
 function swatch(background: string) {
   return sharp({ create: { width: 16, height: 16, channels: 3, background } })
     .png()
