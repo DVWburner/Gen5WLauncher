@@ -57,6 +57,7 @@ $BadHmgRefs = Get-ChildItem -Path @(
     (Join-Path $Root "app\java"),
     (Join-Path $Root "svc\java"),
     (Join-Path $Root "shared\java"),
+    (Join-Path $Root "stubs"),
     (Join-Path $Root "aamap\java"),
     (Join-Path $Root "tests\host")
 ) -Recurse -Filter "*.java" | Select-String -Pattern '\bhmgapi\.(client|engine)\b'
@@ -289,6 +290,50 @@ function Assert-ValidDex035InArchive([string]$ArchivePath, [string]$Label) {
     Assert-ValidDex035Bytes $dexBytes $Label
 }
 
+function Assert-NoClassDefsInDexArchive([string]$ArchivePath, [string]$ForbiddenPrefix, [string]$Label) {
+    $dexBytes = $null
+    $za = [System.IO.Compression.ZipFile]::OpenRead($ArchivePath)
+    try {
+        $entry = $za.GetEntry("classes.dex")
+        if ($null -eq $entry) { throw "$Label missing classes.dex" }
+        $es = $entry.Open()
+        $ms = New-Object System.IO.MemoryStream
+        try {
+            $es.CopyTo($ms)
+            $dexBytes = $ms.ToArray()
+        } finally {
+            $ms.Dispose()
+            $es.Dispose()
+        }
+    } finally {
+        $za.Dispose()
+    }
+    $stringIdsOff = [System.BitConverter]::ToInt32($dexBytes, 60)
+    $typeIdsOff = [System.BitConverter]::ToInt32($dexBytes, 68)
+    $classDefsSize = [System.BitConverter]::ToInt32($dexBytes, 96)
+    $classDefsOff = [System.BitConverter]::ToInt32($dexBytes, 100)
+    if ($classDefsSize -le 0) { throw "$Label classes.dex has 0 class_defs" }
+    $leaked = @()
+    for ($i = 0; $i -lt $classDefsSize; $i++) {
+        $classIdx = [System.BitConverter]::ToInt32($dexBytes, $classDefsOff + ($i * 32))
+        $descIdx = [System.BitConverter]::ToInt32($dexBytes, $typeIdsOff + ($classIdx * 4))
+        $strDataOff = [System.BitConverter]::ToInt32($dexBytes, $stringIdsOff + ($descIdx * 4))
+        $p = $strDataOff
+        while (($dexBytes[$p] -band 0x80) -ne 0) { $p++ }
+        $p++
+        $start = $p
+        while ($p -lt $dexBytes.Length -and $dexBytes[$p] -ne 0) { $p++ }
+        $desc = [System.Text.Encoding]::UTF8.GetString($dexBytes, $start, $p - $start)
+        if ($desc.StartsWith($ForbiddenPrefix)) {
+            $leaked += $desc
+        }
+    }
+    if ($leaked.Count -gt 0) {
+        throw "Forbidden compile-only stub class(es) leaked into $Label classes.dex: $($leaked -join ', ')"
+    }
+    Write-Host "ok  $Label classes.dex verified: 0 '$ForbiddenPrefix' class_defs ($classDefsSize total classes)"
+}
+
 function Assert-ValidNemesisStoreIcon([string]$IconPath) {
     if (!(Test-Path $IconPath)) { throw "NEMESIS Store icon missing: $IconPath" }
     $bytes = [System.IO.File]::ReadAllBytes($IconPath)
@@ -487,17 +532,28 @@ Invoke-Checked $Aapt @(
     "-F", $BaseApk
 ) "Package resources & manifest with aapt"
 
+# Resolve OEM radio APIs at compile time only. The head unit supplies these classes.
+$RadioApi = Join-Path $AppWork "radio-api"
+New-Item -ItemType Directory -Force -Path $RadioApi | Out-Null
+$RadioApiFiles = @(Get-ChildItem (Join-Path $Root "stubs") -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
+Invoke-Checked $Javac (@(
+    "--release", "8", "-encoding", "UTF-8", "-Xlint:-options", "-nowarn",
+    "-cp", $AndroidJar, "-d", $RadioApi
+) + $RadioApiFiles) "Compile HKMC radio compile-only stubs"
+$RadioApiJar = Join-Path $AppWork "radio-api.jar"
+Invoke-Checked $Jar @("cf", $RadioApiJar, "-C", $RadioApi, ".") "Bundle HKMC radio compile-only stubs jar"
+
 $AppJavaFiles = @(Get-ChildItem (Join-Path $Root "app\java") -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName) +
                 @(Get-ChildItem $AppGen -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
 Invoke-Checked $Javac (@(
     "--release", "8", "-encoding", "UTF-8", "-Xlint:-options", "-nowarn",
-    "-cp", "$AndroidJar;$SharedClasses",
+    "-cp", "$AndroidJar;$SharedClasses;$RadioApiJar",
     "-d", $AppClasses
 ) + $AppJavaFiles) "Compile Gen5WLauncher APK Java"
 
 $AppInputJar = Join-Path $AppWork "app-input.jar"
 Invoke-Checked $Jar @("cf", $AppInputJar, "-C", $AppClasses, ".", "-C", $SharedClasses, ".") "Bundle Gen5WLauncher classes into jar"
-Invoke-DexKitKat $AppInputJar $AppDex "Dex Gen5WLauncher APK -> classes.dex"
+Invoke-DexKitKat $AppInputJar $AppDex "Dex Gen5WLauncher APK -> classes.dex" @($RadioApiJar)
 
 $UnsignedApk = Join-Path $AppWork "unsigned.apk"
 $AlignedApk = Join-Path $AppWork "aligned.apk"
@@ -879,15 +935,34 @@ if ($XmlDump -notmatch "ThemeManagerActivity") {
 if ($XmlDump -notmatch "android\.permission\.INTERNET") {
     throw "Verification failed: android.permission.INTERNET missing from AndroidManifest.xml"
 }
+if ($XmlDump -notmatch "android\.permission\.BLUETOOTH") {
+    throw "Verification failed: android.permission.BLUETOOTH missing from AndroidManifest.xml"
+}
+if ($XmlDump -notmatch "com\.hkmc\.permission\.ACCESS_RADIO") {
+    throw "Verification failed: com.hkmc.permission.ACCESS_RADIO missing from AndroidManifest.xml"
+}
 if ($XmlDump -notmatch "android\.intent\.category\.LAUNCHER") {
     throw "Verification failed: android.intent.category.LAUNCHER missing (required for NEMESIS launcher grid icon)"
 }
-Write-Host "ok  APK manifest: com.android.launcher3.view.Launcher holds CATEGORY_HOME, disableSS=true (0x0101040f), CATEGORY_LAUNCHER, INTERNET, and ThemeManagerActivity present"
+Write-Host "ok  APK manifest: com.android.launcher3.view.Launcher holds CATEGORY_HOME, disableSS=true (0x0101040f), CATEGORY_LAUNCHER, INTERNET, BLUETOOTH, ACCESS_RADIO, and ThemeManagerActivity present"
 
 Invoke-Checked $Java @("-Xmx512M", "-jar", $ApkSignerJar, "verify", "--verbose", "--min-sdk-version", "19", $OutApk) "Verify APK v1 signature"
 
 Assert-ValidDex035InArchive $OutSvcJar "svc/home-switcher.jar"
 Assert-ValidDex035InArchive $OutApk "app/Gen5WLauncher.apk"
+
+# Verify compile-only HKMC radio stubs never leak into app-input.jar or classes.dex
+$appInputZip = [System.IO.Compression.ZipFile]::OpenRead($AppInputJar)
+try {
+    $leakedJar = @($appInputZip.Entries | Where-Object { $_.FullName -like "com/hkmc/*" } | ForEach-Object { $_.FullName })
+    if ($leakedJar.Count -gt 0) {
+        throw "Forbidden com/hkmc/ class(es) leaked into app-input.jar: $($leakedJar -join ', ')"
+    }
+    Write-Host "ok  app-input.jar verified: 0 com/hkmc/ classes"
+} finally {
+    $appInputZip.Dispose()
+}
+Assert-NoClassDefsInDexArchive $OutApk "Lcom/hkmc/" "app/Gen5WLauncher.apk"
 
 $InnerMeta = [System.IO.File]::ReadAllText((Join-Path $NemesisStage "NEMESIS.data"), [System.Text.Encoding]::UTF8)
 $ReqMetaLines = @(
@@ -1019,6 +1094,26 @@ Invoke-Checked $Java @("-cp", $HostTestDir, "ThemeStoreHostTest") "Run ThemeStor
 Invoke-Checked $Java @("-cp", $HostTestDir, "com.gen5w.launcher.ipc.HybridEconomyTest") "Run HybridEconomyTest"
 Invoke-Checked $Java @("-cp", $HostTestDir, "VisibilityRuleEvaluatorTest") "Run VisibilityRuleEvaluatorTest"
 Invoke-Checked $Java @("-cp", $HostTestDir, "com.gen5w.launcher.ipc.IceEngineNormalizerTest") "Run IceEngineNormalizerTest"
+
+# 10b. Run Radio, UserMute, RadioLevel & Bluetooth host simulation test suites
+$MediaSimDir = Join-Path $BuildDir "media-sim-classes"
+New-Item -ItemType Directory -Force -Path $MediaSimDir | Out-Null
+$MediaSimSrcs = @(Get-ChildItem (Join-Path $Root "simulation") -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName) +
+                @(Get-ChildItem (Join-Path $Root "tests\bluetooth") -Recurse -Filter "*.java" | Select-Object -ExpandProperty FullName)
+Invoke-Checked $Javac (@(
+    "--release", "8", "-encoding", "UTF-8", "-Xlint:-options", "-nowarn",
+    "-cp", "$AppClasses;$SharedClasses;$RadioApiJar;$AndroidJar",
+    "-d", $MediaSimDir
+) + $MediaSimSrcs) "Compile Radio & Bluetooth host simulation tests"
+
+$MediaSimCp = "$MediaSimDir;$AppClasses;$SharedClasses;$RadioApiJar;$AndroidJar"
+Invoke-Checked $Java @("-ea", "-cp", $MediaSimCp, "UserMuteTest") "Run UserMuteTest"
+Invoke-Checked $Java @("-ea", "-cp", $MediaSimCp, "RadioLevelTest") "Run RadioLevelTest"
+Invoke-Checked $Java @("-ea", "-cp", $MediaSimCp, "com.gen5w.launcher.media.RadioTestHost") "Run RadioTestHost"
+Invoke-Checked $Java @("-ea", "-cp", $MediaSimCp, "com.gen5w.launcher.media.SourceSwitchTest") "Run SourceSwitchTest"
+Invoke-Checked $Java @("-ea", "-cp", $MediaSimCp, "com.gen5w.launcher.media.MediaRemoteTest") "Run MediaRemoteTest"
+Invoke-Checked $Java @("-ea", "-cp", $MediaSimCp, "com.gen5w.launcher.media.Gen5wBluetoothTest") "Run Gen5wBluetoothTest"
+Invoke-Checked $Java @("-ea", "-cp", $MediaSimCp, "com.gen5w.launcher.media.BluetoothControlsTest") "Run BluetoothControlsTest"
 
 Write-Host "`nBUILD SUCCEEDED" -ForegroundColor Green
 Write-Host "  NEMESIS Package ZIP : $NemesisPkgZip ($((Get-Item $NemesisPkgZip).Length) bytes)"
