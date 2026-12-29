@@ -3803,7 +3803,8 @@ public partial class MainWindow : Window
                 {
                     workspace.SaveCurrentTheme(p);
                     return true;
-                })
+                },
+                snapCanvasScreenshot: () => StudioCanvas.CaptureThumbnailPng(1280, 480))
             {
                 Owner = this
             };
@@ -5991,9 +5992,9 @@ public partial class MainWindow : Window
                 BindWholePack(currentPack.Root);
             }
 
-            // 9d) v0.6.8: Custom Clock Format + Uppercase, Speed-Linked Animation Rate, sxm_info + audio.muted, & AI Context
-            if (PresetCatalog.StudioVersion != "0.6.8")
-                throw new InvalidOperationException($"Expected StudioVersion '0.6.8', got '{PresetCatalog.StudioVersion}'.");
+            // 9d) v0.6.8+: Custom Clock Format + Uppercase, Speed-Linked Animation Rate, sxm_info + audio.muted, & AI Context
+            if (PresetCatalog.StudioVersion != "0.6.9")
+                throw new InvalidOperationException($"Expected StudioVersion '0.6.9', got '{PresetCatalog.StudioVersion}'.");
             if (!PresetCatalog.ActionPresets.Any(p => !p.IsHeader && p.ActionType == "sxm_info"))
                 throw new InvalidOperationException("PresetCatalog.ActionPresets missing 'sxm_info' preset.");
             int audioMutedCount = PresetCatalog.TelemetrySensors.Count(s => !s.IsHeader && s.Key == "audio.muted");
@@ -6157,17 +6158,65 @@ public partial class MainWindow : Window
             currentPack = prevPackForClock;
             BindWholePack(currentPack.Root);
 
+            // 9e) v0.6.9: Theme Store v1.4 Multi-Screenshot & Demo Video guardrails, WPF auto-resize, loopback multipart & gallery dialogs
+            var oversizedWb = new WriteableBitmap(2560, 1440, 96, 96, System.Windows.Media.PixelFormats.Bgr24, null);
+            var oversizedEnc = new PngBitmapEncoder();
+            oversizedEnc.Frames.Add(BitmapFrame.Create(oversizedWb));
+            using var oversizedMs = new MemoryStream();
+            oversizedEnc.Save(oversizedMs);
+            byte[] oversized2560x1440Png = oversizedMs.ToArray();
+
+            StoreMediaSelfTest.RunAll(thumbPng, oversized2560x1440Png, validJpegBytes, outZip, builtPkg.Manifest);
+
+            var mediaRichListing = new StoreThemeListing
+            {
+                Id = "media-ui-smoke",
+                Name = "Media UI Smoke",
+                Author = "Tester",
+                Version = "1.4.0",
+                Revision = 2,
+                Category = "EV & Telemetry",
+                DownloadUrl = "https://market.ioniqthemes.com/downloads/media-ui-smoke.zip",
+                ThumbnailUrl = "https://market.ioniqthemes.com/thumbs/media-ui-smoke.png",
+                Screenshots = new List<StoreScreenshotItem>
+                {
+                    new() { Url = "https://market.ioniqthemes.com/media/s1.png", ContentType = "image/png", Width = 1280, Height = 480 },
+                    new() { Url = "https://market.ioniqthemes.com/media/s2.jpg", ContentType = "image/jpeg", Width = 1920, Height = 720 }
+                },
+                PreviewVideo = new StorePreviewVideoInfo
+                {
+                    Url = "https://market.ioniqthemes.com/media/demo.mp4",
+                    ContentType = "video/mp4",
+                    PosterUrl = "https://market.ioniqthemes.com/media/demo_poster.jpg",
+                    Width = 960,
+                    Height = 360,
+                    DurationMs = 6200,
+                    FileSizeBytes = 1200000
+                }
+            };
+            var mediaDetailDlg = new ThemeDetailDialog(
+                mediaRichListing,
+                thumbPng,
+                (_, _) => Task.FromResult(false),
+                (_, _) => Task.CompletedTask,
+                (_, _) => Task.FromResult(false));
+            mediaDetailDlg.Close();
+
+            var mediaUploadDlg = new UploadThemeDialog(
+                pkgPack, pkgWsDir, thumbPng, () => thumbPng, snapCanvasScreenshot: () => StudioCanvas.CaptureThumbnailPng(1280, 480));
+            mediaUploadDlg.Close();
+
             // 10) First-run What's New tracker persistence (first run = true, second same version = false, new version = true)
             string settingsTestFile = Path.Combine(storeTestRoot, "settings.json");
-            if (!WhatsNewTracker.ShouldShowForVersion("0.6.8", settingsTestFile))
-                throw new InvalidOperationException("WhatsNewTracker must return true on first run.");
-            WhatsNewTracker.MarkSeen("0.6.8", settingsTestFile);
-            if (WhatsNewTracker.ShouldShowForVersion("0.6.8", settingsTestFile))
-                throw new InvalidOperationException("WhatsNewTracker must return false on second run for same version.");
             if (!WhatsNewTracker.ShouldShowForVersion("0.6.9", settingsTestFile))
+                throw new InvalidOperationException("WhatsNewTracker must return true on first run.");
+            WhatsNewTracker.MarkSeen("0.6.9", settingsTestFile);
+            if (WhatsNewTracker.ShouldShowForVersion("0.6.9", settingsTestFile))
+                throw new InvalidOperationException("WhatsNewTracker must return false on second run for same version.");
+            if (!WhatsNewTracker.ShouldShowForVersion("0.6.10", settingsTestFile))
                 throw new InvalidOperationException("WhatsNewTracker must return true when Studio version advances.");
             File.WriteAllText(settingsTestFile, "{ corrupt json");
-            if (!WhatsNewTracker.ShouldShowForVersion("0.6.8", settingsTestFile))
+            if (!WhatsNewTracker.ShouldShowForVersion("0.6.9", settingsTestFile))
                 throw new InvalidOperationException("WhatsNewTracker should fail safely to true on corrupt settings.json.");
             var testWhatsNewDlg = new WhatsNewDialog();
             testWhatsNewDlg.Close();

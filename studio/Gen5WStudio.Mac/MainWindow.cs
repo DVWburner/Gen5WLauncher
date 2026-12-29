@@ -1998,7 +1998,8 @@ public sealed class MainWindow : Window
         byte[] thumb = studioCanvas.CaptureThumbnailPng(960, 360);
         var dlg = new UploadThemeDialog(currentPack, workspace.WorkspaceDir, thumb,
             () => studioCanvas.CaptureThumbnailPng(960, 360),
-            p => { workspace.SaveCurrentTheme(p); return true; });
+            p => { workspace.SaveCurrentTheme(p); return true; },
+            snapCanvasFn: () => studioCanvas.CaptureThumbnailPng(1280, 480));
         await dlg.ShowDialog(this);
         if (dlg.MetadataModified) BindWholePack(selectedNode);
     }
@@ -2535,9 +2536,9 @@ public sealed class MainWindow : Window
             BindWholePack(currentPack.Root);
         }
 
-        // Verify v0.6.8: Custom Clock Format + Uppercase, Speed-Linked Animation Rate, sxm_info + audio.muted, & AI Context
-        if (PresetCatalog.StudioVersion != "0.6.8")
-            throw new InvalidOperationException($"macOS expected StudioVersion '0.6.8', got '{PresetCatalog.StudioVersion}'.");
+        // Verify v0.6.8+: Custom Clock Format + Uppercase, Speed-Linked Animation Rate, sxm_info + audio.muted, & AI Context
+        if (PresetCatalog.StudioVersion != "0.6.9")
+            throw new InvalidOperationException($"macOS expected StudioVersion '0.6.9', got '{PresetCatalog.StudioVersion}'.");
         if (!PresetCatalog.ActionPresets.Any(p => !p.IsHeader && p.ActionType == "sxm_info"))
             throw new InvalidOperationException("macOS PresetCatalog.ActionPresets missing 'sxm_info' preset.");
         if (!actionTypeCombo.Items.Contains("sxm_info"))
@@ -2635,12 +2636,79 @@ public sealed class MainWindow : Window
         if (!macClkTexts.Contains(macExpectedToday) || macClkTexts.Contains(macDefaultDateLine))
             throw new InvalidOperationException($"macOS single-line uppercase clock preview failed (expected '{macExpectedToday}', must hide '{macDefaultDateLine}').");
 
+        // Verify v0.6.9: Theme Store v1.4 Multi-Screenshot & Demo Video guardrails, SkiaSharp auto-resize, loopback HTTP & Avalonia dialogs
+        string macMediaTmp = Path.Combine(workspace.PacksRootDir, "_mac_store_v14_test");
+        try
+        {
+            Directory.CreateDirectory(macMediaTmp);
+            var v14Pack = PresetCatalog.CreateNewPack("mac-v14-media", "Mac v1.4 Media", "Tester", "blank_grid", true);
+            v14Pack.Revision = 2;
+            File.WriteAllText(Path.Combine(macMediaTmp, "layout.json"), v14Pack.ToJsonString());
+            string v14Zip = Path.Combine(macMediaTmp, "mac_v14.zip");
+            var v14Built = ThemePackageService.BuildSingleThemeZip(v14Pack, macMediaTmp, thumbPng, v14Zip);
+
+            byte[] oversizedMacPng;
+            byte[] validMacJpg;
+            using (var bigBmp = new SkiaSharp.SKBitmap(2560, 1440))
+            using (var bigImg = SkiaSharp.SKImage.FromBitmap(bigBmp))
+            using (var bigData = bigImg.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100))
+                oversizedMacPng = bigData.ToArray();
+            using (var smallBmp = new SkiaSharp.SKBitmap(320, 180))
+            using (var smallImg = SkiaSharp.SKImage.FromBitmap(smallBmp))
+            using (var smallData = smallImg.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 85))
+                validMacJpg = smallData.ToArray();
+
+            StoreMediaSelfTest.RunAll(thumbPng, oversizedMacPng, validMacJpg, v14Zip, v14Built.Manifest);
+
+            var macMediaListing = new StoreThemeListing
+            {
+                Id = "mac-media-ui",
+                Name = "Mac Media UI",
+                Author = "Tester",
+                Version = "1.4.0",
+                Revision = 2,
+                Category = "EV & Telemetry",
+                DownloadUrl = "https://market.ioniqthemes.com/downloads/mac-media.zip",
+                ThumbnailUrl = "https://market.ioniqthemes.com/thumbs/mac-media.png",
+                Screenshots = new List<StoreScreenshotItem>
+                {
+                    new() { Url = "https://market.ioniqthemes.com/media/s1.png", ContentType = "image/png", Width = 1280, Height = 480 }
+                },
+                PreviewVideo = new StorePreviewVideoInfo
+                {
+                    Url = "https://market.ioniqthemes.com/media/demo.mp4",
+                    ContentType = "video/mp4",
+                    PosterUrl = "https://market.ioniqthemes.com/media/demo_poster.jpg",
+                    Width = 960,
+                    Height = 360,
+                    DurationMs = 6200,
+                    FileSizeBytes = 1200000
+                }
+            };
+            var macDetailDlg = new ThemeDetailDialog(
+                macMediaListing,
+                thumbPng,
+                (_, _) => Task.FromResult(false),
+                (_, _) => Task.CompletedTask,
+                (_, _) => Task.FromResult(false));
+            macDetailDlg.Close();
+
+            var macUploadDlg = new UploadThemeDialog(
+                v14Pack, macMediaTmp, thumbPng, () => thumbPng, _ => true,
+                snapCanvasFn: () => studioCanvas.CaptureThumbnailPng(1280, 480));
+            macUploadDlg.Close();
+        }
+        finally
+        {
+            if (Directory.Exists(macMediaTmp)) { try { Directory.Delete(macMediaTmp, true); } catch { } }
+        }
+
         string macSettings = Path.Combine(workspace.PacksRootDir, "_whatsnew_mac_test.json");
-        if (!WhatsNewTracker.ShouldShowForVersion("0.6.8", macSettings))
+        if (!WhatsNewTracker.ShouldShowForVersion("0.6.9", macSettings))
             throw new InvalidOperationException("WhatsNewTracker first run failed.");
-        WhatsNewTracker.MarkSeen("0.6.8", macSettings);
-        if (WhatsNewTracker.ShouldShowForVersion("0.6.8", macSettings)
-            || !WhatsNewTracker.ShouldShowForVersion("0.6.9", macSettings))
+        WhatsNewTracker.MarkSeen("0.6.9", macSettings);
+        if (WhatsNewTracker.ShouldShowForVersion("0.6.9", macSettings)
+            || !WhatsNewTracker.ShouldShowForVersion("0.6.10", macSettings))
             throw new InvalidOperationException("WhatsNewTracker repeat/new-version check failed.");
         var wnDlg = new WhatsNewDialog();
         wnDlg.Close();

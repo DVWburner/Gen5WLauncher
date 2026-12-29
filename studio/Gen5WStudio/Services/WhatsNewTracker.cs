@@ -72,16 +72,12 @@ public static class WhatsNewTracker
 
     public static IReadOnlyList<WhatsNewHighlight> Highlights { get; } = new List<WhatsNewHighlight>
     {
-        new("FIXED", "Bluetooth Audio Play/Pause & Track Controls",
-            "Fixed Bluetooth Audio play/pause and next/previous track buttons directly from the Home Now Playing card."),
-        new("NEW", "Quiet Mode Automatic Fader Fallback",
-            "Automatic front-speaker fader fallback with per-driver restore on vehicles without OEM Rear Care / Quiet Mode."),
-        new("NEW", "Per-Driver Android Auto / CarPlay Full-Screen Toggle",
-            "Toggle full-screen vs split-screen phone projection per driver profile inside the Switcher panel (parked safety guarded)."),
-        new("NEW", "FM/HD Radio & SiriusXM Logos, Preset Skipping & Mute",
-            "Station and channel logos now flow automatically through Now Playing artwork alongside saved preset skipping, radio mute, and Radio / SXM diagnostics (sxm_info)."),
-        new("NEW", "Custom Clock Formats & Speed-Linked Animation FPS",
-            "Format clock widgets on a single line with SimpleDateFormat patterns + uppercase, and scale bgAnimAsset / animated wallpaper FPS dynamically from vehicle speed or RPM (0–30 FPS).")
+        new("NEW", "Theme Store Multi-Screenshot & Demo Video Uploads",
+            "Attach up to 5 extra screenshots (with one-click Snap Current Canvas and automatic resizing) plus a Demo Video (.mp4/.mov H.264/HEVC or animated .gif up to 15s) — server auto-transcodes to KitKat-ready silent H.264 MP4 with zero ffmpeg needed in Studio."),
+        new("NEW", "In-Studio & In-Car Theme Store Gallery & Video Preview",
+            "Browse Store cards with Video and +N Photos pills, switch between Cover, extra screenshots, and looping demo video previews directly inside Studio and the in-car Theme Store."),
+        new("NEW", "Revision Media Carry-Forward & 95 MB Upload Guard",
+            "Keep existing Store screenshots & demo video on revision updates with one checkbox (without touching manifest.json inside your .zip), backed by a live 95 MB Cloudflare upload size meter.")
     };
 
     public static bool ShouldShowForVersion(string? currentVersion = null, string? settingsFilePath = null)

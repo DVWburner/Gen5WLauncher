@@ -97,7 +97,8 @@ public partial class App : Application
                 if (legacyPack.Background.BitmapAsset != "media/old_bg.jpg" || legacyPack.Root.Layout != "pager")
                     throw new Exception("Legacy ThemePackModel normalization failed.");
 
-                Console.WriteLine($"OK  Gen5WStudio.Mac self-test passed (SVGs={PresetCatalog.BuiltInIcons.Count}, sensors={PresetCatalog.TelemetrySensors.Count(s => !s.IsHeader)})");
+                string liveSmoke = StoreMediaSelfTest.TryRunLiveProductionReadSmokeTest();
+                Console.WriteLine($"OK  Gen5WStudio.Mac v{PresetCatalog.StudioVersion} self-test passed (SVGs={PresetCatalog.BuiltInIcons.Count}, sensors={PresetCatalog.TelemetrySensors.Count(s => !s.IsHeader)}, {liveSmoke})");
                 return 0;
             }
             finally
