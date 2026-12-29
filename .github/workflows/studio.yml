@@ -87,8 +87,6 @@ jobs:
           - { runner: ubuntu-24.04-arm, arch: arm64, app: linux-arm64-unpacked/gen5w-studio }
           - { runner: windows-latest, arch: x64, app: win-unpacked/Gen5W Studio.exe }
           - { runner: windows-11-arm, arch: arm64, app: win-arm64-unpacked/Gen5W Studio.exe }
-          - { runner: macos-26-intel, arch: x64, app: mac/Gen5W Studio.app/Contents/MacOS/Gen5W Studio }
-          - { runner: macos-26, arch: arm64, app: mac-arm64/Gen5W Studio.app/Contents/MacOS/Gen5W Studio }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -124,29 +122,3 @@ jobs:
           path: |
             dist/studio/Gen5W-Studio-*.exe
             dist/studio/Gen5W-Studio-*.AppImage
-            dist/studio/Gen5W-Studio-*.zip
-
-  publish:
-    needs: [test, package]
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: Studio-*
-          merge-multiple: true
-          path: release
-      - name: Publish six portable downloads
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          files=(release/Gen5W-Studio-*)
-          test "${#files[@]}" = 6
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
-          else
-            gh release create "$GITHUB_REF_NAME" "${files[@]}" --verify-tag --generate-notes
-          fi

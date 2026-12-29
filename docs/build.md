@@ -49,9 +49,52 @@ Install JDK 17 or later, Android SDK Platform 35 and Build Tools 35.0.0, then se
 
 Run `npm run test:desktop` after building. Add `-- path/to/theme.zip` to exercise a local ThemePack. Set `STUDIO_EXECUTABLE` to an absolute path to test the staged executable. The test launches Electron with a temporary profile, supplies test folders at the native dialogs and checks the exported layout, manifest, thumbnail and asset hashes.
 
-Push a tag matching the package version, such as `studio-v0.6.6`, to publish Studio independently. A shared `v0.6.6` tag also builds Studio. The [Studio workflow](../.github/workflows/studio.yml) builds and tests x64 and arm64 on Windows, macOS and Linux. When all six packages and the Studio checks pass, it creates a GitHub release or updates the Studio files on the matching release. Branch pushes, pull requests and manual runs skip packaging and publication.
+### Publish Studio manually
 
-Release CI builds one debug-signed `Gen5WPreview.apk` on Linux and passes that same file to all six packaging jobs. The desktop smoke test compares each bundled APK with the build artifact. The debug key stays on the build machine. Studio packaging needs neither the OEM framework APK nor the vehicle launcher's signing key. To include a launcher in a USB export, select **Include NEMESIS launcher installer** and choose an existing outer USB ZIP. Studio never fetches or builds an installer during export.
+Push a tag matching the package version, such as `studio-v0.6.6` for Studio alone or `v0.6.6` for a shared release. The [Studio workflow](../.github/workflows/studio.yml) builds and tests Windows and Linux packages for x64 and arm64. It uploads workflow artifacts and leaves publication to you. Branch pushes, pull requests and manual runs skip packaging.
+
+In each terminal, run `export GH_REPO=OWNER/Gen5WLauncher`, replacing `OWNER` with the account that owns the tag. Confirm the destination with `gh repo view "$GH_REPO" --json nameWithOwner` before downloading or publishing.
+
+1. Wait for the tag run to pass. Check out that tag and use the same GitHub Actions run ID for all downloads.
+2. Run these commands on each Mac with native Node.js. If you only have Apple Silicon, build the arm64 ZIP first, then follow the Intel instructions below in a separate checkout. Replace `RUN_ID` with the numeric run ID. Each build bundles the same debug-signed emulator APK as the Windows and Linux packages. The smoke test verifies that the bundled APK matches the downloaded file.
+
+   ```sh
+   npm ci
+   gh run download RUN_ID -n Android-preview -D build/preview
+   npm run package:studio
+   dir=mac
+   if [ "$(node -p process.arch)" = arm64 ]; then dir=mac-arm64; fi
+   STUDIO_EXECUTABLE="$PWD/dist/studio/$dir/Gen5W Studio.app/Contents/MacOS/Gen5W Studio" npm run test:desktop
+   ```
+
+3. Run `gh run download RUN_ID -p 'Studio-*' -D dist/artifacts` once. Copy the four extracted executables and both Mac ZIPs from the respective `dist/studio/` directories into an empty `dist/release/` folder. Check that each platform has both architectures for the tagged version. Keep the preview APK inside Studio.
+4. Create a draft with `gh release create TAG --verify-tag --draft --generate-notes dist/release/*`. Replace `TAG` with the pushed tag. For an existing release, use `gh release upload TAG dist/release/*`. Verify the two `.exe` files, two `.AppImage` files and two macOS ZIPs on GitHub before publishing the draft.
+
+Studio packaging needs neither the OEM framework APK nor the vehicle launcher's signing key. To include a launcher in a USB export, select **Include NEMESIS launcher installer** and choose an existing outer USB ZIP. Studio never fetches or builds an installer during export.
+
+### Build the Intel ZIP on Apple Silicon
+
+Use a clean checkout of the same tag. Build the renderer with the host tools, then install the locked Intel versions of Sharp and libvips for packaging. Replace `RUN_ID` with the tag run ID.
+
+```sh
+set -e
+npm ci
+gh run download RUN_ID -n Android-preview -D build/preview
+npm run build
+native=$(mktemp -d)
+cp package.json package-lock.json "$native/"
+(cd "$native" && npm ci --ignore-scripts --omit=dev --os=darwin --cpu=x64)
+mv node_modules/@img/sharp-darwin-arm64 node_modules/@img/sharp-libvips-darwin-arm64 "$native/"
+cp -R "$native/node_modules/@img/sharp-darwin-x64" "$native/node_modules/@img/sharp-libvips-darwin-x64" node_modules/@img/
+npx --no-install electron-builder --mac zip --x64 --publish never
+app="dist/studio/mac/Gen5W Studio.app"
+codesign --verify --deep --strict "$app"
+lipo "$app/Contents/MacOS/Gen5W Studio" -verify_arch x86_64
+lipo "$app"/Contents/Resources/app.asar.unpacked/node_modules/@img/sharp-darwin-x64/lib/*.node -verify_arch x86_64
+npm ci
+```
+
+The last command restores the host dependencies. Run the packaged desktop test on an Intel Mac or a Mac with Rosetta. The signature and architecture checks alone cannot verify that the app launches.
 
 ## Build an Android publisher release
 
