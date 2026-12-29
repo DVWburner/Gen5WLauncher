@@ -1,6 +1,7 @@
 #!/system/bin/sh
-# Standalone NEMESIS preinstall: migrates existing state and themes from legacy v0.4.x HMG-API installs
-# and cleanly removes the old hmgapi.gen5w-launcher service so two HomeSwitchers never collide.
+# Standalone NEMESIS 1.3 preinstall: migrates existing state and themes from legacy v0.4.x
+# HMG-API installs, retires hmgapi.gen5w-launcher so two HomeSwitchers never collide, and
+# logs any other installed HKMC_GPM mods for LivePatch engine=dex chaining visibility.
 umask 022
 
 OLD_STATE="${ROOT:-}/data/hmgapi/run/gen5w-launcher/home-switcher/switcher-state.properties"
@@ -33,5 +34,39 @@ fi
 
 if [ -z "${ROOT:-}" ] && [ -d /data/nemesis/apps/hmgapi.gen5w-launcher ] && [ -x /system/xbin/nemesis ]; then
     HMGAPI_NEMESIS_SYNC=1 /system/xbin/nemesis uninstall --force hmgapi.gen5w-launcher >/dev/null 2>&1 || true
+fi
+
+APPS_DIR="${ROOT:-}/data/nemesis/apps"
+OTHER_GPM=""
+if [ -d "$APPS_DIR" ]; then
+    for meta in "$APPS_DIR"/*/NEMESIS.data; do
+        [ -f "$meta" ] || continue
+        pkg_dir=${meta%/NEMESIS.data}
+        pkg_id=${pkg_dir##*/}
+        case "$pkg_id" in
+            gen5w.launcher|""|"*") continue ;;
+        esac
+        patches_gpm=0
+        while IFS= read -r line; do
+            case "$line" in
+                *HKMC_GPM*|*com.google.android.projection.sink*)
+                    patches_gpm=1
+                    break
+                    ;;
+            esac
+        done < "$meta"
+        if [ "$patches_gpm" = "1" ]; then
+            if [ -z "$OTHER_GPM" ]; then
+                OTHER_GPM="$pkg_id"
+            else
+                OTHER_GPM="$OTHER_GPM, $pkg_id"
+            fi
+        fi
+    done
+fi
+
+if [ -n "$OTHER_GPM" ]; then
+    echo "gen5w.launcher: detected other HKMC_GPM mod(s): $OTHER_GPM"
+    echo "gen5w.launcher: NEMESIS LivePatch (engine=dex) chains non-overlapping patches automatically and aborts safely if exact method conflicts exist."
 fi
 exit 0

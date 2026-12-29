@@ -26,11 +26,11 @@ import java.lang.reflect.Field;
  * Nothing here may disturb the normal Android Auto session: every failure leaves the second display
  * out, and the main display's code path is only listened to.
  *
- * Hardened by Gen5W Launcher contributors for the optional companion NEMESIS package (gen5w.aamap):
- *   - Dual libaamap.so lookup (/data/nemesis/apps/gen5w.aamap/files/libaamap.so first, then
- *     /data/data/com.gen5w.launcher/files/libaamap.so and legacy launcher path fallback) with
- *     silent disable on missing library or UnsatisfiedLinkError.
- *   - Dual NEMESIS settings lookup (/data/nemesis/settings/gen5w.aamap + gen5w.launcher),
+ * Built directly into the unified Gen5W Theme Launcher NEMESIS package (gen5w.launcher):
+ *   - Loads libaamap.so from /data/nemesis/apps/gen5w.launcher/files/libaamap.so first, with
+ *     /data/data/com.gen5w.launcher/files/libaamap.so fallback, and disables silently on missing
+ *     library or UnsatisfiedLinkError.
+ *   - Reads NEMESIS Manager settings directly from /data/nemesis/settings/gen5w.launcher,
  *     supporting both aamap_enabled/aamap_hd and legacy aamap/aasharp keys.
  *   - Defensive reflection guard around obfuscated mUtils.cB() so NoSuchMethodException on other
  *     firmwares returns false cleanly instead of aborting refit().
@@ -39,12 +39,10 @@ public final class HomeMap extends VideoSink {
     private static final String TAG = "Gen5WHomeMap";
     private static final String SERVICE = "gen5w.aamap";
     private static final String[] LIBRARIES = {
-        "/data/nemesis/apps/gen5w.aamap/files/libaamap.so",
-        "/data/data/com.gen5w.launcher/files/libaamap.so",
-        "/data/nemesis/apps/gen5w.launcher/files/libaamap.so"
+        "/data/nemesis/apps/gen5w.launcher/files/libaamap.so",
+        "/data/data/com.gen5w.launcher/files/libaamap.so"
     };
-    private static String SETTINGS = "/data/nemesis/settings/gen5w.aamap";
-    private static String SETTINGS_FALLBACK = "/data/nemesis/settings/gen5w.launcher";
+    private static String SETTINGS = "/data/nemesis/settings/gen5w.launcher";
     private static final String CLIENT = "com.gen5w.launcher";
 
     // Same numbers as native/rewrite.h. The car's own services end at 21.
@@ -234,8 +232,9 @@ public final class HomeMap extends VideoSink {
     }
 
     /**
-     * Loads libaamap.so from the companion add-on package first, falling back to the launcher's
-     * files directory. Fails silently without crashing HKMC_GPM if missing or unlinkable.
+     * Loads libaamap.so from the gen5w.launcher NEMESIS package files directory first, falling
+     * back to the launcher APK files directory. Fails silently without crashing HKMC_GPM if
+     * missing or unlinkable.
      */
     private static boolean loadLibrary() {
         if (libraryLoaded) return true;
@@ -260,7 +259,7 @@ public final class HomeMap extends VideoSink {
         return false;
     }
 
-    /** Read at every connection. On unless switched off in either gen5w.aamap or gen5w.launcher settings. */
+    /** Read at every connection. On unless switched off in gen5w.launcher NEMESIS Manager settings. */
     static boolean enabled() {
         return !isDisabled("aamap_enabled", "aamap");
     }
@@ -273,19 +272,13 @@ public final class HomeMap extends VideoSink {
     private static boolean isDisabled(String primaryKey, String legacyKey) {
         String primaryVal = readKey(SETTINGS, primaryKey);
         if (primaryVal != null) {
-            if ("0".equals(primaryVal)) return true;
-            if ("0".equals(readKey(SETTINGS, legacyKey))) return true;
-            return "0".equals(readKey(SETTINGS_FALLBACK, legacyKey));
+            return "0".equals(primaryVal);
         }
-        return "0".equals(readKey(SETTINGS, legacyKey))
-                || "0".equals(readKey(SETTINGS_FALLBACK, primaryKey))
-                || "0".equals(readKey(SETTINGS_FALLBACK, legacyKey));
+        return "0".equals(readKey(SETTINGS, legacyKey));
     }
 
     private static String setting(String key) {
-        String v = readKey(SETTINGS, key);
-        if (v != null) return v;
-        return readKey(SETTINGS_FALLBACK, key);
+        return readKey(SETTINGS, key);
     }
 
     private static String readKey(String path, String key) {

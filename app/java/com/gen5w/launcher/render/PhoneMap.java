@@ -21,9 +21,9 @@ import java.io.IOException;
 /**
  * The phone's own navigation map, sent over Android Auto as a second display.
  *
- * The picture comes from the car's Android Auto app, once the "Android Auto home map" package is
- * installed. Without that package, or without Android Auto connected, this view stays idle and the
- * card shows the car's map.
+ * The picture comes from the car's Android Auto app via Gen5W Theme Launcher's built-in LivePatch
+ * hook. Without Android Auto connected (or if the firmware has no HKMC_GPM), this view stays idle
+ * and the card shows the car's map.
  */
 final class PhoneMap extends SwipeHold.LiveTexture implements TextureView.SurfaceTextureListener {
     interface Host {

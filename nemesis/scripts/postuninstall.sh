@@ -1,6 +1,6 @@
 #!/system/bin/sh
-# Optional companion LivePatch postuninstall for gen5w.aamap.
-# Resets transient runtime system properties so a future reinstall starts cleanly.
+# Standalone NEMESIS 1.3 postuninstall: clears transient Android Auto Home Map runtime properties
+# so a future reinstall or upgrade starts with a clean session state.
 umask 022
 
 if [ -z "${ROOT:-}" ]; then
