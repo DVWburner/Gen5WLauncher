@@ -372,3 +372,57 @@ test('animation folders appear once in Assets and Inspector with or without fram
     ),
   ).toEqual(['anim', 'anim/sky', 'anim/wave'])
 })
+
+test('switching preview modes keeps loaded icons and restarts frame playback', async ({ page }) => {
+  await page.clock.install({ time: 0 })
+  await page.clock.pauseAt(60000)
+  const layout = {
+    name: 'Preview modes',
+    tokens: { showSystemBar: false },
+    background: { type: 'animated_frames', framesDir: 'anim/sky', fps: 1, dimColor: '#00000000' },
+    root: {
+      id: 'root',
+      layout: 'freeform',
+      style: { transparent: true },
+      children: [
+        {
+          id: 'icon',
+          kind: 'icon',
+          icon: 'icons/mode.svg',
+          bounds: [0, 0, 100, 100],
+          style: { transparent: true },
+        },
+      ],
+    },
+  }
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).searchParams.get('path') === 'icons/mode.svg') requests.push(request.url())
+  })
+  const canvas = await openPreview(page, layout, {
+    'anim/sky/1.png': await swatch('#ff0000'),
+    'anim/sky/2.png': await swatch('#00ff00'),
+    'icons/mode.svg': '<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="blue"/></svg>',
+  })
+  const checkFrame = async (color: number[]) => {
+    await expect
+      .poll(async () => {
+        await page.clock.runFor(48)
+        return canvas.evaluate((c: HTMLCanvasElement) =>
+          [50, 960].map((x) => Array.from(c.getContext('2d')!.getImageData(x, 50, 1, 1).data)),
+        )
+      })
+      .toEqual([
+        [0, 0, 255, 255],
+        [...color, 255],
+      ])
+  }
+  await checkFrame([255, 0, 0])
+  await page.clock.fastForward(1000)
+  await checkFrame([0, 255, 0])
+  await page.getByRole('button', { name: 'Simulate', exact: true }).click()
+  await checkFrame([255, 0, 0])
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await checkFrame([255, 0, 0])
+  expect(requests).toHaveLength(1)
+})

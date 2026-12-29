@@ -139,14 +139,7 @@ export function Store({ s, thumbnail }: { s: Studio; thumbnail: () => Promise<st
               <div className="row">
                 <button
                   className="primary"
-                  onClick={() =>
-                    void s.run(async () => {
-                      await s.save()
-                      const pack = await api<Pack>('store/download', t)
-                      s.activate(pack)
-                      await s.refresh()
-                    })
-                  }
+                  onClick={() => void s.run(() => s.openProject(() => api<Pack>('store/download', t)))}
                 >
                   Download and edit
                 </button>

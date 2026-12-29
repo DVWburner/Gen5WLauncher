@@ -10,11 +10,23 @@ export function walk(root: LayoutNode): LayoutNode[] {
   visit(root)
   return nodes
 }
+export function searchTree(root: LayoutNode, matches: (node: LayoutNode) => boolean): LayoutNode | undefined {
+  if (matches(root)) return root
+  for (const child of root.children ?? []) {
+    const match = searchTree(child, matches)
+    if (match) return match
+  }
+}
 export function find(root: LayoutNode, id: string) {
-  return walk(root).find((n) => n.id === id)
+  return searchTree(root, (n) => n.id === id)
 }
 export function parent(root: LayoutNode, id: string) {
-  return walk(root).find((n) => n.children?.some((c) => c.id === id))
+  return searchTree(root, (n) => !!n.children?.some((child) => child.id === id))
+}
+function childSlot(root: LayoutNode, id: string) {
+  const siblings = parent(root, id)?.children
+  if (!siblings) return
+  return { siblings, index: siblings.findIndex((child) => child.id === id) }
 }
 export function reveal(root: LayoutNode, id: string) {
   const pages: Record<string, number> = {}
@@ -84,20 +96,47 @@ export function insert(container: LayoutNode, node: LayoutNode, index?: number) 
   const children = (container.children ??= [])
   children.splice(index ?? children.length, 0, node)
 }
+export function accepts(panel: LayoutNode, node: LayoutNode) {
+  return !!panel.layout && (panel.layout !== 'pager' || !!node.layout)
+}
+
+export function moveTargets(root: LayoutNode, node: LayoutNode) {
+  const panels: LayoutNode[] = []
+  function visit(panel: LayoutNode) {
+    if (panel.id === node.id) return
+    if (accepts(panel, node)) panels.push(panel)
+    panel.children?.forEach(visit)
+  }
+  visit(root)
+  return panels
+}
+
 export function move(root: LayoutNode, id: string, to: string, index?: number) {
-  const from = parent(root, id),
-    dest = find(root, to),
-    node = find(root, id)
-  if (
-    !node ||
-    !dest?.layout ||
-    (dest.layout === 'pager' && !node.layout) ||
-    !from?.children ||
-    find(node, to)
-  )
-    return
-  from.children.splice(from.children.indexOf(node), 1)
+  const source = childSlot(root, id)
+  if (!source) return
+  const node = source.siblings[source.index]
+  const dest = find(root, to)
+  if (!dest || !accepts(dest, node) || find(node, to)) return
+  source.siblings.splice(source.index, 1)
   insert(dest, node, index)
+}
+
+export function replaceLayer(root: LayoutNode, id: string, replacement?: LayoutNode) {
+  const slot = childSlot(root, id)
+  if (!slot) return
+  if (replacement) slot.siblings[slot.index] = replacement
+  else slot.siblings.splice(slot.index, 1)
+}
+
+export function wrapInPanel(node: LayoutNode): LayoutNode {
+  return {
+    ...buildNode('flex_col'),
+    bounds: node.bounds,
+    width: node.width,
+    height: node.height,
+    flexWeight: node.flexWeight,
+    children: [{ ...node, bounds: undefined, width: undefined, height: undefined, flexWeight: 1 }],
+  }
 }
 export function validate(theme: Theme) {
   if (!theme?.root || !theme.background || !theme.tokens || !theme.id || !theme.name)

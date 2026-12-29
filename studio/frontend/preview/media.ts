@@ -67,13 +67,19 @@ export class Media {
     private readonly still = false,
   ) {}
 
-  close() {
-    this.abort.abort()
+  resetPlayback() {
+    this.gifs.clear()
+    for (const sequence of this.sequences.values()) sequence.last = undefined
     for (const video of this.videos.values()) {
       video.pause()
       video.removeAttribute('src')
       video.load()
     }
+    this.videos.clear()
+  }
+  close() {
+    this.abort.abort()
+    this.resetPlayback()
     for (const face of this.fonts.values()) document.fonts.delete(face)
   }
   private async fetch(path: string) {
@@ -177,10 +183,9 @@ export class Media {
         .then((r) => r.arrayBuffer())
         .then(async (data) => {
           const decoder = new Decoder({ data, type: 'image/gif' })
-          const signal = this.abort.signal
           let i = 0
           try {
-            while (!signal.aborted) {
+            while (this.gifs.get(path) === canvas) {
               const { image } = await decoder.decode({ frameIndex: i })
               ctx.canvas.width = image.displayWidth
               ctx.canvas.height = image.displayHeight

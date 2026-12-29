@@ -2,7 +2,17 @@ import { useId, useState } from 'react'
 import type { LayoutNode, Theme } from '../shared/model.ts'
 import c from './presets.ts'
 import { animationFolders } from './preview/media.ts'
-import { find, layouts, parent, walk, move, separateWidget, buildNode } from './tree.ts'
+import {
+  find,
+  layouts,
+  parent,
+  walk,
+  move,
+  moveTargets,
+  separateWidget,
+  replaceLayer,
+  wrapInPanel,
+} from './tree.ts'
 
 type Attr = string | number | number[] | boolean | undefined
 type Edit = (change: (theme: Theme) => void, id?: string) => void
@@ -194,30 +204,16 @@ export function Inspector({
                 select(e.target.value)
               }}
             >
-              {walk(theme.root)
-                .filter((p) => p.layout && !find(node, p.id) && (p.layout !== 'pager' || node.layout))
-                .map((p) => (
-                  <option key={p.id}>{p.id}</option>
-                ))}
+              {moveTargets(theme.root, node).map((p) => (
+                <option key={p.id}>{p.id}</option>
+              ))}
             </select>
           </label>
           <div className="row wrap">
             <button
               onClick={() => {
-                const group = buildNode('flex_col')
-                Object.assign(group, {
-                  bounds: node.bounds,
-                  width: node.width,
-                  height: node.height,
-                  flexWeight: node.flexWeight,
-                  children: [
-                    { ...node, bounds: undefined, width: undefined, height: undefined, flexWeight: 1 },
-                  ],
-                })
-                edit((t) => {
-                  const a = find(t.root, container.id)!.children!
-                  a[a.findIndex((n) => n.id === node.id)] = group
-                }, group.id)
+                const group = wrapInPanel(node)
+                edit((t) => replaceLayer(t.root, node.id, group), group.id)
               }}
             >
               Wrap in panel
@@ -226,10 +222,7 @@ export function Inspector({
               <button
                 onClick={() => {
                   const group = separateWidget(node)
-                  edit((t) => {
-                    const a = find(t.root, container.id)!.children!
-                    a[a.findIndex((n) => n.id === node.id)] = group
-                  })
+                  edit((t) => replaceLayer(t.root, node.id, group))
                 }}
               >
                 Break apart

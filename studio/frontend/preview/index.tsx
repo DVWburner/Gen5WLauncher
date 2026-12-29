@@ -93,17 +93,25 @@ export function Preview({
   useLayoutEffect(() => {
     if (drag.current) cancel()
   }, [theme.root])
-  const scene = useRef({ theme, boxes, pages, sim, asset })
+  const scene = useRef({ theme, boxes, pages, sim, asset, simulate })
   useLayoutEffect(() => {
-    scene.current = { theme, boxes, pages, sim, asset }
+    scene.current = { theme, boxes, pages, sim, asset, simulate }
   })
   useEffect(() => {
     const ctx = canvas.current!.getContext('2d', { alpha: false })!
     const media = new Media(scene.current.asset, assets)
-    const start = performance.now()
+    let mode = scene.current.simulate
+    let start = performance.now()
     let last = -Infinity,
       handle = 0
     function frame(now: number) {
+      const { simulate } = scene.current
+      if (simulate !== mode) {
+        media.resetPlayback()
+        mode = simulate
+        start = now
+        last = -Infinity
+      }
       if (now - last >= 1000 / 31) {
         const { theme, boxes, pages, sim } = scene.current
         const pressed =
@@ -123,7 +131,7 @@ export function Preview({
       cancelAnimationFrame(handle)
       media.close()
     }
-  }, [mediaKey, assets, simulate])
+  }, [mediaKey, assets])
   const width = theme.referenceWidth || 1920,
     height = theme.referenceHeight || 720
   const bar = theme.tokens.showSystemBar ? 90 : 0

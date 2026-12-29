@@ -1,16 +1,3 @@
-import { randomUUID } from 'node:crypto'
-
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
-import { join, dirname, extname } from 'node:path'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import sharp from 'sharp'
 import {
@@ -19,9 +6,7 @@ import {
   checkSize,
   contentType,
   decode,
-  digest,
   junk,
-  maxFile,
   maxTotal,
   PackError,
   parseJson,
@@ -33,105 +18,21 @@ import {
 import { blank, layoutBytes, layoutFrom, referenced, release, slug } from './packs-layout.ts'
 import { convert } from './packs-media.ts'
 import { Workspace, type Purpose } from './workspace.ts'
+import {
+  assetDirectory,
+  cleanFiles,
+  detail,
+  includeIcons,
+  meta,
+  read,
+  readFiles,
+  saveAsset,
+  saveLayout,
+  snapshot,
+} from './packs-files.ts'
 
-const meta = 'layout.json'
 function workspace(root: string | Workspace) {
   return typeof root === 'string' ? new Workspace(root) : root
-}
-
-function filePath(dir: string, name: string) {
-  let path = dir
-  for (const part of safePath(name).split('/')) {
-    path = join(path, part)
-    if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink())
-      throw new PackError('Symbolic links are not supported.')
-  }
-  return path
-}
-function write(dir: string, name: string, data: Buffer) {
-  const path = filePath(dir, name)
-  mkdirSync(dirname(path), { recursive: true })
-  const stage = join(dirname(path), '.' + randomUUID() + '.tmp')
-  try {
-    writeFileSync(stage, data, { flag: 'wx' })
-    renameSync(stage, path)
-  } finally {
-    rmSync(stage, { force: true })
-  }
-}
-function read(dir: string, name: string) {
-  const path = filePath(dir, name)
-  const stat = lstatSync(path)
-  if (!stat.isFile() || stat.size > maxFile) throw new PackError('Invalid or oversized file: ' + name)
-  return readFileSync(path)
-}
-
-function names(dir: string, prefix = ''): string[] {
-  return readdirSync(join(dir, prefix), { withFileTypes: true }).flatMap((entry) => {
-    if (entry.name.startsWith('.') || junk(entry.name)) return []
-    const name = prefix + entry.name
-    if (entry.isDirectory()) {
-      if (!prefix && !/^(img|media|anim|icons|fonts)$/i.test(name)) return []
-      if (existsSync(join(dir, name, meta))) return []
-      return names(dir, safePath(name) + '/')
-    }
-    if (!entry.isFile()) throw new PackError('Unexpected non-file: ' + name)
-    if (name !== meta) {
-      // Only supported theme assets belong in a workspace ZIP or an unused-file cleanup.
-      try {
-        contentType(name)
-      } catch {
-        return []
-      }
-    }
-    return [name]
-  })
-}
-function readFiles(dir: string) {
-  const files: Files = new Map()
-  let total = 0
-  for (const name of names(dir)) {
-    const bytes = read(dir, name)
-    total += bytes.length
-    if (total > maxTotal) throw new PackError('Theme exceeds 150 MiB.')
-    files.set(name, bytes)
-  }
-  checkSize(files)
-  return files
-}
-function checkWorkspaceSize(dir: string, updates: Files) {
-  const pending = new Map<string, { length: number }>(updates)
-  for (const path of names(dir)) {
-    if (!pending.has(path)) pending.set(path, { length: lstatSync(filePath(dir, path)).size })
-  }
-  checkSize(pending)
-}
-function missingIcons(paths: Iterable<string>, starter: string) {
-  const known = new Set(Array.from(paths, (name) => name.toLowerCase()))
-  return names(starter, 'icons/').filter((name) => !known.has(name.toLowerCase()))
-}
-function includeIcons(files: Files, starter: string) {
-  for (const name of missingIcons(files.keys(), starter)) files.set(name, read(starter, name))
-}
-function detail(dir: string, key: string, starter?: string) {
-  const paths = names(dir)
-  if (starter) paths.push(...missingIcons(paths, starter))
-  const data = read(dir, meta)
-  return {
-    key,
-    layout: layoutFrom(parseJson(data)),
-    revision: digest(data),
-    assets: paths.filter((k) => k !== meta).sort(),
-  }
-}
-function snapshot(root: Workspace, key: string, expected?: unknown) {
-  const files = readFiles(root.directory(key))
-  const data = files.get(meta)
-  if (!data) throw new PackError('Missing layout.json in theme.')
-  if (expected !== undefined && expected !== digest(data))
-    throw new PackError('The theme has changed. Reopen it before continuing.', 409)
-  includeIcons(files, root.starter)
-  return { layout: layoutFrom(parseJson(data)), assets: files }
 }
 
 function prepare(files: Files, starter: string) {
@@ -245,14 +146,7 @@ export function registerPacks(app: FastifyInstance, source: string | Workspace) 
   type Post = Params & { Body: Record<string, unknown> }
   app.get('/api/workspace', async () => ({ desktop: !!desktop }))
   if (desktop) {
-    app.post('/api/packs/open', async () =>
-      root.open((dir, key) => {
-        const result = detail(dir, key, starter)
-        const files = readFiles(dir)
-        for (const [name, bytes] of files) if (name !== meta) asset(name, bytes)
-        return result
-      }),
-    )
+    app.post('/api/packs/open', async () => root.open((dir, key) => detail(dir, key, starter, 'open')))
     app.post<Params>('/api/packs/:key/open-folder', async (req) => {
       await desktop.openFolder(root.directory(req.params.key))
       return { ok: true }
@@ -307,12 +201,7 @@ export function registerPacks(app: FastifyInstance, source: string | Workspace) 
   app.put<Post>('/api/packs/:key', async (req) => {
     const dir = root.directory(req.params.key)
     const { revision, layout } = record(req.body)
-    if (revision !== undefined && revision !== digest(read(dir, meta)))
-      throw new PackError('This theme changed in another window. Reopen the theme to continue.', 409)
-    const bytes = layoutBytes(layoutFrom(layout))
-    checkWorkspaceSize(dir, new Map([[meta, bytes]]))
-    write(dir, meta, bytes)
-    return { ok: true, revision: digest(bytes) }
+    return saveLayout(dir, revision, layout)
   })
   app.delete<Params>('/api/packs/:key', async (req) => {
     root.forget(req.params.key)
@@ -321,59 +210,25 @@ export function registerPacks(app: FastifyInstance, source: string | Workspace) 
   app.get<Params & { Querystring: { path: string } }>('/api/packs/:key/asset', async (req, reply) => {
     const path = req.query.path
     if (typeof path !== 'string') throw new PackError('Asset path required.')
-    const dir = root.directory(req.params.key)
-    const builtin =
-      path.startsWith('icons/') && !existsSync(filePath(dir, path)) && names(starter, 'icons/').includes(path)
+    const dir = assetDirectory(root.directory(req.params.key), path, starter)
     return reply
       .type(contentType(path))
       .header('Content-Security-Policy', "default-src 'none'; sandbox")
-      .send(read(builtin ? starter : dir, path))
+      .send(read(dir, path))
   })
   app.post<Post>('/api/packs/:key/asset', async (req) => {
     root.directory(req.params.key)
     const { path, files } = await convert(record(req.body))
     const dir = root.directory(req.params.key)
-    const suffix = files.has(path) ? extname(path) : ''
-    let next = path
-    for (let i = 2; existsSync(filePath(dir, next)); i++)
-      next = path.slice(0, path.length - suffix.length) + '_' + i + suffix
-    const added: Files = new Map()
-    for (const [name, bytes] of files) added.set(next + name.slice(path.length), bytes)
-    checkWorkspaceSize(dir, added)
-    if (added.size === 1) write(dir, next, added.get(next)!)
-    else {
-      const stage = join(dir, '.' + randomUUID())
-      try {
-        for (const [name, bytes] of added) write(stage, name.slice(next.length + 1), bytes)
-        const target = filePath(dir, next)
-        mkdirSync(dirname(target), { recursive: true })
-        renameSync(stage, target)
-      } finally {
-        rmSync(stage, { recursive: true, force: true })
-      }
-    }
+    const next = saveAsset(dir, path, files)
     return { path: next, assets: detail(dir, req.params.key, starter).assets }
   })
   app.post<Post>('/api/packs/:key/clean', async (req) => {
     const { layout, assets } = snapshot(root, req.params.key, req.body?.revision)
     const { files } = referenced(layout, assets)
-    const keep = new Set([
-      ...names(starter, 'icons/'),
-      meta,
-      'thumbnail.png',
-      'thumbnail.jpg',
-      ...files.keys(),
-    ])
     const dir = root.directory(req.params.key)
-    let deleted = 0,
-      freedBytes = 0
-    for (const [name, bytes] of assets)
-      if (!keep.has(name)) {
-        rmSync(filePath(dir, name))
-        deleted++
-        freedBytes += bytes.length
-      }
-    return { deleted, freedBytes, assets: detail(dir, req.params.key, starter).assets }
+    const result = cleanFiles(dir, assets, files, starter)
+    return { ...result, assets: detail(dir, req.params.key, starter).assets }
   })
   app.get<Params & { Querystring: { revision?: string } }>('/api/packs/:key/folder', async (req, reply) => {
     const { layout, assets } = snapshot(root, req.params.key, req.query.revision)
