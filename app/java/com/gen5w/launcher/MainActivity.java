@@ -386,16 +386,16 @@ public final class MainActivity extends Activity implements TelemetryModel.Liste
             return;
         }
         String t = action.type;
-        if ("preset".equals(t) && ("quiet_mode".equalsIgnoreCase(action.cmd) || "quiet".equalsIgnoreCase(action.cmd))) {
+        if ("open_car_controls".equals(t)
+                || ("preset".equals(t) && "car_controls_popup".equalsIgnoreCase(action.cmd))) {
+            openCarControlOverlay();
+        } else if ("preset".equals(t) && ("quiet_mode".equalsIgnoreCase(action.cmd) || "quiet".equalsIgnoreCase(action.cmd))) {
             StockMenuCatalog.StockItem stock = StockMenuCatalog.findPresetItem("quiet_mode");
             if (stock != null && stock.isTargetAvailable(getPackageManager())) {
                 AppLauncher.launchAction(this, action);
             } else {
                 quietMode.toggle();
             }
-        } else if ("open_car_controls".equals(t)
-                || ("preset".equals(t) && "car_controls_popup".equalsIgnoreCase(action.cmd))) {
-            openCarControlOverlay();
         } else if (("preset".equals(t) || "car_cmd".equals(t))
                 && NowPlayingController.isMediaCommand(action.cmd)) {
             if (nowPlaying != null) {
