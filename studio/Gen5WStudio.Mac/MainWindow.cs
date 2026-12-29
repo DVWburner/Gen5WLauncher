@@ -63,6 +63,11 @@ public sealed class MainWindow : Window
     private readonly ComboBox tempUnitCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox bgTypeCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox bgPrimaryBox = new(), bgSecondaryBox = new(), bgAccentBox = new(), bgAssetBox = new();
+    private readonly TextBox bgAnimSpeedKeyBox = new() { Watermark = "speed_mph, speed_kmh, car.speed, engine.rpm" };
+    private readonly TextBox bgAnimMinFpsBox = new() { Watermark = "0..30" };
+    private readonly TextBox bgAnimMaxFpsBox = new() { Watermark = "1..30" };
+    private readonly TextBox bgAnimRangeMinBox = new() { Watermark = "0" };
+    private readonly TextBox bgAnimRangeMaxBox = new() { Watermark = "88" };
     private readonly TextBox bgDayPrimaryBox = new(), bgDaySecondaryBox = new(), bgDayAccentBox = new(), bgDayDimBox = new(), bgDayBitmapBox = new();
 
     // Node inspector controls
@@ -72,6 +77,11 @@ public sealed class MainWindow : Window
     private readonly ComboBox sensorCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox unitBox = new(), minValBox = new(), maxValBox = new();
     private readonly ComboBox iconCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+
+    // Clock inspector controls (visible when kind == clock)
+    private readonly Border clockSectionPanel;
+    private readonly TextBox clockFormatBox = new() { Watermark = "MMM, dd, yyyy, hh:mm a" };
+    private readonly CheckBox clockUppercaseCheck = new() { Content = "Uppercase" };
 
     // Live Map inspector controls (visible when kind == live_map)
     private readonly StackPanel liveMapSectionPanel = new() { Spacing = 4, IsVisible = false };
@@ -99,6 +109,13 @@ public sealed class MainWindow : Window
     private readonly CheckBox transparentCheck = new() { Content = "Transparent Background" };
     private readonly TextBox bgColBox = new(), bgEndColBox = new(), borderColBox = new(), accentColBox = new(), textColBox = new(), subTextColBox = new(), iconTintBox = new();
     private readonly TextBox cornerRadiusBox = new(), borderWBox = new(), titleSizeBox = new(), subSizeBox = new(), iconSizeBox = new(), opacityBox = new();
+    private readonly StackPanel nodeAnimBgSection = new() { Spacing = 4 };
+    private readonly TextBox nodeBgAnimBox = new() { Watermark = "anim/card_wave or img/card.jpg" };
+    private readonly TextBox nodeAnimSpeedKeyBox = new() { Watermark = "speed_mph, speed_kmh, car.speed, engine.rpm" };
+    private readonly TextBox nodeAnimMinFpsBox = new() { Watermark = "0..30" };
+    private readonly TextBox nodeAnimMaxFpsBox = new() { Watermark = "1..30" };
+    private readonly TextBox nodeAnimRangeMinBox = new() { Watermark = "0" };
+    private readonly TextBox nodeAnimRangeMaxBox = new() { Watermark = "88" };
     private readonly ComboBox textAlignCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox fontCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox fontWeightCombo = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -256,6 +273,7 @@ public sealed class MainWindow : Window
         };
 
         // Center Canvas + Empty Overlay
+        clockSectionPanel = BuildClockSectionPanel();
         dayOverrideSectionPanel = BuildNodeDayOverridePanel();
         studioCanvas.NodeSelected += n =>
         {
@@ -408,6 +426,41 @@ public sealed class MainWindow : Window
         sp.Children.Add(TwoCol(WithPicker(bgAccentBox), bgAssetBox));
         sp.Children.Add(new WrapPanel { Margin = new Thickness(0, 4, 0, 4), Children = { importBgBtn, importVideoBtn, importIconBtn, importFontBtn } });
 
+        // Speed-Linked Backdrop FPS (Optional)
+        var clearBgSpeedBtn = UiHelpers.StyledButton("Clear");
+        clearBgSpeedBtn.Padding = new Thickness(6, 2);
+        clearBgSpeedBtn.FontSize = 11;
+        clearBgSpeedBtn.Click += (_, _) => OnClearBgAnimSpeed();
+        var bgSpeedHdr = new DockPanel();
+        DockPanel.SetDock(clearBgSpeedBtn, Dock.Right);
+        bgSpeedHdr.Children.Add(clearBgSpeedBtn);
+        bgSpeedHdr.Children.Add(new TextBlock { Text = "SPEED-LINKED BACKDROP FPS (OPTIONAL)", FontWeight = FontWeight.Bold, FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#FF7DD3FC")), VerticalAlignment = VerticalAlignment.Center });
+        ToolTip.SetTip(bgAnimSpeedKeyBox, "Telemetry key driving animated backdrop FPS (e.g. speed_mph, speed_kmh, car.speed, engine.rpm). Leave blank for static FPS.");
+        ToolTip.SetTip(bgAnimMinFpsBox, "Min FPS (0..30; 0 pauses animation when stopped)");
+        ToolTip.SetTip(bgAnimMaxFpsBox, "Max FPS (1..30; capped at 30 FPS on head unit)");
+        ToolTip.SetTip(bgAnimRangeMinBox, "Telemetry value mapped to Min FPS (e.g. 0)");
+        ToolTip.SetTip(bgAnimRangeMaxBox, "Telemetry value mapped to Max FPS (e.g. 88)");
+        sp.Children.Add(new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#FF111C2E")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#FF334E73")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8),
+            Margin = new Thickness(0, 4, 0, 4),
+            Child = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    bgSpeedHdr,
+                    UiHelpers.FieldLabel("Speed Key"),
+                    bgAnimSpeedKeyBox,
+                    FourCol(Labeled("Min FPS", bgAnimMinFpsBox), Labeled("Max FPS", bgAnimMaxFpsBox), Labeled("Range Min", bgAnimRangeMinBox), Labeled("Range Max", bgAnimRangeMaxBox))
+                }
+            }
+        });
+
         // Day Mode Backdrop Override (Optional)
         var clearBgDayBtn = UiHelpers.StyledButton("Clear Day");
         clearBgDayBtn.Padding = new Thickness(6, 2);
@@ -452,6 +505,8 @@ public sealed class MainWindow : Window
         sp.Children.Add(UiHelpers.FieldLabel("Telemetry Sensor")); sp.Children.Add(sensorCombo);
         sp.Children.Add(ThreeCol(Labeled("Unit", unitBox), Labeled("Min", minValBox), Labeled("Max", maxValBox)));
         sp.Children.Add(UiHelpers.FieldLabel("Icon / Image Asset")); sp.Children.Add(iconCombo);
+
+        sp.Children.Add(clockSectionPanel);
 
         // Live Map Inspector Section (kind == live_map)
         liveMapSectionPanel.Children.Add(UiHelpers.SectionHeader("LIVE MAP SETTINGS (PHONE AA & CAR NAV)"));
@@ -562,6 +617,50 @@ public sealed class MainWindow : Window
         sp.Children.Add(TwoCol(Labeled("IconSizePx", iconSizeBox), Labeled("Align", textAlignCombo)));
         sp.Children.Add(TwoCol(Labeled("Font", fontCombo), Labeled("Weight", fontWeightCombo)));
 
+        var importNodeAnimBtn = UiHelpers.StyledButton("+ Anim Bg");
+        importNodeAnimBtn.Click += async (_, _) => await OnImportNodeAnimAsync();
+        var nodeAnimRefRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        nodeAnimRefRow.Children.Add(nodeBgAnimBox);
+        Grid.SetColumn(importNodeAnimBtn, 1);
+        nodeAnimRefRow.Children.Add(importNodeAnimBtn);
+        nodeAnimBgSection.Children.Add(UiHelpers.FieldLabel("Card / Animated Background (bgAnimAsset)"));
+        nodeAnimBgSection.Children.Add(nodeAnimRefRow);
+
+        var clearNodeSpeedBtn = UiHelpers.StyledButton("Clear");
+        clearNodeSpeedBtn.Padding = new Thickness(6, 2);
+        clearNodeSpeedBtn.FontSize = 11;
+        clearNodeSpeedBtn.Click += (_, _) => OnClearNodeAnimSpeed();
+        var nodeSpeedHdr = new DockPanel();
+        DockPanel.SetDock(clearNodeSpeedBtn, Dock.Right);
+        nodeSpeedHdr.Children.Add(clearNodeSpeedBtn);
+        nodeSpeedHdr.Children.Add(new TextBlock { Text = "SPEED-LINKED ANIMATION FPS (OPTIONAL)", FontWeight = FontWeight.Bold, FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#FF7DD3FC")), VerticalAlignment = VerticalAlignment.Center });
+        ToolTip.SetTip(nodeAnimSpeedKeyBox, "Telemetry key driving bgAnimAsset frame rate (e.g. speed_mph, speed_kmh, car.speed, engine.rpm). Leave blank for static FPS.");
+        ToolTip.SetTip(nodeAnimMinFpsBox, "Min FPS (0..30; 0 pauses animation when stopped)");
+        ToolTip.SetTip(nodeAnimMaxFpsBox, "Max FPS (1..30; capped at 30 FPS on head unit)");
+        ToolTip.SetTip(nodeAnimRangeMinBox, "Telemetry value mapped to Min FPS (e.g. 0)");
+        ToolTip.SetTip(nodeAnimRangeMaxBox, "Telemetry value mapped to Max FPS (e.g. 88)");
+        nodeAnimBgSection.Children.Add(new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#FF111C2E")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#FF334E73")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8),
+            Margin = new Thickness(0, 4, 0, 2),
+            Child = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    nodeSpeedHdr,
+                    UiHelpers.FieldLabel("Speed Key"),
+                    nodeAnimSpeedKeyBox,
+                    FourCol(Labeled("Min FPS", nodeAnimMinFpsBox), Labeled("Max FPS", nodeAnimMaxFpsBox), Labeled("Range Min", nodeAnimRangeMinBox), Labeled("Range Max", nodeAnimRangeMaxBox))
+                }
+            }
+        });
+        sp.Children.Add(nodeAnimBgSection);
+
         sp.Children.Add(dayOverrideSectionPanel);
 
         sp.Children.Add(UiHelpers.SectionHeader("TAP ACTION & ANIMATION"));
@@ -599,13 +698,16 @@ public sealed class MainWindow : Window
         sp.Children.Add(applyBtn);
 
         WireAutoCommit(packNameBox, packIdBox, packAuthorBox, bgPrimaryBox, bgSecondaryBox, bgAccentBox, bgAssetBox,
+            bgAnimSpeedKeyBox, bgAnimMinFpsBox, bgAnimMaxFpsBox, bgAnimRangeMinBox, bgAnimRangeMaxBox,
             bgDayPrimaryBox, bgDaySecondaryBox, bgDayAccentBox, bgDayDimBox, bgDayBitmapBox,
-            nodeIdBox, titleBox, subtitleBox, badgeBox, unitBox, minValBox, maxValBox,
+            nodeIdBox, titleBox, subtitleBox, badgeBox, unitBox, minValBox, maxValBox, clockFormatBox,
             mapFallbackBox, mapMaskBox, mapMaskCarBox, mapPhoneNightMatrixBox, mapPhoneDayMatrixBox, mapCarNightMatrixBox, mapCarDayMatrixBox,
             dayBgColBox, dayTextColBox, dayBorderColBox, dayAccentColBox, dayImageBox,
             boundsXBox, boundsYBox, boundsWBox, boundsHBox, widthBox, heightBox, flexBox, gapBox, colsBox, rowsBox, pageTitleBox, visibleWhenBox,
             bgColBox, bgEndColBox, borderColBox, accentColBox, textColBox, subTextColBox, iconTintBox,
-            cornerRadiusBox, borderWBox, titleSizeBox, subSizeBox, iconSizeBox, opacityBox, actionCmdBox, actionPkgBox, actionClsBox);
+            cornerRadiusBox, borderWBox, titleSizeBox, subSizeBox, iconSizeBox, opacityBox,
+            nodeBgAnimBox, nodeAnimSpeedKeyBox, nodeAnimMinFpsBox, nodeAnimMaxFpsBox, nodeAnimRangeMinBox, nodeAnimRangeMaxBox,
+            actionCmdBox, actionPkgBox, actionClsBox);
 
         WireComboCommit(packCatCombo, speedUnitCombo, tempUnitCombo, bgTypeCombo, nodeTypeCombo, sensorCombo,
             iconCombo, textAlignCombo, fontCombo, fontWeightCombo, actionTypeCombo, idleEffectCombo, hideModeCombo,
@@ -615,6 +717,7 @@ public sealed class MainWindow : Window
         mapCarNightPresetCombo.SelectionChanged += (_, _) => OnMapTintPresetPicked(mapCarNightPresetCombo, mapCarNightMatrixBox);
         mapCarDayPresetCombo.SelectionChanged += (_, _) => OnMapTintPresetPicked(mapCarDayPresetCombo, mapCarDayMatrixBox);
         transparentCheck.IsCheckedChanged += (_, _) => { if (!suppressEvents) CommitInspectorToSelectedNode(); };
+        clockUppercaseCheck.IsCheckedChanged += (_, _) => { if (!suppressEvents) CommitInspectorToSelectedNode(); };
         swipeEnabledCheck.IsCheckedChanged += (_, _) => { if (!suppressEvents) CommitInspectorToSelectedNode(); };
         visibilityPresetCombo.SelectionChanged += (_, _) => OnVisibilityPresetPicked();
         actionPresetCombo.SelectionChanged += (_, _) => OnActionPresetPicked();
@@ -683,7 +786,7 @@ public sealed class MainWindow : Window
             mapCarDayPresetCombo.Items.Add(mp);
         }
         foreach (var a in PresetCatalog.ActionPresets) if (!a.IsHeader) actionPresetCombo.Items.Add(a);
-        foreach (string at in new[] { "none", "preset", "launch_search", "car_cmd", "open_car_controls", "open_drawer", "open_theme_store", "open_themes", "open_switcher", "open_stock_tester", "launch_stock", "launch_climate", "goto_page", "toggle_bar", "cycle_sound", "toggle_bg", "launch", "broadcast", "root_start", "root_service", "root_broadcast" })
+        foreach (string at in new[] { "none", "preset", "launch_search", "car_cmd", "open_car_controls", "open_drawer", "open_theme_store", "open_themes", "open_switcher", "open_stock_tester", "sxm_info", "launch_stock", "launch_climate", "goto_page", "toggle_bar", "cycle_sound", "toggle_bg", "launch", "broadcast", "root_start", "root_service", "root_broadcast" })
             actionTypeCombo.Items.Add(at);
     }
 
@@ -865,6 +968,15 @@ public sealed class MainWindow : Window
             bgDayBitmapBox.Text = currentPack.Background.Type == "animated_frames"
                 ? (currentPack.Background.Day?.FramesDir ?? "")
                 : (currentPack.Background.Day?.BitmapAsset ?? "");
+            bgAnimSpeedKeyBox.Text = currentPack.Background.AnimSpeedKey ?? "";
+            bgAnimMinFpsBox.Text = currentPack.Background.AnimMinFps?.ToString(CultureInfo.InvariantCulture) ?? "";
+            bgAnimMaxFpsBox.Text = currentPack.Background.AnimMaxFps?.ToString(CultureInfo.InvariantCulture) ?? "";
+            bgAnimRangeMinBox.Text = currentPack.Background.AnimSpeedRange is { Length: 2 }
+                ? currentPack.Background.AnimSpeedRange[0].ToString(CultureInfo.InvariantCulture)
+                : "";
+            bgAnimRangeMaxBox.Text = currentPack.Background.AnimSpeedRange is { Length: 2 }
+                ? currentPack.Background.AnimSpeedRange[1].ToString(CultureInfo.InvariantCulture)
+                : "";
             topBarCheck.IsChecked = currentPack.Tokens.ShowSystemBar;
             hierarchyTree.ItemsSource = new[] { currentPack.Root };
             selectedNode = selectTarget ?? currentPack.Root;
@@ -931,6 +1043,14 @@ public sealed class MainWindow : Window
             swipeEnabledCheck.IsChecked = n.SwipeEnabled != false;
 
             string nKind = (n.Kind ?? "tile").ToLowerInvariant();
+            bool isClock = !n.IsPanel && nKind == "clock";
+            clockSectionPanel.IsVisible = isClock;
+            if (isClock)
+            {
+                clockFormatBox.Text = n.ClockFormat ?? "";
+                clockUppercaseCheck.IsChecked = n.ClockUppercase;
+            }
+
             bool isLiveMap = !n.IsPanel && nKind == "live_map";
             liveMapSectionPanel.IsVisible = isLiveMap;
             if (isLiveMap)
@@ -995,6 +1115,22 @@ public sealed class MainWindow : Window
             fontCombo.SelectedItem = st?.FontFamily ?? "";
             fontWeightCombo.SelectedItem = st?.FontWeight ?? "";
 
+            bool showNodeAnimBg = n.IsPanel || nKind is not ("spacer" or "divider" or "page_indicator" or "progress_bar" or "live_map");
+            nodeAnimBgSection.IsVisible = showNodeAnimBg;
+            if (showNodeAnimBg)
+            {
+                nodeBgAnimBox.Text = st?.BgAnimAsset ?? st?.BgBitmapAsset ?? "";
+                nodeAnimSpeedKeyBox.Text = st?.AnimSpeedKey ?? "";
+                nodeAnimMinFpsBox.Text = st?.AnimMinFps?.ToString(CultureInfo.InvariantCulture) ?? "";
+                nodeAnimMaxFpsBox.Text = st?.AnimMaxFps?.ToString(CultureInfo.InvariantCulture) ?? "";
+                nodeAnimRangeMinBox.Text = st?.AnimSpeedRange is { Length: 2 }
+                    ? st.AnimSpeedRange[0].ToString(CultureInfo.InvariantCulture)
+                    : "";
+                nodeAnimRangeMaxBox.Text = st?.AnimSpeedRange is { Length: 2 }
+                    ? st.AnimSpeedRange[1].ToString(CultureInfo.InvariantCulture)
+                    : "";
+            }
+
             actionTypeCombo.SelectedItem = n.Action?.Type ?? "none";
             actionCmdBox.Text = n.Action?.Cmd ?? "";
             actionPkgBox.Text = n.Action?.Package ?? "";
@@ -1041,6 +1177,13 @@ public sealed class MainWindow : Window
             if (currentPack.Background.Day.IsEmpty) currentPack.Background.Day = null;
         }
 
+        currentPack.Background.AnimSpeedKey = NullIfBlank(bgAnimSpeedKeyBox.Text);
+        currentPack.Background.AnimMinFps = ClockFormatHelper.NormalizeAnimMinFps(TryParseDouble(bgAnimMinFpsBox.Text));
+        currentPack.Background.AnimMaxFps = ClockFormatHelper.NormalizeAnimMaxFps(TryParseDouble(bgAnimMaxFpsBox.Text));
+        currentPack.Background.AnimSpeedRange = ClockFormatHelper.BuildAnimSpeedRange(
+            TryParseDouble(bgAnimRangeMinBox.Text),
+            TryParseDouble(bgAnimRangeMaxBox.Text));
+
         var n = selectedNode;
         if (!string.IsNullOrWhiteSpace(nodeIdBox.Text)) n.Id = nodeIdBox.Text.Trim();
         if (nodeTypeCombo.SelectedItem is string nt)
@@ -1078,6 +1221,12 @@ public sealed class MainWindow : Window
         n.MinValue = TryParseDouble(minValBox.Text);
         n.MaxValue = TryParseDouble(maxValBox.Text);
         bool isLiveMapNode = !n.IsPanel && string.Equals(n.Kind, "live_map", StringComparison.OrdinalIgnoreCase);
+        bool isClockNode = !n.IsPanel && string.Equals(n.Kind, "clock", StringComparison.OrdinalIgnoreCase);
+        if (isClockNode && clockSectionPanel.IsVisible)
+        {
+            n.ClockFormat = NullIfBlank(clockFormatBox.Text);
+            n.ClockUppercase = clockUppercaseCheck.IsChecked == true;
+        }
         if (!isLiveMapNode)
             n.Icon = NullIfBlank(iconCombo.SelectedItem as string);
 
@@ -1128,6 +1277,33 @@ public sealed class MainWindow : Window
         n.Style.TextAlign = NullIfBlank(textAlignCombo.SelectedItem as string);
         n.Style.FontFamily = NullIfBlank(fontCombo.SelectedItem as string);
         n.Style.FontWeight = NullIfBlank(fontWeightCombo.SelectedItem as string);
+
+        if (nodeAnimBgSection.IsVisible)
+        {
+            string mediaRef = (nodeBgAnimBox.Text ?? "").Trim();
+            if (mediaRef.StartsWith("anim/", StringComparison.OrdinalIgnoreCase) || mediaRef.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
+            {
+                n.Style.BgAnimAsset = mediaRef;
+                n.Style.BgBitmapAsset = null;
+            }
+            else if (!string.IsNullOrEmpty(mediaRef))
+            {
+                n.Style.BgBitmapAsset = mediaRef;
+                n.Style.BgAnimAsset = null;
+            }
+            else
+            {
+                n.Style.BgAnimAsset = null;
+                n.Style.BgBitmapAsset = null;
+            }
+
+            n.Style.AnimSpeedKey = NullIfBlank(nodeAnimSpeedKeyBox.Text);
+            n.Style.AnimMinFps = ClockFormatHelper.NormalizeAnimMinFps(TryParseDouble(nodeAnimMinFpsBox.Text));
+            n.Style.AnimMaxFps = ClockFormatHelper.NormalizeAnimMaxFps(TryParseDouble(nodeAnimMaxFpsBox.Text));
+            n.Style.AnimSpeedRange = ClockFormatHelper.BuildAnimSpeedRange(
+                TryParseDouble(nodeAnimRangeMinBox.Text),
+                TryParseDouble(nodeAnimRangeMaxBox.Text));
+        }
 
         if (isLiveMapNode && liveMapSectionPanel.IsVisible)
         {
@@ -1218,10 +1394,94 @@ public sealed class MainWindow : Window
 
         n.NotifyLabelChanged();
         bool wantLiveMap = !n.IsPanel && string.Equals(n.Kind, "live_map", StringComparison.OrdinalIgnoreCase);
-        if (wantLiveMap != liveMapSectionPanel.IsVisible) BindSelectedInspector();
+        bool wantClock = !n.IsPanel && string.Equals(n.Kind, "clock", StringComparison.OrdinalIgnoreCase);
+        if (wantLiveMap != liveMapSectionPanel.IsVisible || wantClock != clockSectionPanel.IsVisible) BindSelectedInspector();
         studioCanvas.Bind(currentPack, workspace, sim, selectedNode);
         UpdateVisibilityStatusText(n);
         SaveCurrentTheme(quiet: true);
+    }
+
+    private Border BuildClockSectionPanel()
+    {
+        ToolTip.SetTip(clockFormatBox, "Optional Java SimpleDateFormat pattern (yyyy, yy, MMMM, MMM, MM, M, dd, d, EEEE, EEE, HH, H, hh, h, mm, ss, a, 'literal'). When non-empty, renders single-line only (hides date line).");
+        ToolTip.SetTip(clockUppercaseCheck, "Convert rendered clock text to UPPERCASE");
+        return new Border
+        {
+            Background = new SolidColorBrush(Color.Parse("#FF111C2E")),
+            BorderBrush = new SolidColorBrush(Color.Parse("#FF334E73")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(8),
+            Margin = new Thickness(0, 6, 0, 4),
+            IsVisible = false,
+            Child = new StackPanel
+            {
+                Spacing = 4,
+                Children =
+                {
+                    new TextBlock { Text = "CLOCK FORMAT (SINGLE-LINE SIMPLEDATEFORMAT)", FontWeight = FontWeight.Bold, FontSize = 11.5, Foreground = new SolidColorBrush(Color.Parse("#FF7DD3FC")) },
+                    UiHelpers.FieldLabel("Clock Format (leave blank for default 2-line clock)"),
+                    clockFormatBox,
+                    clockUppercaseCheck
+                }
+            }
+        };
+    }
+
+    private void OnClearBgAnimSpeed()
+    {
+        if (!HasActiveTheme) return;
+        suppressEvents = true;
+        try
+        {
+            bgAnimSpeedKeyBox.Text = "";
+            bgAnimMinFpsBox.Text = "";
+            bgAnimMaxFpsBox.Text = "";
+            bgAnimRangeMinBox.Text = "";
+            bgAnimRangeMaxBox.Text = "";
+        }
+        finally { suppressEvents = false; }
+        CommitInspectorToSelectedNode();
+    }
+
+    private void OnClearNodeAnimSpeed()
+    {
+        if (selectedNode == null) return;
+        suppressEvents = true;
+        try
+        {
+            nodeAnimSpeedKeyBox.Text = "";
+            nodeAnimMinFpsBox.Text = "";
+            nodeAnimMaxFpsBox.Text = "";
+            nodeAnimRangeMinBox.Text = "";
+            nodeAnimRangeMaxBox.Text = "";
+        }
+        finally { suppressEvents = false; }
+        CommitInspectorToSelectedNode();
+    }
+
+    private async Task OnImportNodeAnimAsync()
+    {
+        if (!HasActiveTheme || selectedNode == null) return;
+        string? file = await UiHelpers.PickOpenFileAsync(this, "Select Animated GIF or Card Image", "GIF & Images", "*.gif", "*.png", "*.jpg", "*.jpeg", "*.webp");
+        if (string.IsNullOrWhiteSpace(file)) return;
+        try
+        {
+            string rel;
+            if (file.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
+            {
+                var res = await MediaConverterService.ConvertAnimatedMediaToFramesAsync(
+                    file, workspace.WorkspaceDir, "tile_" + PackWorkspaceService.SanitizeId(selectedNode.Id), 480, 220, 15, 5, 80);
+                rel = res.RelativeRef;
+            }
+            else
+            {
+                rel = MediaConverterService.ImportElementImage(file, workspace.WorkspaceDir);
+            }
+            nodeBgAnimBox.Text = rel;
+            CommitInspectorToSelectedNode();
+        }
+        catch (Exception ex) { await UiHelpers.ShowMessageAsync(this, ex.Message, "Card Background Import Error"); }
     }
 
     private Border BuildNodeDayOverridePanel()
@@ -2275,12 +2535,112 @@ public sealed class MainWindow : Window
             BindWholePack(currentPack.Root);
         }
 
+        // Verify v0.6.8: Custom Clock Format + Uppercase, Speed-Linked Animation Rate, sxm_info + audio.muted, & AI Context
+        if (PresetCatalog.StudioVersion != "0.6.8")
+            throw new InvalidOperationException($"macOS expected StudioVersion '0.6.8', got '{PresetCatalog.StudioVersion}'.");
+        if (!PresetCatalog.ActionPresets.Any(p => !p.IsHeader && p.ActionType == "sxm_info"))
+            throw new InvalidOperationException("macOS PresetCatalog.ActionPresets missing 'sxm_info' preset.");
+        if (!actionTypeCombo.Items.Contains("sxm_info"))
+            throw new InvalidOperationException("macOS actionTypeCombo missing 'sxm_info'.");
+        if (PresetCatalog.TelemetrySensors.Count(s => !s.IsHeader && s.Key == "audio.muted") != 1)
+            throw new InvalidOperationException("macOS PresetCatalog.TelemetrySensors must contain exactly 1 'audio.muted' entry.");
+        if (!aiPrompt.Contains("clockFormat", StringComparison.Ordinal)
+            || !aiPrompt.Contains("clockUppercase", StringComparison.Ordinal)
+            || !aiPrompt.Contains("animSpeedKey", StringComparison.Ordinal)
+            || !aiPrompt.Contains("animMinFps", StringComparison.Ordinal)
+            || !aiPrompt.Contains("animMaxFps", StringComparison.Ordinal)
+            || !aiPrompt.Contains("animSpeedRange", StringComparison.Ordinal)
+            || !aiPrompt.Contains("sxm_info", StringComparison.Ordinal)
+            || !aiPrompt.Contains("audio.muted", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("macOS AiThemeContextBuilder missing required v0.6.8 documentation markers.");
+        }
+
+        var macRefDt = new DateTime(2026, 7, 4, 15, 8, 9);
+        if (!ClockFormatHelper.TryFormatJavaSimpleDate(macRefDt, "MMM, dd, yyyy, hh:mm a", false, out string macFmt1)
+            || macFmt1 != "Jul, 04, 2026, 03:08 PM"
+            || !ClockFormatHelper.TryFormatJavaSimpleDate(macRefDt, "MMM, dd, yyyy, hh:mm a", true, out string macFmt1Up)
+            || macFmt1Up != "JUL, 04, 2026, 03:08 PM"
+            || ClockFormatHelper.TryFormatJavaSimpleDate(macRefDt, "bad qqq pattern", false, out string macFmtBad)
+            || macFmtBad != "3:08 PM")
+        {
+            throw new InvalidOperationException("macOS ClockFormatHelper validation failed.");
+        }
+
+        const string macV068Json = """
+        {
+          "formatVersion": 2,
+          "id": "mac-v068-test",
+          "name": "Mac v068 Test",
+          "background": {
+            "type": "animated_frames",
+            "framesDir": "anim/road",
+            "fps": 16,
+            "animSpeedKey": "speed_mph",
+            "animMinFps": 0,
+            "animMaxFps": 24,
+            "animSpeedRange": [0, 88]
+          },
+          "root": {
+            "id": "r",
+            "type": "panel",
+            "layout": "flex_col",
+            "children": [
+              { "id": "m_clk", "kind": "clock", "format": "MMM, dd, yyyy, hh:mm a", "uppercase": true },
+              {
+                "id": "m_card",
+                "kind": "tile",
+                "title": "RPM",
+                "style": {
+                  "bgAnimAsset": "anim/tach",
+                  "animSpeedKey": "engine.rpm",
+                  "animMinFps": 2,
+                  "animMaxFps": 30,
+                  "animSpeedRange": [800, 6500]
+                }
+              }
+            ]
+          }
+        }
+        """;
+        var macV068Pack = ThemePackModel.FromJson(macV068Json);
+        var macClk = macV068Pack.Root.Children![0];
+        var macCard = macV068Pack.Root.Children![1];
+        string macV068Out = macV068Pack.ToJsonString();
+        if (macClk.ClockFormat != "MMM, dd, yyyy, hh:mm a" || !macClk.ClockUppercase
+            || macV068Pack.Background.AnimSpeedKey != "speed_mph"
+            || macCard.Style?.AnimSpeedKey != "engine.rpm"
+            || !macV068Out.Contains("\"clockFormat\":", StringComparison.Ordinal)
+            || !macV068Out.Contains("\"clockUppercase\": true", StringComparison.Ordinal)
+            || macV068Out.Contains("\"format\":", StringComparison.Ordinal)
+            || macV068Out.Contains("\"uppercase\":", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("macOS v0.6.8 round-trip/alias serialization failed.");
+        }
+
+        // Verify Avalonia single-line uppercase clock canvas preview
+        var macSingleClkPack = PresetCatalog.CreateNewPack("mac-clk-preview", "Mac Clk", "T", "blank_grid", true);
+        macSingleClkPack.Root.Children![1].Children!.Add(new LayoutNodeModel
+        {
+            Id = "mac_single_clk",
+            Kind = "clock",
+            ClockFormat = "MMM, dd, yyyy",
+            ClockUppercase = true
+        });
+        studioCanvas.Bind(macSingleClkPack, workspace, sim, macSingleClkPack.Root);
+        var macClkTexts = new List<string>();
+        CollectAvaloniaTexts(studioCanvas, macClkTexts);
+        string macExpectedToday = DateTime.Now.ToString("MMM, dd, yyyy", CultureInfo.InvariantCulture).ToUpperInvariant();
+        string macDefaultDateLine = DateTime.Now.ToString("ddd, MMM d", CultureInfo.InvariantCulture).ToUpperInvariant();
+        if (!macClkTexts.Contains(macExpectedToday) || macClkTexts.Contains(macDefaultDateLine))
+            throw new InvalidOperationException($"macOS single-line uppercase clock preview failed (expected '{macExpectedToday}', must hide '{macDefaultDateLine}').");
+
         string macSettings = Path.Combine(workspace.PacksRootDir, "_whatsnew_mac_test.json");
-        if (!WhatsNewTracker.ShouldShowForVersion("0.6.4", macSettings))
+        if (!WhatsNewTracker.ShouldShowForVersion("0.6.8", macSettings))
             throw new InvalidOperationException("WhatsNewTracker first run failed.");
-        WhatsNewTracker.MarkSeen("0.6.4", macSettings);
-        if (WhatsNewTracker.ShouldShowForVersion("0.6.4", macSettings)
-            || !WhatsNewTracker.ShouldShowForVersion("0.6.5", macSettings))
+        WhatsNewTracker.MarkSeen("0.6.8", macSettings);
+        if (WhatsNewTracker.ShouldShowForVersion("0.6.8", macSettings)
+            || !WhatsNewTracker.ShouldShowForVersion("0.6.9", macSettings))
             throw new InvalidOperationException("WhatsNewTracker repeat/new-version check failed.");
         var wnDlg = new WhatsNewDialog();
         wnDlg.Close();

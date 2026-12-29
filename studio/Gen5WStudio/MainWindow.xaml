@@ -329,6 +329,33 @@
 
                                 <!-- WIDGET CONTENT & TELEMETRY -->
                                 <StackPanel x:Name="WidgetFieldsGroup">
+                                    <!-- CLOCK FORMAT SETTINGS (kind == clock) -->
+                                    <Border x:Name="ClockFieldsGroup" Background="#FF111C2E" BorderBrush="#FF334E73" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,10,0,2" Visibility="Collapsed">
+                                        <StackPanel>
+                                            <TextBlock Text="Clock Format (Single-Line SimpleDateFormat)" FontWeight="Bold" Foreground="#FF7DD3FC" Margin="0,0,0,2" />
+                                            <TextBlock Text="Clock Format (optional; leave blank for default 2-line clock)" Style="{StaticResource FieldLabel}" />
+                                            <Grid>
+                                                <TextBox x:Name="ClockFormatBox"
+                                                         ToolTip="Optional Java SimpleDateFormat pattern (yyyy, yy, MMMM, MMM, MM, M, dd, d, EEEE, EEE, HH, H, hh, h, mm, ss, a, 'literal'). When non-empty, renders single-line only (hides date line)."
+                                                         TextChanged="OnClockFormatTextChanged"
+                                                         LostFocus="OnInspectorTextApplied" />
+                                                <TextBlock x:Name="ClockFormatPlaceholder"
+                                                           Text="MMM, dd, yyyy, hh:mm a"
+                                                           Foreground="#FF64748B"
+                                                           VerticalAlignment="Center"
+                                                           Margin="8,0,6,0"
+                                                           IsHitTestVisible="False" />
+                                            </Grid>
+                                            <CheckBox x:Name="ClockUppercaseCheck"
+                                                      Content="Uppercase"
+                                                      ToolTip="Convert rendered clock text to UPPERCASE"
+                                                      Foreground="#FFE2E8F0"
+                                                      Margin="0,8,0,2"
+                                                      Checked="OnInspectorCheckChanged"
+                                                      Unchecked="OnInspectorCheckChanged" />
+                                        </StackPanel>
+                                    </Border>
+
                                     <StackPanel x:Name="ContentSensorSection">
                                         <TextBlock x:Name="ContentHeaderText" Text="Content &amp; Sensor Data (Live Telemetry)" FontWeight="Bold" Foreground="#FF7DD3FC" Margin="0,12,0,2" />
                                         <StackPanel x:Name="TitleFieldGroup">
@@ -846,6 +873,25 @@
                                         </StackPanel>
                                         <Button Grid.Column="1" Content="+ Anim Bg" VerticalAlignment="Bottom" Margin="0,0,0,1" Click="OnImportTileAnimClick" />
                                     </Grid>
+                                    <Border x:Name="TileAnimSpeedGroup" Background="#FF111C2E" BorderBrush="#FF334E73" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,6,0,2"
+                                            ToolTip="Optional speed-linked FPS for bgAnimAsset frame loops. Linearly scales FPS from Min FPS (0 = pause) to Max FPS (capped at 30) across Range Min..Max. Leave blank to omit from JSON.">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,2">
+                                                <Button DockPanel.Dock="Right" Content="Clear" Padding="6,2" FontSize="11" Click="OnClearTileAnimSpeedClick" />
+                                                <TextBlock Text="Speed-Linked Animation FPS (Optional)" FontWeight="Bold" FontSize="11.5" Foreground="#FF7DD3FC" VerticalAlignment="Center" />
+                                            </DockPanel>
+                                            <TextBlock Text="Speed Key (e.g. speed_mph, speed_kmh, car.speed, engine.rpm)" Style="{StaticResource FieldLabel}" />
+                                            <ComboBox x:Name="TileAnimSpeedKeyCombo" IsEditable="True" SelectionChanged="OnInspectorComboChanged" LostFocus="OnInspectorTextApplied"
+                                                      ToolTip="Telemetry key driving animation rate (e.g. speed_mph, speed_kmh, car.speed, engine.rpm). Leave blank for static FPS." />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" Margin="0,0,3,0"><TextBlock Text="Min FPS" Style="{StaticResource FieldLabel}" /><TextBox x:Name="TileAnimMinFpsBox" ToolTip="0..30 (0 pauses animation when below Range Min)" LostFocus="OnInspectorTextApplied" /></StackPanel>
+                                                <StackPanel Grid.Column="1" Margin="2,0"><TextBlock Text="Max FPS" Style="{StaticResource FieldLabel}" /><TextBox x:Name="TileAnimMaxFpsBox" ToolTip="1..30 (hard-capped at 30 FPS on head unit)" LostFocus="OnInspectorTextApplied" /></StackPanel>
+                                                <StackPanel Grid.Column="2" Margin="2,0"><TextBlock Text="Range Min" Style="{StaticResource FieldLabel}" /><TextBox x:Name="TileAnimRangeMinBox" ToolTip="Telemetry value mapped to Min FPS (e.g. 0)" LostFocus="OnInspectorTextApplied" /></StackPanel>
+                                                <StackPanel Grid.Column="3" Margin="3,0,0,0"><TextBlock Text="Range Max" Style="{StaticResource FieldLabel}" /><TextBox x:Name="TileAnimRangeMaxBox" ToolTip="Telemetry value mapped to Max FPS (e.g. 88)" LostFocus="OnInspectorTextApplied" /></StackPanel>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
                                     <CheckBox x:Name="TransparentCheck" Content="Transparent Container (No Card Fill)" Foreground="#FFCBD5E1" Margin="0,8,0,8" Checked="OnInspectorCheckChanged" Unchecked="OnInspectorCheckChanged" />
                                 </StackPanel>
 
@@ -1007,6 +1053,26 @@
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                                             <TextBox x:Name="BgDayBitmapBox" Grid.Column="0" LostFocus="OnThemeMetaApplied" />
                                             <Button Grid.Column="1" Content="+ Day Img" Click="OnImportDayWallpaperClick" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border x:Name="BgAnimSpeedGroup" Background="#FF111C2E" BorderBrush="#FF334E73" BorderThickness="1" CornerRadius="8" Padding="9" Margin="0,10,0,0"
+                                        ToolTip="Optional speed-linked FPS for animated_frames backdrop. Scales FPS linearly from Min FPS (0 = pause) to Max FPS (capped at 30) across Range Min..Max. Leave blank to omit from JSON.">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,2">
+                                            <Button DockPanel.Dock="Right" Content="Clear" Padding="6,2" FontSize="11" Click="OnClearBgAnimSpeedClick" />
+                                            <TextBlock Text="Speed-Linked Backdrop FPS (Optional)" FontWeight="Bold" Foreground="#FF7DD3FC" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <TextBlock Text="Speed Key (e.g. speed_mph, speed_kmh, car.speed, engine.rpm)" Style="{StaticResource FieldLabel}" />
+                                        <ComboBox x:Name="BgAnimSpeedKeyCombo" IsEditable="True" SelectionChanged="OnBgAnimSpeedKeyChanged" LostFocus="OnThemeMetaApplied"
+                                                  ToolTip="Telemetry key driving animated backdrop FPS (e.g. speed_mph, speed_kmh, car.speed, engine.rpm)." />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,3,0"><TextBlock Text="Min FPS" Style="{StaticResource FieldLabel}" /><TextBox x:Name="BgAnimMinFpsBox" ToolTip="0..30 (0 pauses frame playback when stopped)" LostFocus="OnThemeMetaApplied" /></StackPanel>
+                                            <StackPanel Grid.Column="1" Margin="2,0"><TextBlock Text="Max FPS" Style="{StaticResource FieldLabel}" /><TextBox x:Name="BgAnimMaxFpsBox" ToolTip="1..30 (capped at 30 FPS on head unit)" LostFocus="OnThemeMetaApplied" /></StackPanel>
+                                            <StackPanel Grid.Column="2" Margin="2,0"><TextBlock Text="Range Min" Style="{StaticResource FieldLabel}" /><TextBox x:Name="BgAnimRangeMinBox" ToolTip="Telemetry value for Min FPS (e.g. 0)" LostFocus="OnThemeMetaApplied" /></StackPanel>
+                                            <StackPanel Grid.Column="3" Margin="3,0,0,0"><TextBlock Text="Range Max" Style="{StaticResource FieldLabel}" /><TextBox x:Name="BgAnimRangeMaxBox" ToolTip="Telemetry value for Max FPS (e.g. 88)" LostFocus="OnThemeMetaApplied" /></StackPanel>
                                         </Grid>
                                     </StackPanel>
                                 </Border>

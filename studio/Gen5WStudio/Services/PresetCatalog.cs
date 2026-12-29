@@ -39,7 +39,7 @@ public sealed class ActionPresetOption
 
 public static class PresetCatalog
 {
-    public const string StudioVersion = "0.6.7";
+    public const string StudioVersion = "0.6.8";
     public const string DefaultMinAppVersion = "0.4.0";
 
     public const string AppSearchHelpTitle = "How Custom / Unknown App Search Works (launch_search)";
@@ -326,6 +326,7 @@ public static class PresetCatalog
         new("Radio NA / SiriusXM (Direct)", "preset", "radio_na", "icons/radio.svg", "Radio / SXM", "North America"),
         new("Radio DAB / DRM (Direct)", "preset", "radio_drm", "icons/radio.svg", "Radio DAB", "Digital Radio"),
         new("Radio Global FM / AM (Direct)", "preset", "radio_ge", "icons/radio.svg", "Radio FM/AM", "Broadcast Radio"),
+        new("Radio / SiriusXM Diagnostics", "sxm_info", "", "icons/radio.svg", "Radio Info", "FM / HD / SXM Diagnostics"),
         new("Media Sources", "preset", "mediagate", "icons/media.svg", "Media", "Media & Sources"),
         new("Media Source Shortcut", "preset", "mediagate_shortcut", "icons/media.svg", "Next Media", "Media Shortcut"),
         new("Bluetooth Audio", "preset", "bt_audio", "icons/media.svg", "BT Audio", "Bluetooth Music"),
@@ -818,6 +819,17 @@ public static class PresetCatalog
         "glow",
         "border_glow",
         "ev_reactive"
+    };
+
+    public static IReadOnlyList<string> AnimSpeedKeySuggestions { get; } = new List<string>
+    {
+        "",
+        "speed_mph",
+        "speed_kmh",
+        "car.speed",
+        "speed",
+        "engine.rpm",
+        "pedal.accel"
     };
 
     public static ThemePackModel CreateFreeformStarterPack()
@@ -1823,6 +1835,11 @@ public static class PresetCatalog
             if (legacy.Style.Opacity != null) converted.Style.Opacity = legacy.Style.Opacity;
             if (!string.IsNullOrEmpty(legacy.Style.BgBitmapAsset)) converted.Style.BgBitmapAsset = legacy.Style.BgBitmapAsset;
             if (!string.IsNullOrEmpty(legacy.Style.BgAnimAsset)) converted.Style.BgAnimAsset = legacy.Style.BgAnimAsset;
+            if (legacy.Style.BgAnimFps != null) converted.Style.BgAnimFps = legacy.Style.BgAnimFps;
+            if (!string.IsNullOrEmpty(legacy.Style.AnimSpeedKey)) converted.Style.AnimSpeedKey = legacy.Style.AnimSpeedKey;
+            if (legacy.Style.AnimMinFps != null) converted.Style.AnimMinFps = legacy.Style.AnimMinFps;
+            if (legacy.Style.AnimMaxFps != null) converted.Style.AnimMaxFps = legacy.Style.AnimMaxFps;
+            if (legacy.Style.AnimSpeedRange is { Length: 2 }) converted.Style.AnimSpeedRange = (double[])legacy.Style.AnimSpeedRange.Clone();
         }
         converted.NormalizeRecursive();
         return converted;
