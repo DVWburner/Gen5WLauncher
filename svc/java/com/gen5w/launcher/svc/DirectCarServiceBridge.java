@@ -7,6 +7,7 @@ import android.os.RemoteException;
 
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.ipc.HybridEconomy;
+import com.gen5w.launcher.ipc.IceEngineNormalizer;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
 import com.gen5w.launcher.ipc.UtilityModeSpec;
 import com.gen5w.launcher.ipc.WindowCommandSpec;
@@ -33,6 +34,8 @@ final class DirectCarServiceBridge {
 
     private static final String SVC_SYSTEM = "com.hkmc.micom.system";
     private static final String IFACE_SYSTEM = "com.hkmc.micom.ISystemService";
+    private static final String IFACE_NMODE_LISTENER = "com.hkmc.micom.INModeListener";
+    private static final String CLS_DRIVE_MODE = "com.hkmc.micom.DriveMode";
 
     private static final String SVC_DATC = "com.hkmc.micom.datc";
     private static final String IFACE_DATC = "com.hkmc.datc.IDATCService";
@@ -92,6 +95,12 @@ final class DirectCarServiceBridge {
     private static final int COND_ROUTE_KM = 9;
     private static final int COND_ROUTE_MIN = 18;
     private static final int FB_CLUSTER_ON_BATT_INFO = 16;
+
+    // Fallback INModeListener transaction IDs from Gen5W framework (overridden by runtime reflection when present)
+    private static final int FB_NMODE_ON_DRIVE_MODE = 1;
+    private static final int FB_NMODE_ON_GFORCE = 3;
+    private static final int FB_NMODE_ON_POWER = 4;
+    private static final int FB_NMODE_ON_OIL_COOLANT = 6;
 
     // Fallback IBCMListener transaction IDs from Gen5W framework (overridden by runtime reflection when present)
     private static final int FB_BCM_ON_DOOR_ALL = 2;
@@ -160,6 +169,21 @@ final class DirectCarServiceBridge {
     private volatile int clusterPackTempMinC = Integer.MIN_VALUE;
     private volatile long clusterPackTempAtMs = 0L;
     private volatile long lastClusterReqMs = 0L;
+
+    // Demand-gated read-only INModeListener state (registered ONLY when engine.* keys are requested)
+    private IBinder registeredNModeService;
+    private IBinder nmodeListenerBinder;
+    private volatile int txNModeDriveMode = -1;
+    private volatile int txNModeGForce = -1;
+    private volatile int txNModePower = -1;
+    private volatile int txNModeOilCoolant = -1;
+    private volatile Object driveModeCreator;
+    private volatile Field fDriveModeCurrent;
+    private volatile Field fDriveModeValid;
+    private volatile String nmodeStatusNote = "IDLE";
+    private final IceEngineNormalizer.ThermalHoldState iceThermalState = new IceEngineNormalizer.ThermalHoldState();
+    private final IceEngineNormalizer.FastStreamState iceFastState = new IceEngineNormalizer.FastStreamState();
+    private final IceEngineNormalizer.DriveModeHoldState iceDriveModeState = new IceEngineNormalizer.DriveModeHoldState();
 
     // Cached OEM Driver Profile state (com.hkmc.userprofile / IUserProfileService)
     private volatile long lastProfilePollMs = 0L;
@@ -448,7 +472,103 @@ final class DirectCarServiceBridge {
         // Built-in Driver Profile (Driver 1 / Driver 2 / Guest)
         pollUserProfile(out, nowMs);
 
+        // Demand-gated read-only ICE / Gas / N-Series telemetry (zero overhead when unrequested)
+        pollIceTelemetry(out, demandKeys, nowMs);
+
         out.put("conditioning.state", conditioningState);
+    }
+
+    private void pollIceTelemetry(Map<String, String> out, Set<String> demandKeys, long nowMs) {
+        boolean wantNMode = IceEngineNormalizer.isNModeRequested(demandKeys);
+        boolean wantIceHscan = IceEngineNormalizer.isIceHscanRequested(demandKeys);
+        boolean wantRawDiag = IceEngineNormalizer.isDiagnosticHexRequested(demandKeys);
+
+        if (wantNMode) {
+            ensureNModeListenerRegistered();
+            iceFastState.emit(out, nowMs);
+            iceThermalState.emit(out);
+            iceDriveModeState.emit(out);
+            if (wantRawDiag) {
+                String pHex = iceFastState.getLastPowerHex();
+                if (!pHex.isEmpty()) {
+                    out.put(IceEngineNormalizer.KEY_RAW_POWER_HEX, pHex);
+                }
+                String tHex = iceThermalState.getLastRawHex();
+                if (!tHex.isEmpty()) {
+                    out.put(IceEngineNormalizer.KEY_RAW_THERMAL_HEX, tHex);
+                }
+                String gHex = iceFastState.getLastGForceHex();
+                if (!gHex.isEmpty()) {
+                    out.put(IceEngineNormalizer.KEY_RAW_GFORCE_HEX, gHex);
+                }
+                out.put(IceEngineNormalizer.KEY_NMODE_STATUS, IceEngineNormalizer.formatNModeStatus(
+                        registeredNModeService != null,
+                        iceFastState.getPowerCount(),
+                        iceThermalState.getCallbackCount(),
+                        iceFastState.getGForceCount(),
+                        iceDriveModeState.getCallbackCount(),
+                        nmodeStatusNote));
+            }
+        } else {
+            unregisterNModeListenerIfRegistered();
+        }
+
+        if (wantIceHscan) {
+            pollIceHscanAndBcm(out, nowMs);
+        }
+    }
+
+    private void pollIceHscanAndBcm(Map<String, String> out, long nowMs) {
+        String fuelLvl = IceEngineNormalizer.normalizeFuelLevel(
+                callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getFuelLevel", true));
+        if (fuelLvl != null) out.put(IceEngineNormalizer.KEY_FUEL_LEVEL, fuelLvl);
+
+        String fuelDisp = IceEngineNormalizer.normalizeFuelDispLevel(
+                callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getFuelDispLvl", true));
+        if (fuelDisp != null) out.put(IceEngineNormalizer.KEY_FUEL_DISP_LEVEL, fuelDisp);
+
+        String dte = IceEngineNormalizer.normalizeFuelRangeKm(
+                callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getDistanceEmptyInfo", true));
+        if (dte != null) out.put(IceEngineNormalizer.KEY_FUEL_RANGE, dte);
+
+        String lowFuel = IceEngineNormalizer.normalizeLowFuelWarn(
+                callUnsignedByteNoArg(SVC_HSCAN, IFACE_HSCAN, "getLowFuelWarn", true));
+        if (lowFuel != null) out.put(IceEngineNormalizer.KEY_FUEL_LOW_WARN, lowFuel);
+
+        boolean carIsMiles = "mi".equals(out.get("distance.unit"));
+        byte ecoArg = carIsMiles ? (byte) 1 : (byte) 0; // TM_HSCANAdapter$ECO_TYPE: 0=KM_L, 1=US_MPG
+        Float avgFuel = callNumericNoArgAsFloat(SVC_HSCAN, IFACE_HSCAN, "getAvgFuel", true);
+        Integer avgFcu = callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getAvgFCU", true);
+        Float curEcon = null;
+        Double econ10s = null;
+        if (avgFuel == null || Float.isNaN(avgFuel.floatValue()) || avgFuel.floatValue() <= 0f) {
+            curEcon = callFloatArgByte(SVC_HSCAN, IFACE_HSCAN, "getCurrentFuelEconomy", ecoArg, true);
+            if (curEcon == null || Float.isNaN(curEcon.floatValue()) || curEcon.floatValue() <= 0f) {
+                econ10s = callDoubleArgByte(SVC_HSCAN, IFACE_HSCAN, "get10sFuelEconomy", ecoArg, true);
+            }
+        }
+        IceEngineNormalizer.FuelEconomyReading econ = IceEngineNormalizer.resolveFuelEconomy(
+                avgFuel, avgFcu, curEcon, econ10s, carIsMiles);
+        if (econ.value != null) out.put(IceEngineNormalizer.KEY_FUEL_AVG_ECONOMY, econ.value);
+        if (econ.unit != null) out.put(IceEngineNormalizer.KEY_FUEL_AVG_ECONOMY_UNIT, econ.unit);
+
+        String gearPos = IceEngineNormalizer.normalizeGearPosition(
+                callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getGearPosition", true));
+        if (gearPos != null) out.put(IceEngineNormalizer.KEY_GEAR_POSITION, gearPos);
+
+        String oilStat = IceEngineNormalizer.normalizeOilStatus(
+                callUnsignedByteNoArg(SVC_HSCAN, IFACE_HSCAN, "getEngineOilStatus", true));
+        if (oilStat != null) out.put(IceEngineNormalizer.KEY_OIL_STATUS, oilStat);
+
+        String mil = IceEngineNormalizer.normalizeMilStatus(
+                callIntNoArg(SVC_HSCAN, IFACE_HSCAN, "getActiveMILOnStatus", true));
+        if (mil != null) out.put(IceEngineNormalizer.KEY_MIL, mil);
+
+        Boolean hscanStart = callBoolNoArg(SVC_HSCAN, IFACE_HSCAN, "getVehicleStartStatus", true);
+        Boolean bcmEng = callBoolNoArg(SVC_BCM, IFACE_BCM, "getEngineStatus", false);
+        Integer liveRpm = iceFastState.getFreshRpm(nowMs);
+        String engRun = IceEngineNormalizer.resolveEngineRunning(hscanStart, bcmEng, liveRpm);
+        if (engRun != null) out.put(IceEngineNormalizer.KEY_RUNNING, engRun);
     }
 
     private void pollDistanceUnit(Map<String, String> out) {
@@ -1625,6 +1745,15 @@ final class DirectCarServiceBridge {
         }
     }
 
+    void onTelemetryDemandIdle() {
+        unregisterNModeListenerIfRegistered();
+    }
+
+    void releaseOnShutdown() {
+        stopHeldConditioningOnShutdown();
+        unregisterNModeListenerIfRegistered();
+    }
+
     /** Driven by HomeSwitcher's conditioning ticker, never by UI telemetry polling. */
     void tickConditioning(Map<String, String> out) {
         synchronized (condLock) {
@@ -1923,6 +2052,207 @@ final class DirectCarServiceBridge {
                 b.transact(addTx.code, data, reply, 0);
                 reply.readException();
                 registeredClusterService = b;
+            } finally {
+                data.recycle();
+                reply.recycle();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private synchronized void ensureNModeListenerRegistered() {
+        IBinder b = getBinder(SVC_SYSTEM);
+        if (b == null || !b.isBinderAlive()) {
+            registeredNModeService = null;
+            nmodeStatusNote = "UNAVAILABLE (no SystemService)";
+            return;
+        }
+        if (registeredNModeService == b && nmodeListenerBinder != null) {
+            return;
+        }
+        try {
+            // Safety guard: require BOTH registerNModeListener and matching unregisterNModeListener
+            TxEntry regTx = resolveTxByName(IFACE_SYSTEM, "registerNModeListener");
+            TxEntry unregTx = resolveTxByName(IFACE_SYSTEM, "unregisterNModeListener");
+            if (regTx == null || unregTx == null) {
+                nmodeStatusNote = "UNAVAILABLE (no NMode register/unregister tx)";
+                return;
+            }
+            txNModeDriveMode = resolveListenerTx(IFACE_NMODE_LISTENER, "onIndividualDriveModeChanged", FB_NMODE_ON_DRIVE_MODE);
+            txNModeGForce = resolveListenerTx(IFACE_NMODE_LISTENER, "onGForceDataReceived", FB_NMODE_ON_GFORCE);
+            txNModePower = resolveListenerTx(IFACE_NMODE_LISTENER, "onPowerTorqueTurboBoostReceived", FB_NMODE_ON_POWER);
+            txNModeOilCoolant = resolveListenerTx(IFACE_NMODE_LISTENER, "onOilCoolantTemperature", FB_NMODE_ON_OIL_COOLANT);
+            ensureDriveModeReflection();
+
+            if (nmodeListenerBinder == null) {
+                nmodeListenerBinder = new Binder() {
+                    {
+                        attachInterface(null, IFACE_NMODE_LISTENER);
+                    }
+
+                    @Override
+                    protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
+                        if (code == INTERFACE_TRANSACTION) {
+                            if (reply != null) reply.writeString(IFACE_NMODE_LISTENER);
+                            return true;
+                        }
+                        try {
+                            if (code == txNModePower) {
+                                data.enforceInterface(IFACE_NMODE_LISTENER);
+                                byte[] payload = data.createByteArray();
+                                iceFastState.updatePower(payload, android.os.SystemClock.elapsedRealtime());
+                            } else if (code == txNModeOilCoolant) {
+                                data.enforceInterface(IFACE_NMODE_LISTENER);
+                                byte[] payload = data.createByteArray();
+                                iceThermalState.update(payload, android.os.SystemClock.elapsedRealtime());
+                            } else if (code == txNModeGForce) {
+                                data.enforceInterface(IFACE_NMODE_LISTENER);
+                                byte[] payload = data.createByteArray();
+                                iceFastState.updateGForce(payload, android.os.SystemClock.elapsedRealtime());
+                            } else if (code == txNModeDriveMode) {
+                                data.enforceInterface(IFACE_NMODE_LISTENER);
+                                handleDriveModeParcel(data, true);
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        if ((flags & FLAG_ONEWAY) == 0 && reply != null) {
+                            reply.writeNoException();
+                        }
+                        return true;
+                    }
+                };
+            }
+            Parcel data = Parcel.obtain();
+            Parcel reply = Parcel.obtain();
+            try {
+                data.writeInterfaceToken(IFACE_SYSTEM);
+                data.writeStrongBinder(nmodeListenerBinder);
+                b.transact(regTx.code, data, reply, 0);
+                reply.readException();
+                registeredNModeService = b;
+                nmodeStatusNote = "LISTENING";
+            } finally {
+                data.recycle();
+                reply.recycle();
+            }
+            // Safe one-shot initial drive mode read (code 15 / invalid cleanly ignored)
+            pollInitialDriveMode(b);
+        } catch (Throwable t) {
+            registeredNModeService = null;
+            nmodeStatusNote = "REGISTER_ERR (" + t.getClass().getSimpleName() + ")";
+        }
+    }
+
+    private void ensureDriveModeReflection() {
+        if (driveModeCreator != null && fDriveModeCurrent != null) {
+            return;
+        }
+        try {
+            Class<?> dmCls = Class.forName(CLS_DRIVE_MODE, false, getInterfaceLoader(false));
+            Field creatorField = dmCls.getField("CREATOR");
+            Object creator = creatorField.get(null);
+            Field currentField = null;
+            try {
+                // OEM Gen5W framework field name has the "Drvice" spelling (com.hkmc.micom.DriveMode)
+                currentField = dmCls.getField("mCurrentDrviceMode");
+            } catch (Throwable ignored) {
+                try {
+                    currentField = dmCls.getField("mCurrentDriveMode");
+                } catch (Throwable ignored2) {
+                }
+            }
+            Field validField = null;
+            try {
+                validField = dmCls.getField("mIsValid");
+            } catch (Throwable ignored) {
+            }
+            if (creator instanceof android.os.Parcelable.Creator && currentField != null) {
+                driveModeCreator = creator;
+                fDriveModeCurrent = currentField;
+                fDriveModeValid = validField;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void handleDriveModeParcel(Parcel parcel, boolean fromCallback) {
+        if (parcel == null || parcel.readInt() == 0) {
+            return;
+        }
+        long nowMs = android.os.SystemClock.elapsedRealtime();
+        Object creator = driveModeCreator;
+        Field curField = fDriveModeCurrent;
+        Field valField = fDriveModeValid;
+        try {
+            if (creator instanceof android.os.Parcelable.Creator && curField != null) {
+                Object dm = ((android.os.Parcelable.Creator<?>) creator).createFromParcel(parcel);
+                if (dm == null) {
+                    return;
+                }
+                int rawCode = curField.getByte(dm) & 0xFF;
+                int isValid = valField != null ? (valField.getByte(dm) & 0xFF) : 1;
+                iceDriveModeState.update(rawCode, isValid, nowMs, fromCallback);
+            } else {
+                // Clean-room Parcel layout fallback matching com.hkmc.micom.DriveMode(Parcel):
+                // byte 0 = mASDMode, byte 1 = mIsASDOn, byte 2 = mIsValid, byte 3 = mCurrentDrviceMode
+                parcel.readByte();
+                parcel.readByte();
+                int isValid = parcel.readByte() & 0xFF;
+                int rawCode = parcel.readByte() & 0xFF;
+                iceDriveModeState.update(rawCode, isValid, nowMs, fromCallback);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void pollInitialDriveMode(IBinder systemBinder) {
+        if (systemBinder == null || !systemBinder.isBinderAlive()) {
+            return;
+        }
+        TxEntry tx = resolveTx(IFACE_SYSTEM, "getIndividualDriveMode", false);
+        if (tx == null) {
+            return;
+        }
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(IFACE_SYSTEM);
+            systemBinder.transact(tx.code, data, reply, 0);
+            reply.readException();
+            handleDriveModeParcel(reply, false);
+        } catch (Throwable ignored) {
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
+    synchronized void unregisterNModeListenerIfRegistered() {
+        IBinder svc = registeredNModeService;
+        IBinder listener = nmodeListenerBinder;
+        if (svc == null) {
+            return;
+        }
+        registeredNModeService = null;
+        nmodeStatusNote = "IDLE";
+        iceThermalState.reset();
+        iceFastState.reset();
+        iceDriveModeState.reset();
+        if (listener == null || !svc.isBinderAlive()) {
+            return;
+        }
+        try {
+            TxEntry unregTx = resolveTxByName(IFACE_SYSTEM, "unregisterNModeListener");
+            if (unregTx == null) {
+                return;
+            }
+            Parcel data = Parcel.obtain();
+            Parcel reply = Parcel.obtain();
+            try {
+                data.writeInterfaceToken(IFACE_SYSTEM);
+                data.writeStrongBinder(listener);
+                svc.transact(unregTx.code, data, reply, 0);
+                reply.readException();
             } finally {
                 data.recycle();
                 reply.recycle();
@@ -2435,6 +2765,33 @@ final class DirectCarServiceBridge {
         }
     }
 
+    private Double callDoubleArgByte(String svc, String iface, String method, byte arg, boolean useHcan) {
+        IBinder b = getBinder(svc);
+        TxEntry tx = resolveTx(iface, method, useHcan, byte.class);
+        if (b == null || tx == null) return null;
+        Parcel data = Parcel.obtain();
+        Parcel reply = Parcel.obtain();
+        try {
+            data.writeInterfaceToken(iface);
+            data.writeByte(arg);
+            b.transact(tx.code, data, reply, 0);
+            reply.readException();
+            if (tx.returnType == double.class) {
+                return Double.valueOf(reply.readDouble());
+            }
+            if (tx.returnType == float.class) {
+                return Double.valueOf((double) reply.readFloat());
+            }
+            return Double.valueOf((double) reply.readInt());
+        } catch (Throwable t) {
+            invalidateBinderIfDead(svc, b);
+            return null;
+        } finally {
+            data.recycle();
+            reply.recycle();
+        }
+    }
+
     private Float callDatcStatus(int flag) {
         IBinder b = getBinder(SVC_DATC);
         TxEntry tx = resolveTx(IFACE_DATC, "getVRClimateStatus", false, int.class);
@@ -2728,6 +3085,12 @@ final class DirectCarServiceBridge {
                 registeredDatcService = null;
             } else if (SVC_CLUSTER.equals(svcName)) {
                 registeredClusterService = null;
+            } else if (SVC_SYSTEM.equals(svcName)) {
+                registeredNModeService = null;
+                nmodeStatusNote = "IDLE";
+                iceThermalState.reset();
+                iceFastState.reset();
+                iceDriveModeState.reset();
             } else if (SVC_VR.equals(svcName)) {
                 lastVrSignalsEnableMs = 0L;
             }

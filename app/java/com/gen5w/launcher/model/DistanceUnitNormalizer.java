@@ -47,7 +47,11 @@ public final class DistanceUnitNormalizer {
                 || "hv.range".equals(k)
                 || "hv_range".equals(k)
                 || "hv.range_mi".equals(k)
-                || "hv.range_km".equals(k);
+                || "hv.range_km".equals(k)
+                || "fuel.range".equals(k)
+                || "fuel_range".equals(k)
+                || "fuel.range_mi".equals(k)
+                || "fuel.range_km".equals(k);
     }
 
     public static boolean isDistanceOrSpeedKey(String key) {
@@ -70,8 +74,8 @@ public final class DistanceUnitNormalizer {
     /** Resolves theme-authored miles preference (ignoring live car {@code distance.unit}). */
     public static boolean resolveThemeMiles(String rawKey, String unitOverride, boolean preferMph) {
         String k = rawKey == null ? "" : rawKey.trim();
-        if ("speed_mph".equals(k) || "odometer_mi".equals(k) || "hv.range_mi".equals(k)) return true;
-        if ("speed_kmh".equals(k) || "odometer_km".equals(k) || "hv.range_km".equals(k)) return false;
+        if ("speed_mph".equals(k) || "odometer_mi".equals(k) || "hv.range_mi".equals(k) || "fuel.range_mi".equals(k)) return true;
+        if ("speed_kmh".equals(k) || "odometer_km".equals(k) || "hv.range_km".equals(k) || "fuel.range_km".equals(k)) return false;
         if (unitOverride != null && !unitOverride.trim().isEmpty()) {
             String u = unitOverride.trim().toLowerCase(Locale.US);
             if (u.contains("mph") || "mi".equals(u) || "mile".equals(u) || "miles".equals(u)) return true;
@@ -95,8 +99,8 @@ public final class DistanceUnitNormalizer {
      */
     public static boolean shouldUseMilesForRule(String rawKey, String carDistUnit, boolean preferMph) {
         String k = rawKey == null ? "" : rawKey.trim();
-        if ("speed_mph".equals(k) || "odometer_mi".equals(k) || "hv.range_mi".equals(k)) return true;
-        if ("speed_kmh".equals(k) || "odometer_km".equals(k) || "hv.range_km".equals(k)) return false;
+        if ("speed_mph".equals(k) || "odometer_mi".equals(k) || "hv.range_mi".equals(k) || "fuel.range_mi".equals(k)) return true;
+        if ("speed_kmh".equals(k) || "odometer_km".equals(k) || "hv.range_km".equals(k) || "fuel.range_km".equals(k)) return false;
         return resolveCarMiles(carDistUnit, preferMph);
     }
 

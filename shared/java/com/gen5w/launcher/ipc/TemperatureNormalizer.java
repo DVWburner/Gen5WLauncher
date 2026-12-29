@@ -122,6 +122,12 @@ public final class TemperatureNormalizer {
                 || "hv.battery_temp_min".equals(k)
                 || "hv.battery_temp_min_c".equals(k)
                 || "hv.battery_temp_min_f".equals(k)
+                || "engine.oil_temp".equals(k)
+                || "engine.oil_temp_c".equals(k)
+                || "engine.oil_temp_f".equals(k)
+                || "engine.coolant_temp".equals(k)
+                || "engine.coolant_temp_c".equals(k)
+                || "engine.coolant_temp_f".equals(k)
                 || "climate.driver_temp".equals(k)
                 || "climate_temp_driver".equals(k)
                 || "climate.passenger_temp".equals(k)
@@ -189,7 +195,13 @@ public final class TemperatureNormalizer {
                 || "climate.passenger_temp".equals(canonicalKey)
                 || "climate_temp_driver".equals(canonicalKey)
                 || "climate_temp_passenger".equals(canonicalKey);
-        double fThreshold = isHvacTarget ? 42.0 : 75.0;
+        boolean isEngineTemp = "engine.oil_temp".equals(canonicalKey)
+                || "engine.oil_temp_c".equals(canonicalKey)
+                || "engine.oil_temp_f".equals(canonicalKey)
+                || "engine.coolant_temp".equals(canonicalKey)
+                || "engine.coolant_temp_c".equals(canonicalKey)
+                || "engine.coolant_temp_f".equals(canonicalKey);
+        double fThreshold = isHvacTarget ? 42.0 : (isEngineTemp ? 180.0 : 75.0);
         boolean boundsAreFahrenheit = maxV > fThreshold;
         if (carIsC && boundsAreFahrenheit) {
             return new double[] { (minV - 32.0) * 5.0 / 9.0, (maxV - 32.0) * 5.0 / 9.0 };

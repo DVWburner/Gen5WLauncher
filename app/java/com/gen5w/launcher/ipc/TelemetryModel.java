@@ -161,6 +161,9 @@ public final class TelemetryModel {
         if ("gear_park".equals(k)) return "gear.park";
         if ("driving_restricted".equals(k)) return "driving.restricted";
         if ("hv.battery_temp_min_f".equals(k) || "hv.battery_temp_min_c".equals(k)) return "hv.battery_temp_min";
+        if ("engine.oil_temp_f".equals(k) || "engine.oil_temp_c".equals(k)) return "engine.oil_temp";
+        if ("engine.coolant_temp_f".equals(k) || "engine.coolant_temp_c".equals(k)) return "engine.coolant_temp";
+        if ("fuel_range".equals(k) || "fuel.range_mi".equals(k) || "fuel.range_km".equals(k)) return "fuel.range";
         if ("speed_mph".equals(k) || "speed_kmh".equals(k)) return "speed";
         if ("odometer_mi".equals(k) || "odometer_km".equals(k)) return "odometer";
         if ("media_title".equals(k)) return "media.title";
@@ -214,7 +217,10 @@ public final class TelemetryModel {
         fastOut.add("gear.park");
         for (String fk : new String[] {
                 "pedal.accel", "brake.pressure", "steering.angle",
-                "moving", "wheel_heat", "defogger", "driving.restricted"
+                "moving", "wheel_heat", "defogger", "driving.restricted",
+                "engine.rpm", "engine.boost_psi", "engine.power_hp", "engine.torque_lbft",
+                "engine.g_long", "engine.g_lat", "engine.drive_mode",
+                "engine.raw_power_hex", "engine.raw_gforce_hex"
         }) {
             if (extraSnap.contains(fk) && !fastOut.contains(fk)) {
                 fastOut.add(fk);
@@ -387,6 +393,7 @@ public final class TelemetryModel {
                 switcherEverSucceeded = true;
                 switcherConsecutiveMisses = 0;
                 HybridEconomy.clear(mergedValues);
+                IceEngineNormalizer.clearIceKeys(mergedValues);
                 mergeValidReadingsLocked(mergedValues, cached.values);
                 return maybeBuildChangedSnapshotLocked(true, "");
             }

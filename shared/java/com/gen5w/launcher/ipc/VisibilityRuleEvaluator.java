@@ -258,7 +258,11 @@ public final class VisibilityRuleEvaluator {
                 || "FAULT".equals(upper)
                 || "LO".equals(upper)
                 || "HI".equals(upper)
-                || "AUTO".equals(upper);
+                || "AUTO".equals(upper)
+                || "NORMAL".equals(upper)
+                || "SPORT".equals(upper)
+                || "ECO".equals(upper)
+                || "N".equals(upper);
     }
 
     static boolean isUnavailableToken(String s) {

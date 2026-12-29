@@ -51,6 +51,7 @@ public final class VisibilityRuleEvaluatorTest {
         m.put("media.source", ResolvedValue.ofText("CarPlay", "CarPlay"));
         m.put("media.album", ResolvedValue.of("", "", Double.NaN, false));
         m.put("hev.average", ResolvedValue.of("52.4", "52.4 MPG", 52.4, true));
+        m.put("engine.drive_mode", ResolvedValue.ofText("N", "N"));
         return m;
     }
 
@@ -180,6 +181,14 @@ public final class VisibilityRuleEvaluatorTest {
         m.put("charging", ResolvedValue.of("1", "CHARGING", 1.0, true));
         check(VisibilityRuleEvaluator.evaluate("charging == CHARGING", res), "charging == CHARGING");
         check(VisibilityRuleEvaluator.evaluate("charging == 'CHARGING'", res), "charging == 'CHARGING'");
+
+        // ICE / N-Series drive mode rules
+        check(VisibilityRuleEvaluator.evaluate("engine.drive_mode == 'N'", res), "engine.drive_mode == 'N'");
+        check(VisibilityRuleEvaluator.evaluate("engine.drive_mode == N", res), "engine.drive_mode == N unquoted");
+        check(!VisibilityRuleEvaluator.evaluate("engine.drive_mode == 'SPORT'", res), "engine.drive_mode != 'SPORT'");
+        m.put("engine.drive_mode", ResolvedValue.ofText("CUSTOM 1", "CUSTOM 1"));
+        check(VisibilityRuleEvaluator.evaluate("engine.drive_mode == 'CUSTOM 1'", res), "engine.drive_mode == 'CUSTOM 1'");
+        check(!VisibilityRuleEvaluator.evaluate("engine.drive_mode == 'N'", res), "CUSTOM 1 != N");
         System.out.println("ok  Raw, display, quoted, boolean, and unquoted state keyword equality verified");
     }
 
@@ -234,6 +243,10 @@ public final class VisibilityRuleEvaluatorTest {
         check(keys.contains("hv.soc"), "Expected hv.soc in referenced keys");
         check(!keys.contains("PARK"), "State literal PARK must NOT be extracted as a telemetry key");
         check(!keys.contains("CHARGING"), "State literal CHARGING must NOT be extracted as a telemetry key");
+        Set<String> dmKeys = VisibilityRuleEvaluator.extractKeys("engine.drive_mode == N || engine.drive_mode == SPORT");
+        check(dmKeys.contains("engine.drive_mode"), "Expected engine.drive_mode in referenced keys");
+        check(!dmKeys.contains("N"), "State literal N must NOT be extracted as a telemetry key");
+        check(!dmKeys.contains("SPORT"), "State literal SPORT must NOT be extracted as a telemetry key");
         check(VisibilityRuleEvaluator.extractKeys("invalid ===").isEmpty(), "Invalid rule extracts no keys");
         System.out.println("ok  Telemetry key extraction from visibleWhen rules verified");
     }
