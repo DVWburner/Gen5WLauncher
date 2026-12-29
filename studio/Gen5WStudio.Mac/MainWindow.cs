@@ -36,7 +36,7 @@ public sealed class MainWindow : Window
     private readonly Stack<string> redoStack = new();
 
     private readonly ComboBox themeSelectorCombo = new() { Width = 190 };
-    private readonly Button saveBtn, saveAsBtn, uploadStoreBtn, recentBtn;
+    private readonly Button saveBtn, saveAsBtn, uploadStoreBtn, recentBtn, snapPreviewBtn;
     private readonly CheckBox topBarCheck = new() { Content = "90px Bar", IsChecked = true };
     private readonly Slider hvSlider = new() { Width = 70, Minimum = 0, Maximum = 100, Value = 78 };
     private readonly TextBlock hvReadout = new() { Text = "78%", Width = 36, FontWeight = FontWeight.Bold, Foreground = UiHelpers.AccentBrush, VerticalAlignment = VerticalAlignment.Center };
@@ -189,6 +189,10 @@ public sealed class MainWindow : Window
         simMapSourceCombo.SelectedIndex = 0;
         simMapSourceCombo.SelectionChanged += (_, _) => OnSimChanged();
 
+        snapPreviewBtn = UiHelpers.StyledButton("\U0001F4F7 Snap", "#FF0E4A6F", "#FF38BDF8",
+            "Capture a 1280\u00D7480 PNG snapshot of the current canvas view into this theme's Snapshot Tray for Theme Store upload");
+        snapPreviewBtn.Click += async (_, _) => await OnSnapPreviewClickAsync();
+
         var topToolbar = new Border
         {
             Background = UiHelpers.PanelBg,
@@ -211,7 +215,7 @@ public sealed class MainWindow : Window
                     hvSlider, hvReadout,
                     new TextBlock { Text = "EXT", Foreground = UiHelpers.TextMuted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 2, 0) },
                     tempSlider, tempReadout,
-                    chargingCheck, parkCheck, mediaPlayCheck, dayModeCheck, simMapSourceCombo
+                    chargingCheck, parkCheck, mediaPlayCheck, dayModeCheck, simMapSourceCombo, snapPreviewBtn
                 }
             }
         };
@@ -893,7 +897,9 @@ public sealed class MainWindow : Window
         saveBtn.IsEnabled = active;
         saveAsBtn.IsEnabled = active;
         uploadStoreBtn.IsEnabled = active;
+        snapPreviewBtn.IsEnabled = active;
         themeSelectorCombo.IsEnabled = active;
+        RefreshSnapshotButtonBadge();
         if (!active)
         {
             hierarchyTree.ItemsSource = null;
@@ -985,6 +991,7 @@ public sealed class MainWindow : Window
             studioCanvas.Bind(currentPack, workspace, sim, selectedNode);
         }
         finally { suppressEvents = false; }
+        RefreshSnapshotButtonBadge();
     }
 
     private void SelectNodeFromTree(LayoutNodeModel node)
@@ -1147,6 +1154,7 @@ public sealed class MainWindow : Window
 
         currentPack.Name = string.IsNullOrWhiteSpace(packNameBox.Text) ? currentPack.Name : packNameBox.Text.Trim();
         currentPack.Id = PackWorkspaceService.SanitizeId(packIdBox.Text);
+        RefreshSnapshotButtonBadge();
         currentPack.Author = packAuthorBox.Text?.Trim() ?? "";
         if (packCatCombo.SelectedItem is string cat) currentPack.Category = cat;
         if (speedUnitCombo.SelectedItem is string su) currentPack.Tokens.SpeedUnit = su;
@@ -2001,7 +2009,63 @@ public sealed class MainWindow : Window
             p => { workspace.SaveCurrentTheme(p); return true; },
             snapCanvasFn: () => studioCanvas.CaptureThumbnailPng(1280, 480));
         await dlg.ShowDialog(this);
+        RefreshSnapshotButtonBadge();
         if (dlg.MetadataModified) BindWholePack(selectedNode);
+    }
+
+    private int RefreshSnapshotButtonBadge()
+    {
+        if (!HasActiveTheme)
+        {
+            snapPreviewBtn.Content = "\U0001F4F7 Snap";
+            ToolTip.SetTip(snapPreviewBtn, "Open a theme to capture canvas snapshots for Theme Store upload.");
+            return 0;
+        }
+
+        int count = ThemeSnapshotTrayService.CountSnapshots(currentPack.Id);
+        snapPreviewBtn.Content = count > 0 ? $"\U0001F4F7 Snap ({count})" : "\U0001F4F7 Snap";
+        ToolTip.SetTip(snapPreviewBtn, count > 0
+            ? $"Capture a 1280\u00D7480 PNG snapshot of the current canvas view ({count} saved for this theme \u2014 pick them in Upload to Theme Store)."
+            : "Capture a 1280\u00D7480 PNG snapshot of the current canvas view into this theme's Snapshot Tray for Theme Store upload.");
+        return count;
+    }
+
+    internal ThemeSnapshotEntry? CaptureEditorSnapshotToTray()
+    {
+        if (!HasActiveTheme) return null;
+        byte[] png = studioCanvas.CaptureThumbnailPng(1280, 480);
+        string pageLabel = studioCanvas.GetActivePageLabel();
+        bool hasLiveMap = ThemeSnapshotTrayService.PackContainsLiveMap(currentPack.Root);
+        string label = ThemeSnapshotTrayService.BuildDefaultSnapshotLabel(
+            pageLabel,
+            sim.DayMode,
+            sim.Charging,
+            sim.InPark,
+            sim.MapSource,
+            hasLiveMap);
+
+        var entry = ThemeSnapshotTrayService.SaveSnapshot(
+            currentPack.Id,
+            png,
+            label,
+            pageLabel,
+            sim.DayMode);
+        int count = RefreshSnapshotButtonBadge();
+        statusFooterText.Text = $"Snapshot #{count} saved: {entry.Label} \u2014 open Upload to Store to pick snapshots";
+        return entry;
+    }
+
+    private async Task OnSnapPreviewClickAsync()
+    {
+        if (!HasActiveTheme) return;
+        try
+        {
+            CaptureEditorSnapshotToTray();
+        }
+        catch (Exception ex)
+        {
+            await UiHelpers.ShowMessageAsync(this, "Could not save canvas snapshot:\n\n" + ex.Message, "Snapshot Error");
+        }
     }
 
     private async Task OnImportWallpaperAsync()
@@ -2693,10 +2757,44 @@ public sealed class MainWindow : Window
                 (_, _) => Task.FromResult(false));
             macDetailDlg.Close();
 
-            var macUploadDlg = new UploadThemeDialog(
-                v14Pack, macMediaTmp, thumbPng, () => thumbPng, _ => true,
-                snapCanvasFn: () => studioCanvas.CaptureThumbnailPng(1280, 480));
-            macUploadDlg.Close();
+            string? prevMacSnapRoot = ThemeSnapshotTrayService.RootDirectoryOverride;
+            ThemeSnapshotTrayService.RootDirectoryOverride = Path.Combine(macMediaTmp, "ui_snapshots");
+            try
+            {
+                var macSnapEntry = CaptureEditorSnapshotToTray()
+                    ?? throw new InvalidOperationException("Mac CaptureEditorSnapshotToTray returned null for active theme.");
+                if (!string.Equals(snapPreviewBtn.Content?.ToString(), "\U0001F4F7 Snap (1)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Mac snapPreviewBtn badge mismatch: '{snapPreviewBtn.Content}'.");
+                ThemeSnapshotTrayService.ClearSnapshots(currentPack.Id);
+                RefreshSnapshotButtonBadge();
+                if (!string.Equals(snapPreviewBtn.Content?.ToString(), "\U0001F4F7 Snap", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"Mac snapPreviewBtn badge did not reset after clear: '{snapPreviewBtn.Content}'.");
+
+                var macPkgSnap1 = ThemeSnapshotTrayService.SaveSnapshot(v14Pack.Id, studioCanvas.CaptureThumbnailPng(1280, 480), "Wayfinder \u00B7 Day", "Wayfinder", isDayMode: true);
+                var macPkgSnap2 = ThemeSnapshotTrayService.SaveSnapshot(v14Pack.Id, studioCanvas.CaptureThumbnailPng(1280, 480), "Wayfinder \u00B7 Night", "Wayfinder", isDayMode: false);
+
+                var postSnapMacAudit = ThemePackageService.AuditWorkspaceTheme(v14Pack, macMediaTmp);
+                if (!postSnapMacAudit.IsSafe || postSnapMacAudit.ExcludedUnusedFiles.Any(f => f.Contains("snapshot", StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("Mac snapshot tray polluted theme workspace audit.");
+
+                var macUploadDlg = new UploadThemeDialog(
+                    v14Pack, macMediaTmp, thumbPng, () => thumbPng, _ => true,
+                    snapCanvasFn: () => studioCanvas.CaptureThumbnailPng(1280, 480));
+                if (macUploadDlg.SavedSnapshotCount != 2 || macUploadDlg.SelectedScreenshotCount != 0)
+                    throw new InvalidOperationException($"Mac UploadThemeDialog snapshot tray init failed: saved={macUploadDlg.SavedSnapshotCount}, selected={macUploadDlg.SelectedScreenshotCount}.");
+                if (macUploadDlg.SelectAllSavedSnapshotsUpToLimit() != 2 || macUploadDlg.SelectedScreenshotCount != 2)
+                    throw new InvalidOperationException("Mac UploadThemeDialog SelectAllSavedSnapshotsUpToLimit failed.");
+                if (!macUploadDlg.PromoteSnapshotToCover(macPkgSnap1))
+                    throw new InvalidOperationException("Mac UploadThemeDialog PromoteSnapshotToCover failed.");
+                if (!macUploadDlg.ToggleSnapshotSelection(macPkgSnap2, false) || macUploadDlg.SelectedScreenshotCount != 1)
+                    throw new InvalidOperationException("Mac UploadThemeDialog ToggleSnapshotSelection(false) failed.");
+                macUploadDlg.Close();
+            }
+            finally
+            {
+                ThemeSnapshotTrayService.RootDirectoryOverride = prevMacSnapRoot;
+                RefreshSnapshotButtonBadge();
+            }
         }
         finally
         {

@@ -449,6 +449,19 @@ public sealed class StudioCanvasControl : Border
         RebuildScene();
     }
 
+    public string GetActivePageLabel()
+    {
+        var pager = FindFirstPager(pack?.Root);
+        if (pager?.Children == null || pager.Children.Count == 0)
+            return "Main";
+        int idx = Math.Clamp(GetPagerPageIndex(pager.Id), 0, pager.Children.Count - 1);
+        var page = pager.Children[idx];
+        if (!string.IsNullOrWhiteSpace(page.PageTitle)) return page.PageTitle.Trim();
+        if (!string.IsNullOrWhiteSpace(page.Title)) return page.Title.Trim();
+        if (!string.IsNullOrWhiteSpace(page.Id)) return page.Id.Trim();
+        return $"Page {idx + 1}";
+    }
+
     public byte[] CaptureThumbnailPng(int targetWidth = 960, int targetHeight = 360)
     {
         int w = Math.Max(320, targetWidth);

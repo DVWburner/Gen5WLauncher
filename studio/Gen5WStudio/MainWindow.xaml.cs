@@ -393,10 +393,12 @@ public partial class MainWindow : Window
         SaveBtn.IsEnabled = active;
         SaveAsBtn.IsEnabled = active;
         UploadStoreBtn.IsEnabled = active;
+        SnapPreviewBtn.IsEnabled = active;
         ThemeSelectorCombo.IsEnabled = active;
         TopBarCheck.IsEnabled = active;
         ExportUsbBtn.IsEnabled = true;
         AiContextBtn.IsEnabled = true;
+        RefreshSnapshotButtonBadge();
 
         if (!active)
         {
@@ -702,6 +704,7 @@ public partial class MainWindow : Window
         StudioCanvas.Bind(currentPack, workspace, sim, selectedNode);
         PopulateNodeInspector(selectedNode, forceRefreshFocusedFields: true);
         ScrollTreeToNode(target);
+        RefreshSnapshotButtonBadge();
     }
 
     private static void SelectComboByTag(ComboBox combo, string? tag)
@@ -2510,6 +2513,7 @@ public partial class MainWindow : Window
     {
         if (suppressEvents || !IsLoaded || !HasActiveTheme) return;
         currentPack.Id = PackWorkspaceService.SanitizeId(PackIdBox.Text);
+        RefreshSnapshotButtonBadge();
         currentPack.Name = string.IsNullOrWhiteSpace(PackNameBox.Text) ? "Custom Theme" : PackNameBox.Text.Trim();
         currentPack.Author = string.IsNullOrWhiteSpace(PackAuthorBox.Text) ? "Gen5WStudio" : PackAuthorBox.Text.Trim();
         currentPack.Version = string.IsNullOrWhiteSpace(PackVersionBox.Text) ? "1.0.0" : PackVersionBox.Text.Trim();
@@ -3786,6 +3790,65 @@ public partial class MainWindow : Window
         OpenUploadModalInternal();
     }
 
+    private int RefreshSnapshotButtonBadge()
+    {
+        if (SnapPreviewBtn == null) return 0;
+        if (!HasActiveTheme)
+        {
+            SnapPreviewBtn.Content = "\U0001F4F7 Snap";
+            SnapPreviewBtn.ToolTip = "Open a theme to capture canvas snapshots for Theme Store upload.";
+            return 0;
+        }
+
+        int count = ThemeSnapshotTrayService.CountSnapshots(currentPack.Id);
+        SnapPreviewBtn.Content = count > 0 ? $"\U0001F4F7 Snap ({count})" : "\U0001F4F7 Snap";
+        SnapPreviewBtn.ToolTip = count > 0
+            ? $"Capture a 1280\u00D7480 PNG snapshot of the current canvas view ({count} saved for this theme \u2014 pick them in Upload to Theme Store)."
+            : "Capture a 1280\u00D7480 PNG snapshot of the current canvas view into this theme's Snapshot Tray for Theme Store upload.";
+        return count;
+    }
+
+    internal ThemeSnapshotEntry? CaptureEditorSnapshotToTray()
+    {
+        if (!HasActiveTheme) return null;
+        byte[] png = StudioCanvas.CaptureThumbnailPng(1280, 480);
+        string pageLabel = StudioCanvas.GetActivePageLabel();
+        bool hasLiveMap = ThemeSnapshotTrayService.PackContainsLiveMap(currentPack.Root);
+        string label = ThemeSnapshotTrayService.BuildDefaultSnapshotLabel(
+            pageLabel,
+            sim.DayMode,
+            sim.Charging,
+            sim.InPark,
+            sim.MapSource,
+            hasLiveMap);
+
+        var entry = ThemeSnapshotTrayService.SaveSnapshot(
+            currentPack.Id,
+            png,
+            label,
+            pageLabel,
+            sim.DayMode);
+        int count = RefreshSnapshotButtonBadge();
+        StatusFooterText.Text = $"Snapshot #{count} saved: {entry.Label} \u2014 open Upload to Store to pick snapshots";
+        if (ConversionProgressText != null)
+            ConversionProgressText.Text = $"Saved Snap #{count} ({entry.Label})";
+        return entry;
+    }
+
+    private void OnSnapPreviewClick(object sender, RoutedEventArgs e)
+    {
+        if (!HasActiveTheme) return;
+        try
+        {
+            CaptureEditorSnapshotToTray();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Could not save canvas snapshot:\n\n" + ex.Message,
+                "Snapshot Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private bool OpenUploadModalInternal()
     {
         if (!HasActiveTheme) return false;
@@ -3810,6 +3873,7 @@ public partial class MainWindow : Window
             };
             dlg.ShowDialog();
             RefreshPackCategoryDropdown();
+            RefreshSnapshotButtonBadge();
             if (dlg.MetadataModified)
             {
                 workspace.SaveCurrentTheme(currentPack);
@@ -6202,9 +6266,45 @@ public partial class MainWindow : Window
                 (_, _) => Task.FromResult(false));
             mediaDetailDlg.Close();
 
-            var mediaUploadDlg = new UploadThemeDialog(
-                pkgPack, pkgWsDir, thumbPng, () => thumbPng, snapCanvasScreenshot: () => StudioCanvas.CaptureThumbnailPng(1280, 480));
-            mediaUploadDlg.Close();
+            string? prevSnapRoot = ThemeSnapshotTrayService.RootDirectoryOverride;
+            ThemeSnapshotTrayService.RootDirectoryOverride = Path.Combine(storeTestRoot, "ui_snapshots");
+            try
+            {
+                var snapEntry = CaptureEditorSnapshotToTray()
+                    ?? throw new InvalidOperationException("CaptureEditorSnapshotToTray returned null for active theme.");
+                if (!string.Equals(SnapPreviewBtn.Content?.ToString(), "\U0001F4F7 Snap (1)", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"SnapPreviewBtn badge mismatch: '{SnapPreviewBtn.Content}'.");
+                ThemeSnapshotTrayService.ClearSnapshots(currentPack.Id);
+                RefreshSnapshotButtonBadge();
+                if (!string.Equals(SnapPreviewBtn.Content?.ToString(), "\U0001F4F7 Snap", StringComparison.Ordinal))
+                    throw new InvalidOperationException($"SnapPreviewBtn badge did not reset after clear: '{SnapPreviewBtn.Content}'.");
+
+                // Save two snapshots on pkgPack so UploadThemeDialog loads and selects them cleanly
+                var pkgSnap1 = ThemeSnapshotTrayService.SaveSnapshot(pkgPack.Id, StudioCanvas.CaptureThumbnailPng(1280, 480), "Wayfinder \u00B7 Day", "Wayfinder", isDayMode: true);
+                var pkgSnap2 = ThemeSnapshotTrayService.SaveSnapshot(pkgPack.Id, StudioCanvas.CaptureThumbnailPng(1280, 480), "Wayfinder \u00B7 Night", "Wayfinder", isDayMode: false);
+
+                // Ensure zero snapshot files polluted pkgWsDir
+                var postSnapAudit = ThemePackageService.AuditWorkspaceTheme(pkgPack, pkgWsDir);
+                if (!postSnapAudit.IsSafe || postSnapAudit.ExcludedUnusedFiles.Any(f => f.Contains("snapshot", StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("Theme snapshot tray unexpectedly polluted theme workspace audit.");
+
+                var mediaUploadDlg = new UploadThemeDialog(
+                    pkgPack, pkgWsDir, thumbPng, () => thumbPng, snapCanvasScreenshot: () => StudioCanvas.CaptureThumbnailPng(1280, 480));
+                if (mediaUploadDlg.SavedSnapshotCount != 2 || mediaUploadDlg.SelectedScreenshotCount != 0)
+                    throw new InvalidOperationException($"UploadThemeDialog snapshot tray init failed: saved={mediaUploadDlg.SavedSnapshotCount}, selected={mediaUploadDlg.SelectedScreenshotCount}.");
+                if (mediaUploadDlg.SelectAllSavedSnapshotsUpToLimit() != 2 || mediaUploadDlg.SelectedScreenshotCount != 2)
+                    throw new InvalidOperationException("UploadThemeDialog SelectAllSavedSnapshotsUpToLimit failed.");
+                if (!mediaUploadDlg.PromoteSnapshotToCover(pkgSnap1))
+                    throw new InvalidOperationException("UploadThemeDialog PromoteSnapshotToCover failed.");
+                if (!mediaUploadDlg.ToggleSnapshotSelection(pkgSnap2, false) || mediaUploadDlg.SelectedScreenshotCount != 1)
+                    throw new InvalidOperationException("UploadThemeDialog ToggleSnapshotSelection(false) failed.");
+                mediaUploadDlg.Close();
+            }
+            finally
+            {
+                ThemeSnapshotTrayService.RootDirectoryOverride = prevSnapRoot;
+                RefreshSnapshotButtonBadge();
+            }
 
             // 10) First-run What's New tracker persistence (first run = true, second same version = false, new version = true)
             string settingsTestFile = Path.Combine(storeTestRoot, "settings.json");

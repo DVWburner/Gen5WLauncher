@@ -38,6 +38,7 @@
     <Compile Include="..\Gen5WStudio\Services\StoreMediaHelper.cs" Link="Services\StoreMediaHelper.cs" />
     <Compile Include="..\Gen5WStudio\Services\StoreMediaSelfTest.cs" Link="Services\StoreMediaSelfTest.cs" />
     <Compile Include="..\Gen5WStudio\Services\ThemePackageService.cs" Link="Services\ThemePackageService.cs" />
+    <Compile Include="..\Gen5WStudio\Services\ThemeSnapshotTrayService.cs" Link="Services\ThemeSnapshotTrayService.cs" />
     <Compile Include="..\Gen5WStudio\Services\ThemeStoreClient.cs" Link="Services\ThemeStoreClient.cs" />
     <Compile Include="..\Gen5WStudio\Services\VisibilityRuleEvaluator.cs" Link="Services\VisibilityRuleEvaluator.cs" />
     <Compile Include="..\Gen5WStudio\Services\WhatsNewTracker.cs" Link="Services\WhatsNewTracker.cs" />

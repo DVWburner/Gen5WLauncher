@@ -326,6 +326,12 @@ public sealed class StoreUploadScreenshot
     public int Height { get; set; }
     public bool WasResized { get; set; }
     public string? ResizeNote { get; set; }
+
+    [JsonIgnore]
+    public string? SourceSnapshotId { get; set; }
+
+    [JsonIgnore]
+    public string? DisplayLabel { get; set; }
 }
 
 public sealed class StoreUploadVideo

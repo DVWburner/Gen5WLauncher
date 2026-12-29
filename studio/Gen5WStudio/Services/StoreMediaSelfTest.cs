@@ -31,6 +31,7 @@ public static class StoreMediaSelfTest
         TestScreenshotAutoResize(validCanvasPng, oversized2560x1440Png);
         TestSyntheticVideoAndGifGuardrails();
         TestCloudflare95MbGuard();
+        TestSnapshotTrayService(validCanvasPng);
         TestLoopbackStoreV14Contract(validCanvasPng, validJpegBytes, builtZipPath, builtManifest);
     }
 
@@ -235,6 +236,144 @@ public static class StoreMediaSelfTest
             throw new InvalidOperationException($"Expected >= 95 MB ({total} B) upload to be rejected.");
         if (string.IsNullOrWhiteSpace(err))
             throw new InvalidOperationException("Expected clear error message for 95 MB rejection.");
+    }
+
+    private static void TestSnapshotTrayService(byte[] validCanvasPng)
+    {
+        string? prevOverride = ThemeSnapshotTrayService.RootDirectoryOverride;
+        string testRoot = Path.Combine(Path.GetTempPath(), $"gen5w_snaps_test_{Guid.NewGuid():N}");
+        string snapRoot = Path.Combine(testRoot, "Snapshots");
+        string fakeThemeDir = Path.Combine(testRoot, "workspace_theme_dir");
+        Directory.CreateDirectory(snapRoot);
+        Directory.CreateDirectory(fakeThemeDir);
+
+        try
+        {
+            ThemeSnapshotTrayService.RootDirectoryOverride = snapRoot;
+
+            // 1) Save & list chronologically + path/bytes integrity
+            string themeA = "wayfinder-pro";
+            string themeB = "neon-cluster";
+
+            string labelA1 = ThemeSnapshotTrayService.BuildDefaultSnapshotLabel("Wayfinder", isDayMode: false);
+            string labelA2 = ThemeSnapshotTrayService.BuildDefaultSnapshotLabel("Wayfinder", isDayMode: true);
+            string labelA3 = ThemeSnapshotTrayService.BuildDefaultSnapshotLabel("EV & Tires", isDayMode: true, charging: true);
+            if (labelA1 != "Wayfinder \u00B7 Night"
+                || labelA2 != "Wayfinder \u00B7 Day"
+                || labelA3 != "EV & Tires \u00B7 Day \u00B7 Charging")
+            {
+                throw new InvalidOperationException($"Unexpected default snapshot labels: '{labelA1}', '{labelA2}', '{labelA3}'.");
+            }
+
+            var s1 = ThemeSnapshotTrayService.SaveSnapshot(themeA, validCanvasPng, labelA1, "Wayfinder", isDayMode: false);
+            var s2 = ThemeSnapshotTrayService.SaveSnapshot(themeA, validCanvasPng, labelA2, "Wayfinder", isDayMode: true);
+            var s3 = ThemeSnapshotTrayService.SaveSnapshot(themeA, validCanvasPng, labelA3, "EV & Tires", isDayMode: true);
+
+            if (ThemeSnapshotTrayService.CountSnapshots(themeA) != 3)
+                throw new InvalidOperationException("Expected 3 snapshots saved for themeA.");
+
+            var listA = ThemeSnapshotTrayService.ListSnapshots(themeA);
+            if (listA.Count != 3 || listA[0].Id != s1.Id || listA[1].Id != s2.Id || listA[2].Id != s3.Id)
+                throw new InvalidOperationException("Snapshot listing order mismatch (expected chronological).");
+            if (listA[1].IsDayMode != true || listA[0].IsDayMode != false
+                || listA[0].Width <= 0 || listA[0].Height <= 0
+                || listA[0].SizeBytes != validCanvasPng.Length
+                || !listA[0].FileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("Saved snapshot metadata fields invalid.");
+            }
+
+            string? pathS1 = ThemeSnapshotTrayService.GetSnapshotPath(themeA, s1.Id);
+            if (string.IsNullOrWhiteSpace(pathS1) || !File.Exists(pathS1)
+                || !Path.GetFullPath(pathS1).StartsWith(Path.GetFullPath(snapRoot), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("Snapshot file path missing or escaped RootDirectoryOverride.");
+            }
+
+            byte[]? readBack = ThemeSnapshotTrayService.ReadSnapshotBytes(themeA, s1.Id);
+            if (readBack == null || !readBack.SequenceEqual(validCanvasPng))
+                throw new InvalidOperationException("ReadSnapshotBytes did not match original PNG bytes.");
+
+            // 2) Per-theme isolation + path traversal safety
+            var sb1 = ThemeSnapshotTrayService.SaveSnapshot(themeB, validCanvasPng, "Main \u00B7 Night", "Main", isDayMode: false);
+            if (ThemeSnapshotTrayService.CountSnapshots(themeB) != 1 || ThemeSnapshotTrayService.CountSnapshots(themeA) != 3)
+                throw new InvalidOperationException("Per-theme snapshot isolation failed.");
+
+            string traversalDir = ThemeSnapshotTrayService.GetThemeSnapshotsDir("../evil/../../escape");
+            if (!Path.GetFullPath(traversalDir).StartsWith(Path.GetFullPath(snapRoot), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("SafeThemeFolder failed to block path traversal.");
+
+            // 3) Delete middle snapshot
+            string? pathS2 = ThemeSnapshotTrayService.GetSnapshotPath(themeA, s2.Id);
+            if (!ThemeSnapshotTrayService.DeleteSnapshot(themeA, s2.Id))
+                throw new InvalidOperationException("DeleteSnapshot returned false for existing snapshot.");
+            if (ThemeSnapshotTrayService.DeleteSnapshot(themeA, s2.Id))
+                throw new InvalidOperationException("Second DeleteSnapshot should return false.");
+            if (!string.IsNullOrWhiteSpace(pathS2) && File.Exists(pathS2))
+                throw new InvalidOperationException("Deleted snapshot PNG still exists on disk.");
+            if (ThemeSnapshotTrayService.ReadSnapshotBytes(themeA, s2.Id) != null)
+                throw new InvalidOperationException("ReadSnapshotBytes returned data for deleted snapshot.");
+
+            var afterDel = ThemeSnapshotTrayService.ListSnapshots(themeA);
+            if (afterDel.Count != 2 || afterDel[0].Id != s1.Id || afterDel[1].Id != s3.Id)
+                throw new InvalidOperationException("Remaining snapshots after delete did not preserve order.");
+
+            // 4) Missing-PNG self-heal on ListSnapshots
+            File.Delete(pathS1!);
+            var healed = ThemeSnapshotTrayService.ListSnapshots(themeA);
+            if (healed.Count != 1 || healed[0].Id != s3.Id)
+                throw new InvalidOperationException($"Missing-PNG self-heal failed (expected 1 remaining, got {healed.Count}).");
+            string indexA = Path.Combine(ThemeSnapshotTrayService.GetThemeSnapshotsDir(themeA), "snapshots.json");
+            string indexJson = File.ReadAllText(indexA, Encoding.UTF8);
+            if (indexJson.Contains(s1.Id, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Self-healed snapshots.json still referenced deleted PNG.");
+
+            // Verify themeB was completely untouched by themeA delete/heal
+            if (ThemeSnapshotTrayService.CountSnapshots(themeB) != 1
+                || ThemeSnapshotTrayService.ReadSnapshotBytes(themeB, sb1.Id) == null)
+            {
+                throw new InvalidOperationException("Operations on themeA unexpectedly affected themeB.");
+            }
+
+            // 5) 24-snapshot cap eviction (oldest evicted from both index and disk)
+            string themeCap = "cap-eviction-theme";
+            var savedCapEntries = new List<ThemeSnapshotEntry>();
+            for (int i = 1; i <= 27; i++)
+                savedCapEntries.Add(ThemeSnapshotTrayService.SaveSnapshot(themeCap, validCanvasPng, $"Snap {i}", $"Page {i}", i % 2 == 0));
+
+            var capList = ThemeSnapshotTrayService.ListSnapshots(themeCap);
+            if (capList.Count != ThemeSnapshotTrayService.MaxSnapshotsPerTheme)
+                throw new InvalidOperationException($"Expected cap of {ThemeSnapshotTrayService.MaxSnapshotsPerTheme} snapshots, got {capList.Count}.");
+            if (capList[0].Label != "Snap 4" || capList[^1].Label != "Snap 27")
+                throw new InvalidOperationException($"Cap eviction did not evict oldest entries (first='{capList[0].Label}', last='{capList[^1].Label}').");
+            string capDir = ThemeSnapshotTrayService.GetThemeSnapshotsDir(themeCap);
+            int pngFilesOnDisk = Directory.GetFiles(capDir, "*.png").Length;
+            if (pngFilesOnDisk != ThemeSnapshotTrayService.MaxSnapshotsPerTheme)
+                throw new InvalidOperationException($"Expected {ThemeSnapshotTrayService.MaxSnapshotsPerTheme} PNG files on disk after eviction, found {pngFilesOnDisk}.");
+
+            // 6) Clear snapshots
+            int cleared = ThemeSnapshotTrayService.ClearSnapshots(themeCap);
+            if (cleared != ThemeSnapshotTrayService.MaxSnapshotsPerTheme || ThemeSnapshotTrayService.CountSnapshots(themeCap) != 0)
+                throw new InvalidOperationException($"ClearSnapshots failed (cleared={cleared}, remaining={ThemeSnapshotTrayService.CountSnapshots(themeCap)}).");
+            if (Directory.Exists(capDir) && Directory.GetFiles(capDir).Length > 0)
+                throw new InvalidOperationException("ClearSnapshots left files behind in theme snapshot directory.");
+
+            // 7) Zero files written inside theme workspace dir
+            if (Directory.GetFiles(fakeThemeDir, "*", SearchOption.AllDirectories).Length != 0)
+                throw new InvalidOperationException("ThemeSnapshotTrayService wrote unexpected files inside theme workspace directory.");
+
+            // 8) Non-PNG bytes rejected
+            bool nonPngRejected = false;
+            try { ThemeSnapshotTrayService.SaveSnapshot(themeA, Encoding.UTF8.GetBytes("not a png"), "Bad"); }
+            catch (InvalidOperationException) { nonPngRejected = true; }
+            if (!nonPngRejected)
+                throw new InvalidOperationException("SaveSnapshot must reject non-PNG payloads.");
+        }
+        finally
+        {
+            ThemeSnapshotTrayService.RootDirectoryOverride = prevOverride;
+            try { if (Directory.Exists(testRoot)) Directory.Delete(testRoot, recursive: true); } catch { }
+        }
     }
 
     private static void TestLoopbackStoreV14Contract(

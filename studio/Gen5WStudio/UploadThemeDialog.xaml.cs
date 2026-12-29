@@ -18,11 +18,15 @@ namespace Gen5WStudio;
 public partial class UploadThemeDialog : Window
 {
     private readonly ThemePackModel _pack;
+    private readonly string _snapshotThemeId;
     private readonly string _workspaceDir;
     private readonly Func<byte[]> _recaptureThumbnail;
     private readonly Func<byte[]> _snapCanvasScreenshot;
     private readonly Func<ThemePackModel, bool>? _saveWorkspaceBeforePackage;
     private readonly List<StoreUploadScreenshot> _extraScreenshots = new();
+    private readonly Dictionary<string, BitmapSource> _snapshotThumbCache = new(StringComparer.OrdinalIgnoreCase);
+    private List<ThemeSnapshotEntry> _savedSnapshots = new();
+    private string? _coverSnapshotId;
     private StoreUploadVideo? _previewVideo;
     private byte[] _thumbnailPng;
     private ThemeSecurityAuditResult? _lastAudit;
@@ -31,6 +35,8 @@ public partial class UploadThemeDialog : Window
     private bool _exceedsUploadLimit;
 
     public bool MetadataModified { get; private set; }
+    internal int SavedSnapshotCount => _savedSnapshots.Count;
+    internal int SelectedScreenshotCount => _extraScreenshots.Count;
 
     public UploadThemeDialog(
         ThemePackModel currentPack,
@@ -44,6 +50,7 @@ public partial class UploadThemeDialog : Window
         InitializeComponent();
 
         _pack = currentPack;
+        _snapshotThemeId = PackWorkspaceService.SanitizeId(currentPack.Id);
         _workspaceDir = themeWorkspaceDir;
         _recaptureThumbnail = recaptureThumbnail;
         _snapCanvasScreenshot = snapCanvasScreenshot ?? recaptureThumbnail;
@@ -55,6 +62,7 @@ public partial class UploadThemeDialog : Window
 
         PopulateFields();
         DisplayThumbnail(_thumbnailPng);
+        ReloadSavedSnapshotsFromTray();
         RefreshMediaGalleryUi();
         RunAudit();
         LoadLocalSessionOnly();
@@ -210,9 +218,345 @@ public partial class UploadThemeDialog : Window
         }
     }
 
+    private void ReloadSavedSnapshotsFromTray()
+    {
+        _savedSnapshots = ThemeSnapshotTrayService.ListSnapshots(_snapshotThemeId);
+        var validIds = new HashSet<string>(_savedSnapshots.Select(s => s.Id), StringComparer.OrdinalIgnoreCase);
+        foreach (string staleKey in _snapshotThumbCache.Keys.Where(k => !validIds.Contains(k)).ToList())
+            _snapshotThumbCache.Remove(staleKey);
+        _extraScreenshots.RemoveAll(s => !string.IsNullOrWhiteSpace(s.SourceSnapshotId) && !validIds.Contains(s.SourceSnapshotId));
+    }
+
+    private BitmapSource? GetOrLoadSnapshotThumb(ThemeSnapshotEntry snap)
+    {
+        if (_snapshotThumbCache.TryGetValue(snap.Id, out var cached))
+            return cached;
+
+        byte[]? bytes = ThemeSnapshotTrayService.ReadSnapshotBytes(_snapshotThemeId, snap.Id);
+        if (bytes == null || bytes.Length == 0) return null;
+        try
+        {
+            using var ms = new MemoryStream(bytes);
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.DecodePixelWidth = 220;
+            bmp.StreamSource = ms;
+            bmp.EndInit();
+            bmp.Freeze();
+            _snapshotThumbCache[snap.Id] = bmp;
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private int FindSelectedIndexForSnapshot(string snapshotId) =>
+        _extraScreenshots.FindIndex(s => string.Equals(s.SourceSnapshotId, snapshotId, StringComparison.OrdinalIgnoreCase));
+
+    internal bool ToggleSnapshotSelection(ThemeSnapshotEntry snap, bool include)
+    {
+        int existingIdx = FindSelectedIndexForSnapshot(snap.Id);
+        if (!include)
+        {
+            if (existingIdx >= 0)
+            {
+                _extraScreenshots.RemoveAt(existingIdx);
+                RefreshMediaGalleryUi();
+                StatusText.Text = $"Excluded snapshot '{snap.Label}' from Store gallery ({_extraScreenshots.Count}/{StoreMediaHelper.MaxScreenshotCount}).";
+                return true;
+            }
+            return false;
+        }
+
+        if (existingIdx >= 0) return true;
+        if (_extraScreenshots.Count >= StoreMediaHelper.MaxScreenshotCount)
+        {
+            StatusText.Text = $"Maximum {StoreMediaHelper.MaxScreenshotCount} extra screenshots reached — uncheck or remove one first.";
+            return false;
+        }
+
+        byte[]? bytes = ThemeSnapshotTrayService.ReadSnapshotBytes(_snapshotThemeId, snap.Id);
+        if (bytes == null || bytes.Length == 0)
+        {
+            ReloadSavedSnapshotsFromTray();
+            RefreshMediaGalleryUi();
+            StatusText.Text = $"Snapshot '{snap.Label}' was no longer on disk and was removed from the tray.";
+            return false;
+        }
+
+        try
+        {
+            var shot = StoreMediaHelper.PrepareScreenshotFromBytes(bytes, snap.FileName);
+            shot.SourceSnapshotId = snap.Id;
+            shot.DisplayLabel = snap.Label;
+            _extraScreenshots.Add(shot);
+            RefreshMediaGalleryUi();
+            StatusText.Text = $"Included '{snap.Label}' as screenshot #{_extraScreenshots.Count} ({_extraScreenshots.Count}/{StoreMediaHelper.MaxScreenshotCount}).";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            RefreshSavedSnapshotsTrayUi();
+            MessageBox.Show(this, $"Could not attach snapshot '{snap.Label}':\n\n{ex.Message}",
+                "Snapshot Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return false;
+        }
+    }
+
+    internal bool PromoteSnapshotToCover(ThemeSnapshotEntry snap)
+    {
+        byte[]? bytes = ThemeSnapshotTrayService.ReadSnapshotBytes(_snapshotThemeId, snap.Id);
+        if (bytes == null || bytes.Length == 0)
+        {
+            ReloadSavedSnapshotsFromTray();
+            RefreshMediaGalleryUi();
+            StatusText.Text = $"Snapshot '{snap.Label}' was no longer on disk.";
+            return false;
+        }
+
+        _thumbnailPng = bytes;
+        _coverSnapshotId = snap.Id;
+        DisplayThumbnail(_thumbnailPng);
+        RefreshSavedSnapshotsTrayUi();
+        StatusText.Text = $"Promoted snapshot '{snap.Label}' as the primary Store cover thumbnail.";
+        return true;
+    }
+
+    internal int SelectAllSavedSnapshotsUpToLimit()
+    {
+        int added = 0;
+        foreach (var snap in _savedSnapshots)
+        {
+            if (_extraScreenshots.Count >= StoreMediaHelper.MaxScreenshotCount) break;
+            if (FindSelectedIndexForSnapshot(snap.Id) >= 0) continue;
+
+            byte[]? bytes = ThemeSnapshotTrayService.ReadSnapshotBytes(_snapshotThemeId, snap.Id);
+            if (bytes == null || bytes.Length == 0) continue;
+            try
+            {
+                var shot = StoreMediaHelper.PrepareScreenshotFromBytes(bytes, snap.FileName);
+                shot.SourceSnapshotId = snap.Id;
+                shot.DisplayLabel = snap.Label;
+                _extraScreenshots.Add(shot);
+                added++;
+            }
+            catch { }
+        }
+
+        ReloadSavedSnapshotsFromTray();
+        RefreshMediaGalleryUi();
+        if (added > 0)
+            StatusText.Text = $"Selected {added} saved snapshot(s) for Store gallery ({_extraScreenshots.Count}/{StoreMediaHelper.MaxScreenshotCount}).";
+        return added;
+    }
+
+    private void OnSelectAllSnapshotsClick(object sender, RoutedEventArgs e)
+    {
+        SelectAllSavedSnapshotsUpToLimit();
+    }
+
+    private void OnClearSnapshotsClick(object sender, RoutedEventArgs e)
+    {
+        if (_savedSnapshots.Count == 0) return;
+        if (MessageBox.Show(this,
+                $"Delete all {_savedSnapshots.Count} saved editor snapshot(s) for this theme?\n\n(Any image files you added manually with 'Add Image File...' will remain attached.)",
+                "Clear Snapshot Tray",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question) != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        int removed = ThemeSnapshotTrayService.ClearSnapshots(_snapshotThemeId);
+        _snapshotThumbCache.Clear();
+        _coverSnapshotId = null;
+        _extraScreenshots.RemoveAll(s => !string.IsNullOrWhiteSpace(s.SourceSnapshotId));
+        ReloadSavedSnapshotsFromTray();
+        RefreshMediaGalleryUi();
+        StatusText.Text = $"Cleared {removed} saved snapshot(s) for this theme.";
+    }
+
+    private void RefreshSavedSnapshotsTrayUi()
+    {
+        int count = _savedSnapshots.Count;
+        SavedSnapshotsHeaderText.Text = $"Saved Editor Snapshots ({count})";
+        SavedSnapshotsHeaderText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
+            count > 0 ? "#FF38BDF8" : "#FF94A3B8"));
+
+        bool hasAny = count > 0;
+        ClearSnapshotsBtn.Visibility = hasAny ? Visibility.Visible : Visibility.Collapsed;
+        SelectAllSnapshotsBtn.Visibility = hasAny ? Visibility.Visible : Visibility.Collapsed;
+        bool hasUnselected = hasAny && _savedSnapshots.Any(s => FindSelectedIndexForSnapshot(s.Id) < 0);
+        SelectAllSnapshotsBtn.IsEnabled = hasUnselected && _extraScreenshots.Count < StoreMediaHelper.MaxScreenshotCount;
+
+        SavedSnapshotsHintText.Text = hasAny
+            ? $"Check up to {StoreMediaHelper.MaxScreenshotCount} snapshots below to include in your Store gallery, or click Cover to promote one as thumbnail.png."
+            : "No saved snapshots yet \u2014 use \U0001F4F7 Snap on the editor toolbar to capture Day/Night views & pages as you design.";
+        SavedSnapshotsHintText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
+            hasAny ? "#FFCBD5E1" : "#FF64748B"));
+
+        SavedSnapshotsWrap.Children.Clear();
+        SavedSnapshotsScroll.Visibility = hasAny ? Visibility.Visible : Visibility.Collapsed;
+        if (!hasAny) return;
+
+        bool atCap = _extraScreenshots.Count >= StoreMediaHelper.MaxScreenshotCount;
+        foreach (var snap in _savedSnapshots)
+        {
+            var capturedSnap = snap;
+            int selectedIdx = FindSelectedIndexForSnapshot(snap.Id);
+            bool isIncluded = selectedIdx >= 0;
+            bool isCover = string.Equals(_coverSnapshotId, snap.Id, StringComparison.OrdinalIgnoreCase);
+
+            var card = new Border
+            {
+                Width = 148,
+                Margin = new Thickness(0, 0, 6, 6),
+                Padding = new Thickness(5),
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isIncluded ? "#FF0F293A" : "#FF1E293B")),
+                BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(
+                    isIncluded ? "#FF10B981" : (isCover ? "#FF38BDF8" : "#FF334155"))),
+                BorderThickness = new Thickness(isIncluded || isCover ? 1.5 : 1),
+                CornerRadius = new CornerRadius(6),
+                ToolTip = $"{snap.Label}\n{snap.DimensionsLabel} \u00B7 {snap.FriendlySizeLabel}\nSaved: {snap.CreatedUtc}"
+            };
+
+            var stack = new StackPanel();
+            var thumbGrid = new Grid { Height = 51, Background = Brushes.Black, ClipToBounds = true };
+            var img = new Image { Stretch = Stretch.Uniform, Source = GetOrLoadSnapshotThumb(snap) };
+            thumbGrid.Children.Add(img);
+
+            if (isIncluded)
+            {
+                var orderBadge = new Border
+                {
+                    Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DD065F46")),
+                    BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF10B981")),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(4, 1, 4, 1),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(2)
+                };
+                orderBadge.Child = new TextBlock
+                {
+                    Text = $"#{selectedIdx + 1}",
+                    Foreground = Brushes.White,
+                    FontSize = 9.5,
+                    FontWeight = FontWeights.Bold
+                };
+                thumbGrid.Children.Add(orderBadge);
+            }
+
+            if (isCover)
+            {
+                var coverBadge = new Border
+                {
+                    Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DD0369A1")),
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(4, 1, 4, 1),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(2)
+                };
+                coverBadge.Child = new TextBlock
+                {
+                    Text = "COVER",
+                    Foreground = Brushes.White,
+                    FontSize = 8.5,
+                    FontWeight = FontWeights.Bold
+                };
+                thumbGrid.Children.Add(coverBadge);
+            }
+
+            stack.Children.Add(thumbGrid);
+            stack.Children.Add(new TextBlock
+            {
+                Text = snap.Label,
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFF1F5F9")),
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 4, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = $"{snap.DimensionsLabel} \u00B7 {snap.FriendlySizeLabel}",
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF94A3B8")),
+                FontSize = 9,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+
+            var actions = new DockPanel { Margin = new Thickness(0, 4, 0, 0), LastChildFill = true };
+
+            var delBtn = new Button
+            {
+                Content = "\U0001F5D1",
+                Padding = new Thickness(5, 1.5, 5, 1.5),
+                FontSize = 10,
+                Margin = new Thickness(3, 0, 0, 0),
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF451A1A")),
+                BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF991B1B")),
+                ToolTip = $"Delete '{snap.Label}' from snapshot tray"
+            };
+            delBtn.Click += (_, _) =>
+            {
+                ThemeSnapshotTrayService.DeleteSnapshot(_snapshotThemeId, capturedSnap.Id);
+                _snapshotThumbCache.Remove(capturedSnap.Id);
+                if (string.Equals(_coverSnapshotId, capturedSnap.Id, StringComparison.OrdinalIgnoreCase))
+                    _coverSnapshotId = null;
+                _extraScreenshots.RemoveAll(s => string.Equals(s.SourceSnapshotId, capturedSnap.Id, StringComparison.OrdinalIgnoreCase));
+                ReloadSavedSnapshotsFromTray();
+                RefreshMediaGalleryUi();
+                StatusText.Text = $"Deleted snapshot '{capturedSnap.Label}' from tray.";
+            };
+            DockPanel.SetDock(delBtn, Dock.Right);
+            actions.Children.Add(delBtn);
+
+            var coverBtn = new Button
+            {
+                Content = isCover ? "Cover \u2713" : "Cover",
+                Padding = new Thickness(5, 1.5, 5, 1.5),
+                FontSize = 9.5,
+                Margin = new Thickness(3, 0, 0, 0),
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isCover ? "#FF065F46" : "#FF1E3A5F")),
+                BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isCover ? "#FF10B981" : "#FF38BDF8")),
+                ToolTip = "Use this snapshot as the primary Store cover thumbnail (thumbnail.png)"
+            };
+            coverBtn.Click += (_, _) => PromoteSnapshotToCover(capturedSnap);
+            DockPanel.SetDock(coverBtn, Dock.Right);
+            actions.Children.Add(coverBtn);
+
+            var includeChk = new CheckBox
+            {
+                Content = isIncluded ? "Added" : "Add",
+                IsChecked = isIncluded,
+                IsEnabled = isIncluded || !atCap,
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(isIncluded ? "#FF34D399" : "#FFCBD5E1")),
+                FontSize = 10,
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = (!isIncluded && atCap)
+                    ? $"Maximum {StoreMediaHelper.MaxScreenshotCount} extra screenshots reached \u2014 uncheck or remove one first."
+                    : (isIncluded ? "Uncheck to remove from Store upload" : "Check to include in Store gallery")
+            };
+            includeChk.Checked += (_, _) => ToggleSnapshotSelection(capturedSnap, true);
+            includeChk.Unchecked += (_, _) => ToggleSnapshotSelection(capturedSnap, false);
+            actions.Children.Add(includeChk);
+
+            stack.Children.Add(actions);
+            card.Child = stack;
+            SavedSnapshotsWrap.Children.Add(card);
+        }
+    }
+
     private void RefreshMediaGalleryUi()
     {
-        ScreenshotsCountText.Text = $"Extra Screenshots ({_extraScreenshots.Count} / {StoreMediaHelper.MaxScreenshotCount})";
+        RefreshSavedSnapshotsTrayUi();
+
+        ScreenshotsCountText.Text = $"Selected Store Screenshots ({_extraScreenshots.Count} / {StoreMediaHelper.MaxScreenshotCount})";
         bool canAddShot = _extraScreenshots.Count < StoreMediaHelper.MaxScreenshotCount;
         SnapCanvasBtn.IsEnabled = canAddShot;
         AddScreenshotBtn.IsEnabled = canAddShot;
@@ -224,10 +568,11 @@ public partial class UploadThemeDialog : Window
         {
             int idx = i;
             var shot = _extraScreenshots[i];
+            string displayTitle = !string.IsNullOrWhiteSpace(shot.DisplayLabel) ? shot.DisplayLabel! : shot.FileName;
 
             var card = new Border
             {
-                Width = 104,
+                Width = 114,
                 Margin = new Thickness(0, 0, 6, 6),
                 Padding = new Thickness(4),
                 Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FF1E293B")),
@@ -235,8 +580,8 @@ public partial class UploadThemeDialog : Window
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(5),
                 ToolTip = shot.WasResized && !string.IsNullOrWhiteSpace(shot.ResizeNote)
-                    ? $"{shot.FileName}\n{shot.ResizeNote}"
-                    : $"{shot.FileName} ({shot.Width}×{shot.Height}, {StoreMediaHelper.FormatSize(shot.Bytes.Length)})"
+                    ? $"{displayTitle}\n{shot.ResizeNote}"
+                    : $"{displayTitle} ({shot.Width}\u00D7{shot.Height}, {StoreMediaHelper.FormatSize(shot.Bytes.Length)})"
             };
 
             var stack = new StackPanel();
@@ -278,7 +623,7 @@ public partial class UploadThemeDialog : Window
 
             var removeBtn = new Button
             {
-                Content = "×",
+                Content = "\u00D7",
                 Width = 18,
                 Height = 18,
                 Padding = new Thickness(0),
@@ -305,7 +650,7 @@ public partial class UploadThemeDialog : Window
             stack.Children.Add(thumbGrid);
             stack.Children.Add(new TextBlock
             {
-                Text = $"{shot.Width}×{shot.Height}",
+                Text = displayTitle,
                 Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FFE2E8F0")),
                 FontSize = 9.5,
                 FontWeight = FontWeights.SemiBold,
@@ -314,11 +659,58 @@ public partial class UploadThemeDialog : Window
             });
             stack.Children.Add(new TextBlock
             {
-                Text = StoreMediaHelper.FormatSize(shot.Bytes.Length) + (shot.WasResized ? " (resized)" : ""),
+                Text = $"{shot.Width}\u00D7{shot.Height} \u00B7 {StoreMediaHelper.FormatSize(shot.Bytes.Length)}" + (shot.WasResized ? " (resized)" : ""),
                 Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(shot.WasResized ? "#FF38BDF8" : "#FF94A3B8")),
-                FontSize = 9,
+                FontSize = 8.5,
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
+
+            if (_extraScreenshots.Count > 1)
+            {
+                var moveRow = new Grid { Margin = new Thickness(0, 3, 0, 0) };
+                moveRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                moveRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+                moveRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                var leftBtn = new Button
+                {
+                    Content = "\u25C0",
+                    Padding = new Thickness(0, 1, 0, 1),
+                    FontSize = 9,
+                    IsEnabled = idx > 0,
+                    ToolTip = "Move earlier in Store gallery order"
+                };
+                leftBtn.Click += (_, _) =>
+                {
+                    if (idx > 0 && idx < _extraScreenshots.Count)
+                    {
+                        (_extraScreenshots[idx - 1], _extraScreenshots[idx]) = (_extraScreenshots[idx], _extraScreenshots[idx - 1]);
+                        RefreshMediaGalleryUi();
+                    }
+                };
+                Grid.SetColumn(leftBtn, 0);
+                moveRow.Children.Add(leftBtn);
+
+                var rightBtn = new Button
+                {
+                    Content = "\u25B6",
+                    Padding = new Thickness(0, 1, 0, 1),
+                    FontSize = 9,
+                    IsEnabled = idx < _extraScreenshots.Count - 1,
+                    ToolTip = "Move later in Store gallery order"
+                };
+                rightBtn.Click += (_, _) =>
+                {
+                    if (idx >= 0 && idx < _extraScreenshots.Count - 1)
+                    {
+                        (_extraScreenshots[idx], _extraScreenshots[idx + 1]) = (_extraScreenshots[idx + 1], _extraScreenshots[idx]);
+                        RefreshMediaGalleryUi();
+                    }
+                };
+                Grid.SetColumn(rightBtn, 2);
+                moveRow.Children.Add(rightBtn);
+                stack.Children.Add(moveRow);
+            }
 
             card.Child = stack;
             ScreenshotsStrip.Children.Add(card);
@@ -440,6 +832,7 @@ public partial class UploadThemeDialog : Window
         {
             byte[] png = _snapCanvasScreenshot();
             var shot = StoreMediaHelper.PrepareScreenshotFromBytes(png, $"canvas_shot_{_extraScreenshots.Count + 1}.png");
+            shot.DisplayLabel = $"Canvas Snap #{_extraScreenshots.Count + 1}";
             _extraScreenshots.Add(shot);
             RefreshMediaGalleryUi();
             StatusText.Text = $"Captured canvas screenshot #{_extraScreenshots.Count} ({shot.Width}×{shot.Height}, {StoreMediaHelper.FormatSize(shot.Bytes.Length)}).";
@@ -647,7 +1040,9 @@ public partial class UploadThemeDialog : Window
         try
         {
             _thumbnailPng = _recaptureThumbnail();
+            _coverSnapshotId = null;
             DisplayThumbnail(_thumbnailPng);
+            RefreshSavedSnapshotsTrayUi();
             StatusText.Text = "Re-captured live 960x360 cover thumbnail from canvas.";
         }
         catch (Exception ex)

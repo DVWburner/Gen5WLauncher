@@ -144,6 +144,11 @@
                         <ComboBoxItem Content="Map: Car Nav" Tag="car" />
                         <ComboBoxItem Content="Map: Off" Tag="none" />
                     </ComboBox>
+                    <Button x:Name="SnapPreviewBtn" Content="&#x1F4F7; Snap"
+                            Background="#FF0E4A6F" BorderBrush="#FF38BDF8"
+                            Margin="8,0,0,0" Padding="10,4"
+                            ToolTip="Capture a 1280×480 PNG snapshot of the current canvas view into this theme's Snapshot Tray for Theme Store upload"
+                            Click="OnSnapPreviewClick" />
                 </StackPanel>
             </WrapPanel>
         </Border>

@@ -198,25 +198,51 @@
                                 <TextBlock Text="Shown on the Theme Store listing &amp; in-car preview (uploaded alongside your package; never written into your .zip)."
                                            Foreground="#FF64748B" FontSize="10.5" TextWrapping="Wrap" Margin="0,2,0,8"/>
 
-                                <!-- EXTRA SCREENSHOTS -->
+                                <!-- SAVED EDITOR SNAPSHOTS TRAY / PICKER -->
+                                <Border Background="#FF111827" BorderBrush="#FF1E3A5F" BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,10">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,4">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button x:Name="SelectAllSnapshotsBtn" Content="Select All (up to 5)" Padding="8,2.5" FontSize="10.5"
+                                                        Background="#FF0E4A6F" BorderBrush="#FF38BDF8" Margin="0,0,5,0" Visibility="Collapsed"
+                                                        ToolTip="Include up to 5 saved snapshots in your Store gallery with one click"
+                                                        Click="OnSelectAllSnapshotsClick"/>
+                                                <Button x:Name="ClearSnapshotsBtn" Content="Clear Tray" Padding="8,2.5" FontSize="10.5"
+                                                        Background="#FF7F1D1D" BorderBrush="#FFEF4444" Visibility="Collapsed"
+                                                        ToolTip="Delete all saved editor snapshots for this theme"
+                                                        Click="OnClearSnapshotsClick"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="SavedSnapshotsHeaderText" Text="Saved Editor Snapshots (0)"
+                                                       Foreground="#FF7DD3FC" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <TextBlock x:Name="SavedSnapshotsHintText"
+                                                   Text="No saved snapshots yet — use &#x1F4F7; Snap on the editor toolbar to capture Day/Night views &amp; pages as you design."
+                                                   Foreground="#FF64748B" FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                        <ScrollViewer x:Name="SavedSnapshotsScroll" MaxHeight="225" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                                            <WrapPanel x:Name="SavedSnapshotsWrap" Orientation="Horizontal"/>
+                                        </ScrollViewer>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- SELECTED STORE SCREENSHOTS (COMBINED #1..#5 ORDER) -->
                                 <DockPanel Margin="0,0,0,6">
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <Button x:Name="SnapCanvasBtn" Content="Snap Current Canvas" Padding="8,3" FontSize="11"
+                                        <Button x:Name="SnapCanvasBtn" Content="Snap Current" Padding="8,3" FontSize="11"
                                                 Background="#FF0E4A6F" BorderBrush="#FF38BDF8" Margin="0,0,6,0"
-                                                ToolTip="Capture the current Studio canvas at 1280×480 PNG as an extra Store screenshot"
+                                                ToolTip="Capture the current Studio canvas at 1280×480 PNG directly into the selected Store screenshots list"
                                                 Click="OnSnapCanvasScreenshotClick"/>
                                         <Button x:Name="AddScreenshotBtn" Content="Add Image File..." Padding="8,3" FontSize="11"
-                                                ToolTip="Attach a .png or .jpg screenshot (oversized photos are automatically resized to ≤1920×1080 JPEG)"
+                                                ToolTip="Attach a .png or .jpg screenshot such as an in-car dash photo (oversized photos are automatically resized to ≤1920×1080 JPEG)"
                                                 Click="OnAddScreenshotFileClick"/>
                                     </StackPanel>
-                                    <TextBlock x:Name="ScreenshotsCountText" Text="Extra Screenshots (0 / 5)"
+                                    <TextBlock x:Name="ScreenshotsCountText" Text="Selected Store Screenshots (0 / 5)"
                                                Foreground="#FFE2E8F0" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center"/>
                                 </DockPanel>
 
                                 <Border Background="#FF111827" BorderBrush="#FF1E293B" BorderThickness="1" CornerRadius="6" Padding="8" MinHeight="48">
                                     <Grid>
                                         <TextBlock x:Name="ScreenshotsEmptyHint"
-                                                   Text="No extra screenshots attached (optional — up to 5 PNG/JPEG photos beyond cover thumbnail)."
+                                                   Text="No extra screenshots selected (optional — check saved snapshots above, Snap Current, or Add Image File up to 5 total)."
                                                    Foreground="#FF64748B" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap"/>
                                         <WrapPanel x:Name="ScreenshotsStrip" Orientation="Horizontal"/>
                                     </Grid>

@@ -72,8 +72,10 @@ public static class WhatsNewTracker
 
     public static IReadOnlyList<WhatsNewHighlight> Highlights { get; } = new List<WhatsNewHighlight>
     {
+        new("NEW", "In-Editor Snapshot Tray & Upload Snapshot Picker",
+            "Click \U0001F4F7 Snap right on the preview toolbar as you switch pages, Day/Night, charging, or Live Map states to save labeled 1280\u00D7480 PNG snapshots per theme (stored safely outside your theme folder). Open Upload to Theme Store to visually pick up to 5 snapshots, reorder #1\u2013#5, or promote any snapshot as your Cover thumbnail."),
         new("NEW", "Theme Store Multi-Screenshot & Demo Video Uploads",
-            "Attach up to 5 extra screenshots (with one-click Snap Current Canvas and automatic resizing) plus a Demo Video (.mp4/.mov H.264/HEVC or animated .gif up to 15s) — server auto-transcodes to KitKat-ready silent H.264 MP4 with zero ffmpeg needed in Studio."),
+            "Attach up to 5 extra screenshots (from your Snapshot Tray, Snap Current, or auto-resized image files) plus a Demo Video (.mp4/.mov H.264/HEVC or animated .gif up to 15s) \u2014 server auto-transcodes to KitKat-ready silent H.264 MP4 with zero ffmpeg needed in Studio."),
         new("NEW", "In-Studio & In-Car Theme Store Gallery & Video Preview",
             "Browse Store cards with Video and +N Photos pills, switch between Cover, extra screenshots, and looping demo video previews directly inside Studio and the in-car Theme Store."),
         new("NEW", "Revision Media Carry-Forward & 95 MB Upload Guard",
