@@ -220,6 +220,9 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
 
     @Override
     protected void onPause() {
+        if (switcherDialog != null) {
+            switcherDialog.dismissProjection();
+        }
         resumed = false;
         mainHandler.removeCallbacks(switcherTicker);
         closeIceTestOverlay();
@@ -229,6 +232,9 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
 
     @Override
     protected void onDestroy() {
+        if (switcherDialog != null) {
+            switcherDialog.dismissProjection();
+        }
         downloadCancelRequested = true;
         activeDownloadSeq++;
         mainHandler.removeCallbacksAndMessages(null);
@@ -255,6 +261,7 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
             return;
         }
         if (switcherDialog != null && switcherDialog.getVisibility() == View.VISIBLE) {
+            switcherDialog.dismissProjection();
             switcherDialog.setVisibility(View.GONE);
             telemetry.stop();
             return;
