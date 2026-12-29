@@ -116,8 +116,134 @@ public static class PresetCatalog
         new("Engine Running", "engine.running"),
         new("N Mode Active", "engine.drive_mode == 'N'"),
         new("Low Fuel Warning", "fuel.low_warn"),
-        new("Check Engine MIL Active", "engine.mil")
+        new("Check Engine MIL Active", "engine.mil"),
+        new("Live Map Active", "map.active"),
+        new("No Live Map (Fallback)", "!map.active"),
+        new("Phone Map Active", "map.source == 'phone'"),
+        new("Car Map Active", "map.source == 'car'"),
+        new("Daytime Mode", "car.day_mode"),
+        new("Nighttime Mode", "!car.day_mode")
     };
+
+    public sealed record MapTintPresetOption(string Display, string Id, double[]? Matrix)
+    {
+        public override string ToString() => Display;
+    }
+
+    public static IReadOnlyList<MapTintPresetOption> MapTintPresets { get; } = new List<MapTintPresetOption>
+    {
+        new("Original (No Tint)", "none", null),
+        new("Midnight Cyan", "midnight_cyan", new[]
+        {
+            0.62, 0.00, 0.12, 0.0, -10.0,
+            0.00, 0.88, 0.18, 0.0,   2.0,
+            0.04, 0.22, 1.15, 0.0,  18.0,
+            0.00, 0.00, 0.00, 1.0,   0.0
+        }),
+        new("Obsidian Circuit", "obsidian_circuit", new[]
+        {
+            0.55, 0.05, 0.08, 0.0, -18.0,
+            0.04, 0.72, 0.16, 0.0, -10.0,
+            0.08, 0.18, 1.05, 0.0,   6.0,
+            0.00, 0.00, 0.00, 1.0,   0.0
+        }),
+        new("Emerald EV", "emerald_ev", new[]
+        {
+            0.58, 0.08, 0.04, 0.0, -12.0,
+            0.06, 1.08, 0.10, 0.0,   8.0,
+            0.04, 0.18, 0.82, 0.0,   0.0,
+            0.00, 0.00, 0.00, 1.0,   0.0
+        }),
+        new("Amber Tactical", "amber_tactical", new[]
+        {
+            1.14, 0.14, 0.00, 0.0,  10.0,
+            0.10, 0.86, 0.04, 0.0,  -2.0,
+            0.00, 0.06, 0.52, 0.0, -16.0,
+            0.00, 0.00, 0.00, 1.0,   0.0
+        }),
+        new("Monochrome Dark", "monochrome_dark", new[]
+        {
+            0.24, 0.48, 0.09, 0.0, -12.0,
+            0.24, 0.48, 0.09, 0.0, -12.0,
+            0.24, 0.48, 0.09, 0.0, -10.0,
+            0.00, 0.00, 0.00, 1.0,   0.0
+        }),
+        new("Soft Day Light", "soft_day_light", new[]
+        {
+            0.96, 0.02, 0.02, 0.0,  14.0,
+            0.02, 0.97, 0.02, 0.0,  16.0,
+            0.02, 0.04, 0.98, 0.0,  18.0,
+            0.00, 0.00, 0.00, 1.0,   0.0
+        })
+    };
+
+    public static MapTintPresetOption? FindMatchingMapTintPreset(double[]? matrix)
+    {
+        if (matrix == null || matrix.Length != 20) return MapTintPresets[0];
+        foreach (var opt in MapTintPresets)
+        {
+            if (opt.Matrix == null) continue;
+            bool match = true;
+            for (int i = 0; i < 20; i++)
+            {
+                if (Math.Abs(opt.Matrix[i] - matrix[i]) > 0.005) { match = false; break; }
+            }
+            if (match) return opt;
+        }
+        return null;
+    }
+
+    public static string FormatColorMatrix(double[]? matrix)
+    {
+        if (matrix == null || matrix.Length != 20) return "";
+        return string.Join(", ", matrix.Select(v => v.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    public static bool TryParseColorMatrix(string? text, out double[]? matrix)
+    {
+        matrix = null;
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        string[] parts = text.Split(new[] { ',', ';', ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 20) return false;
+        var parsed = new double[20];
+        for (int i = 0; i < 20; i++)
+        {
+            if (!double.TryParse(parts[i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double v)
+                || double.IsNaN(v) || double.IsInfinity(v))
+                return false;
+            parsed[i] = v;
+        }
+        matrix = parsed;
+        return true;
+    }
+
+    public static LayoutNodeModel CreateLiveMapWidget(string? mapSource = null)
+    {
+        string? normalizedSrc = string.IsNullOrWhiteSpace(mapSource)
+            ? null
+            : mapSource.Trim().ToLowerInvariant() switch
+            {
+                "car" => "car",
+                "phone" => "phone",
+                _ => null
+            };
+        return new LayoutNodeModel
+        {
+            Id = "map_" + Guid.NewGuid().ToString("N")[..5],
+            Kind = "live_map",
+            Title = "Live Map",
+            MapSource = normalizedSrc,
+            ScaleType = "cover",
+            Action = new ActionSpecModel { Type = "preset", Cmd = "map" },
+            Style = new WidgetStyleModel
+            {
+                BgColor = "#D40D1829",
+                BorderColor = "#5538BDF8",
+                BorderWidthPx = 2,
+                CornerRadiusPx = 22
+            }
+        };
+    }
 
     public static IReadOnlyList<string> ThemeCategories { get; } = new List<string>
     {
@@ -591,7 +717,12 @@ public static class PresetCatalog
         new("energy.electronics_w", "Electronics Load (W)", "W", 0, 1500),
         new("energy.care_kw", "Battery Care Power Draw (kW)", "kW", 0, 10),
         new("profile.name", "Active Car Driver Profile Name (e.g. Alex / Driver 1 / Guest)", "", 0, 1),
-        new("profile.id", "Active Car Driver Profile ID (1 / 2 / 0)", "", 0, 3)
+        new("profile.id", "Active Car Driver Profile ID (1 / 2 / 0)", "", 0, 3),
+
+        TelemetrySensorOption.Category("NAVIGATION, MAP & DISPLAY"),
+        new("map.active", "Live Map Active (ACTIVE / OFF)", "", 0, 1),
+        new("map.source", "Active Live Map Source (phone / car / none)", "", 0, 2),
+        new("car.day_mode", "Car Display Day Mode (DAY / NIGHT)", "", 0, 1)
     };
 
     public static TelemetrySensorOption? FindSensorInfo(string? key)
@@ -652,6 +783,7 @@ public static class PresetCatalog
         "soc_ring",
         "icon",
         "image",
+        "live_map",
         "clock",
         "telemetry_badge",
         "switcher_status",

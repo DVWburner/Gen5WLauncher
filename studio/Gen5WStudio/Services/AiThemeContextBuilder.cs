@@ -109,6 +109,7 @@ public static class AiThemeContextBuilder
         sb.AppendLine("     ```");
         sb.AppendLine("- **Animated GIF Wallpaper (`animated_gif`):** Set `\"type\": \"animated_gif\"`, `\"gifAsset\": \"media/loop.gif\"` (software-decoded safely on Android 4.4; keep resolution <= `960x360` and size <= 6 MB).");
         sb.AppendLine("- **Animated Per-Card / Per-Tile Backgrounds:** Any panel or `tile` can also play its own animated loop via `style.bgAnimAsset` (`\"anim/card_wave\"` or `\"media/card.gif\"`), `style.bgAnimFps` (`15`), and `style.bgDimAlpha` (`0`–`230`, default `95`), or show a static card image via `style.bgBitmapAsset` (`\"img/card.jpg\"`).");
+        sb.AppendLine("- **In-Theme Daytime Backdrop (`background.day` — Optional):** Add a `\"day\": { ... }` object inside `background` to override `primaryColor`, `secondaryColor`, `accentColor`, `secondaryAccentColor`, `dimColor`, `bitmapAsset`, `framesDir`, `gifAsset`, or `videoAsset` automatically when the car switches to daytime mode (4s tunnel debounce on vehicle; toggled live via Studio's Day preview). Omit empty keys or omit `day` completely if your theme is single-look.");
         sb.AppendLine();
 
         // 4. Layout Containers & Composable Cards
@@ -142,6 +143,12 @@ public static class AiThemeContextBuilder
         sb.AppendLine("- `\"icon\"` / `\"image\"`: Renders SVG (`icon`: `\"icons/ev.svg\"` with optional `style.iconTint`) or raster image (`bitmapAsset`: `\"img/photo.png\"`, `scaleType`: `\"fit\" | \"cover\"`, `style.iconSizePx`).");
         sb.AppendLine("  - **Live Album Artwork (`telemetryKey: \"media.art\"`):** Set `\"kind\": \"image\"`, `\"telemetryKey\": \"media.art\"`, `\"icon\": \"icons/disc.svg\"` (fallback icon when idle or on older launchers), and `\"scaleType\": \"cover\"` with `style.cornerRadiusPx` to display live rounded album art from CarPlay, Android Auto, Bluetooth, USB Music, or Nature Sounds.");
         sb.AppendLine("  - **Dynamic Play/Pause Icon (`telemetryKey: \"media.playing\"`):** Set `\"kind\": \"icon\"`, `\"icon\": \"icons/play.svg\"`, `\"telemetryKey\": \"media.playing\"`, and `\"action\": {\"type\": \"preset\", \"cmd\": \"media_play_pause\"}` — the icon automatically swaps between `icons/play.svg` and `icons/pause.svg` in real time.");
+        sb.AppendLine("- `\"live_map\"`: Embedded live navigation map widget (streams Phone Android Auto map when companion `gen5w.aamap` is active, or the car's OEM navigation map out of the box, with a fixed-bounds fallback image when inactive so neighboring tiles never jump or resize).");
+        sb.AppendLine("  - `mapSource`: `\"auto\"` (default, omit when default — prefers Phone AA -> Car OEM Nav -> Fallback), `\"car\"` (Car OEM Nav -> Fallback), or `\"phone\"` (Phone AA -> Fallback).");
+        sb.AppendLine("  - **Fallback Image:** Set `bitmapAsset` (e.g. `\"img/map_fallback.png\"`) or `icon`, plus `scaleType` (`\"cover\"` default or `\"fit\"`). Also supports `day.bitmapAsset` / `day.icon` in daytime mode.");
+        sb.AppendLine("  - **Hardware Map Color Recoloring (20-float 4×5 Android ColorMatrix arrays in `style`):** `phoneColorMatrix`, `phoneDayColorMatrix`, `carColorMatrix`, `carDayColorMatrix` (4 rows of `[R, G, B, A, offset(0..255)]`). Applied in GPU hardware with zero per-frame CPU overhead.");
+        sb.AppendLine("  - **Soft Edge Alpha Masks (in `style` or `day.style`):** `mapMask` (`\"img/map_mask.png\"`, PNG alpha channel masks map edges smoothly) and optional `mapMaskCar` (car-map-specific mask; falls back to `mapMask` when omitted).");
+        sb.AppendLine("  - **Smart Tap Action:** Pairing `live_map` with `\"action\": {\"type\": \"preset\", \"cmd\": \"map\"}` opens Android Auto when the Phone map is active, or OEM Navigation when the Car map is active.");
         sb.AppendLine("- `\"clock\"`: Live time (`h:mm a`) + uppercase date (`EEE, MMM d`); customizable via `style.titleSizePx`, `style.subtitleSizePx`, `style.textColor`, `style.accentColor`, `style.fontFamily`.");
         sb.AppendLine("- `\"telemetry_badge\"`: Compact top-bar sensor pill (uppercase `title` label above live `telemetryKey` value).");
         sb.AppendLine("- `\"tile\"`: Ready-made action/telemetry card with `icon`, `title`, `subtitle`, optional top-right `badgeText` pill, and `action`.");
@@ -180,9 +187,17 @@ public static class AiThemeContextBuilder
         sb.AppendLine("  \"bgAnimAsset\": \"anim/card_loop\",");
         sb.AppendLine("  \"bgAnimFps\": 15,");
         sb.AppendLine("  \"bgDimAlpha\": 95,");
+        sb.AppendLine("  \"phoneColorMatrix\": [0.62, 0, 0.12, 0, -10, 0, 0.88, 0.18, 0, 2, 0.04, 0.22, 1.15, 0, 18, 0, 0, 0, 1, 0],");
+        sb.AppendLine("  \"phoneDayColorMatrix\": [0.96, 0.02, 0.02, 0, 14, 0.02, 0.97, 0.02, 0, 16, 0.02, 0.04, 0.98, 0, 18, 0, 0, 0, 1, 0],");
+        sb.AppendLine("  \"carColorMatrix\": [0.62, 0, 0.12, 0, -10, 0, 0.88, 0.18, 0, 2, 0.04, 0.22, 1.15, 0, 18, 0, 0, 0, 1, 0],");
+        sb.AppendLine("  \"carDayColorMatrix\": [0.96, 0.02, 0.02, 0, 14, 0.02, 0.97, 0.02, 0, 16, 0.02, 0.04, 0.98, 0, 18, 0, 0, 0, 1, 0],");
+        sb.AppendLine("  \"mapMask\": \"img/map_mask.png\",");
+        sb.AppendLine("  \"mapMaskCar\": \"img/map_mask_car.png\",");
         sb.AppendLine("  \"paddingPx\": [18, 14, 18, 14]");
         sb.AppendLine("}");
         sb.AppendLine("```");
+        sb.AppendLine("- **In-Place Day/Night Overrides (`\"day\"` object on ANY panel or widget):**");
+        sb.AppendLine("  - Add an optional `\"day\": { \"bitmapAsset\": \"img/card_day.png\", \"icon\": \"icons/day.svg\", \"style\": { \"bgColor\": \"#E8F1F5F9\", \"bgEndColor\": \"#E8E2E8F0\", \"borderColor\": \"#550284C7\", \"accentColor\": \"#FF0284C7\", \"textColor\": \"#FF0F172A\", \"subTextColor\": \"#FF475569\", \"iconTint\": \"#FF0284C7\", \"bgBitmapAsset\": \"img/panel_day.jpg\", \"bgAnimAsset\": \"anim/panel_day\", \"bgDimAlpha\": 40, \"mapMask\": \"img/map_mask_day.png\", \"mapMaskCar\": \"img/map_mask_car_day.png\" } }` to mutate colors, artwork, masks, and card media strictly in place when the car enters Daytime mode — without rebuilding the layout hierarchy or disconnecting `live_map`!");
         sb.AppendLine("- **`gradientAngle` Android Octants:** `0` (Left->Right), `45` (BottomLeft->TopRight), `90` (Bottom->Top), `135` (BottomRight->TopLeft), `180` (Right->Left), `225` (TopRight->BottomLeft), `270` (Top->Bottom), `315` (TopLeft->BottomRight).");
         sb.AppendLine("- **Fonts (`style.fontFamily`):** Built-in presets: " + string.Join(", ", PresetCatalog.FontPresets.Where(f => !string.IsNullOrEmpty(f)).Select(f => $"`\"{f}\"`")) + ", OR a bundled font file path `\"fonts/myfont.ttf\"` / `\"fonts/myfont.otf\"`.");
         sb.AppendLine("- **Idle & Press Animations (`animation` object on any panel or widget):**");
@@ -194,8 +209,8 @@ public static class AiThemeContextBuilder
         sb.AppendLine("  - `mode`: `\"pills\"` (shows `pageTitle` chips), `\"numbers\"` (`1, 2, 3`), `\"dots\"` (compact capsules), or `\"none\"`.");
         sb.AppendLine("  - `align`: `\"left\" | \"center\" | \"right\"`, `activeFillColor`, `inactiveFillColor`, `activeBorderColor`, `inactiveBorderColor`, `activeTextColor`, `inactiveTextColor`, `fontFamily`, `fontWeight`, `fontItalic`, `textSizePx`, `cornerRadiusPx`, `borderWidthPx`, `gapPx`, `padXPx`, `padYPx`, `dotWidthPx`, `dotHeightPx`, `activeDotWidthPx`.");
         sb.AppendLine("- **Conditional Visibility (`visibleWhen` & `hideMode` on ANY panel or widget):**");
-        sb.AppendLine("  - `visibleWhen`: Optional live telemetry rule string (omit or `\"\"` = always visible). Supports `||`/`OR`, `&&`/`AND`, `!`/`NOT`, `(...)`, comparisons `==`, `!=`, `>=`, `<=`, `>`, `<`, numbers, quoted strings (`'PARK'`, `'CarPlay'`), state words (`PARK`, `DRIVE`, `ON`, `OFF`, `OPEN`, `CLOSED`, `CHARGING`, `IDLE`), and bare truthy checks (`gear.park`, `!gear.park`, `moving`, `charging`, `door.any_open`, `media.playing`).");
-        sb.AppendLine("  - Examples: `\"visibleWhen\": \"gear.park\"`, `\"visibleWhen\": \"speed_mph >= 30\"`, `\"visibleWhen\": \"hv.soc < 20 && !charging\"`, `\"visibleWhen\": \"door.any_open || trunk.open\"`.");
+        sb.AppendLine($"  - `visibleWhen`: Optional live telemetry rule string (omit or `\"\"` = always visible; max {VisibilityRuleEvaluator.MaxExpressionLength} chars). Supports `||`/`OR`, `&&`/`AND`, `!`/`NOT`, `(...)`, comparisons `==`, `!=`, `>=`, `<=`, `>`, `<`, numbers, quoted strings (`'PARK'`, `'CarPlay'`, `'phone'`, `'car'`), state words (`PARK`, `DRIVE`, `ON`, `OFF`, `OPEN`, `CLOSED`, `CHARGING`, `IDLE`, `DAY`, `NIGHT`, `PHONE`, `CAR`, `NONE`), and bare truthy checks (`gear.park`, `!gear.park`, `moving`, `charging`, `door.any_open`, `media.playing`, `map.active`, `car.day_mode`).");
+        sb.AppendLine("  - Examples: `\"visibleWhen\": \"gear.park\"`, `\"visibleWhen\": \"speed_mph >= 30\"`, `\"visibleWhen\": \"hv.soc < 20 && !charging\"`, `\"visibleWhen\": \"map.active\"`, `\"visibleWhen\": \"!map.active\"`, `\"visibleWhen\": \"map.source == 'phone'\"`, `\"visibleWhen\": \"car.day_mode\"`.");
         sb.AppendLine("  - `hideMode`: `\"hidden\"` (default, omit when default -> `View.INVISIBLE`, keeps layout slot reserved so grids never jump while driving) or `\"collapse\"` (`View.GONE`, reclaims layout space in flex/grid containers).");
         sb.AppendLine("  - Safety guarantee: blank or malformed `visibleWhen` expressions always fail open to visible and never throw.");
         sb.AppendLine();
@@ -212,6 +227,7 @@ public static class AiThemeContextBuilder
         sb.AppendLine("  - `energy.drivetrain_kw`, `energy.climate_kw`, `energy.electronics_w`, and `energy.care_kw` report live EV Energy Flow directly from `IHEVService` with zero HMG-API dependency.");
         sb.AppendLine("  - **Hybrid / HEV Fuel Economy (`hev.average`, `hev.secondary`, `hev.secondary_label`):** Demand-gated (only polled when the active theme references a `hev.*` key, zero overhead on EVs). Leave `unit` empty to display the car's native `AVG_FCU` unit (`km/L`, `L/100km`, `MPG`), or set `unit` to `\"km/L\"`, `\"L/100km\"`, or `\"MPG\"` to force unit conversion.");
         sb.AppendLine("  - **Gas / ICE & N-Series Performance (`engine.*`, `fuel.*`, `gear.position`):** `engine.oil_temp` and `engine.coolant_temp` automatically follow the car's °C / °F unit preference; `fuel.range` automatically follows mi / km; `engine.boost_psi` defaults to `\"psi\"` and supports optional `\"bar\"` or `\"kPa\"` `unit` overrides.");
+        sb.AppendLine("  - **Live Map & Display Mode (`map.active`, `map.source`, `car.day_mode`):** Local launcher telemetry keys (never sent over CAN/HomeSwitcher IPC). `map.active` reports `ACTIVE`/`OFF` (`1`/`0`), `map.source` reports `phone`/`car`/`none`, and `car.day_mode` reports `DAY`/`NIGHT` (`1`/`0`). Pair with `visibleWhen` (e.g. `\"!map.active\"` or `\"map.source == 'phone'\"` or `\"car.day_mode\"`) for dynamic map overlays or day/night badges.");
         sb.AppendLine();
         sb.AppendLine("### Available Live Telemetry Keys (`telemetryKey`)");
         foreach (var s in PresetCatalog.TelemetrySensors)

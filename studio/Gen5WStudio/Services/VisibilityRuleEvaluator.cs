@@ -34,6 +34,7 @@ public readonly struct TelemetryEvalValue
 /// </summary>
 public static class VisibilityRuleEvaluator
 {
+    public const int MaxExpressionLength = 2048;
     private const double NumericEpsilon = 1e-6;
 
     private static readonly HashSet<string> KnownStateWordsExact = new(StringComparer.Ordinal)
@@ -41,7 +42,8 @@ public static class VisibilityRuleEvaluator
         "PARK", "DRIVE", "ON", "OFF", "OPEN", "CLOSED", "CHARGING", "IDLE",
         "READY", "STANDBY", "MOVING", "STOPPED", "LOCKED", "UNLOCKED",
         "PLAYING", "PAUSED", "MUTED", "ACTIVE", "OK", "LOW", "MED", "HIGH",
-        "FAULT", "LO", "HI", "AUTO"
+        "FAULT", "LO", "HI", "AUTO",
+        "DAY", "NIGHT", "PHONE", "CAR", "NONE"
     };
 
     private static readonly HashSet<string> KnownStateWordsIgnoreCase = new(KnownStateWordsExact, StringComparer.OrdinalIgnoreCase);
@@ -181,6 +183,7 @@ public static class VisibilityRuleEvaluator
     public static bool Evaluate(string? expression, ValueResolver resolver)
     {
         if (string.IsNullOrWhiteSpace(expression)) return true;
+        if (expression.Length > MaxExpressionLength) return true;
         if (resolver == null) return true;
 
         try
@@ -207,6 +210,11 @@ public static class VisibilityRuleEvaluator
     {
         error = null;
         if (string.IsNullOrWhiteSpace(expression)) return true;
+        if (expression.Length > MaxExpressionLength)
+        {
+            error = $"Expression exceeds maximum length ({MaxExpressionLength} characters).";
+            return false;
+        }
 
         try
         {
