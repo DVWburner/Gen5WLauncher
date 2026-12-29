@@ -20,6 +20,7 @@ public final class BackgroundSpec {
     public String videoAsset = "";
     public int fps = 16;
     public float speed = 1.0f;
+    public AnimSpeedSpec animSpeed = new AnimSpeedSpec();
 
     private static final String[] DAY_KEYS = {
             "primaryColor", "secondaryColor", "accentColor", "secondaryAccentColor", "dimColor",
@@ -43,6 +44,7 @@ public final class BackgroundSpec {
         bg.videoAsset = obj.optString("videoAsset", "");
         bg.fps = Math.max(1, Math.min(30, obj.optInt("fps", bg.fps)));
         bg.speed = (float) obj.optDouble("speed", 1.0);
+        bg.animSpeed = AnimSpeedSpec.fromJson(obj);
         return bg;
     }
 
@@ -54,6 +56,9 @@ public final class BackgroundSpec {
             if (day.has(key) && !day.isNull(key) && !day.optString(key, "").trim().isEmpty()) {
                 return true;
             }
+        }
+        if (AnimSpeedSpec.hasAnyDayOverride(day)) {
+            return true;
         }
         return false;
     }
@@ -81,6 +86,7 @@ public final class BackgroundSpec {
                     }
                 }
             }
+            AnimSpeedSpec.mergeDayOverrides(merged, dayObj);
         } catch (Exception e) {
             return fromJson(baseObj);
         }
@@ -101,7 +107,8 @@ public final class BackgroundSpec {
                 && strEq(bitmapAsset, o.bitmapAsset)
                 && strEq(framesDir, o.framesDir)
                 && strEq(gifAsset, o.gifAsset)
-                && strEq(videoAsset, o.videoAsset);
+                && strEq(videoAsset, o.videoAsset)
+                && (animSpeed == null ? o.animSpeed == null : animSpeed.equalsSpec(o.animSpeed));
     }
 
     private static boolean strEq(String a, String b) {

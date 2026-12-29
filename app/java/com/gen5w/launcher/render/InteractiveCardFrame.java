@@ -15,8 +15,13 @@ import android.view.View;
 import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 
+import com.gen5w.launcher.ipc.TelemetryModel;
+import com.gen5w.launcher.model.AnimSpeedSpec;
 import com.gen5w.launcher.model.AnimationSpec;
 import com.gen5w.launcher.model.WidgetStyle;
+
+import java.util.Collections;
+import java.util.Map;
 
 /**
  * Interactive card/panel host supporting gradient backgrounds, static bitmap fills,
@@ -30,6 +35,11 @@ public final class InteractiveCardFrame extends FrameLayout {
     private final Matrix bgMatrix = new Matrix();
     private final Rect bgDstRect = new Rect();
     private AnimatedMediaLayer animLayer;
+    private AnimSpeedSpec fallbackAnimSpeed;
+    private AnimSpeedSpec activeAnimSpeed;
+    private int activeStaticFps = 15;
+    private TelemetryModel.Snapshot lastSnapshot = TelemetryModel.Snapshot.EMPTY;
+    private boolean lastPreferMph = false;
     private boolean shimmerEnabled = false;
     private boolean glowEnabled = false;
     private boolean externalPaused = false;
@@ -57,11 +67,21 @@ public final class InteractiveCardFrame extends FrameLayout {
     }
 
     public void configureVisualEffects(WidgetStyle style, AnimationSpec anim, AssetResolver assets, float scaledRadiusPx) {
+        configureVisualEffects(style, anim, null, assets, scaledRadiusPx);
+    }
+
+    public void configureVisualEffects(
+            WidgetStyle style,
+            AnimationSpec anim,
+            AnimSpeedSpec fallbackSpeed,
+            AssetResolver assets,
+            float scaledRadiusPx) {
         this.cornerRadiusPx = scaledRadiusPx;
         String effect = (anim != null && anim.idleEffect != null) ? anim.idleEffect : "none";
         this.shimmerEnabled = "shimmer".equals(effect);
         this.glowEnabled = "glow".equals(effect) || "border_glow".equals(effect) || "ev_reactive".equals(effect);
         this.animSpeed = anim != null ? anim.idleSpeed : 1.0f;
+        this.fallbackAnimSpeed = fallbackSpeed;
         this.glowColor = style != null ? style.accentColor : 0xFF38BDF8;
         this.dimAlpha = style != null ? style.bgDimAlpha : 85;
         this.bgBitmap = null;
@@ -104,6 +124,9 @@ public final class InteractiveCardFrame extends FrameLayout {
             if (assets != null && !prevBmp.isEmpty() && !prevBmp.equals(this.currentBgBitmapRef)) {
                 assets.forget(prevBmp);
             }
+        } else {
+            updateActiveAnimSpeed(style);
+            applySpeedLinkedFps(lastSnapshot, lastPreferMph);
         }
         if (shimmerEnabled || glowEnabled || bgBitmap != null) {
             setWillNotDraw(false);
@@ -116,6 +139,7 @@ public final class InteractiveCardFrame extends FrameLayout {
         String bmpRef = (style != null && style.bgBitmapAsset != null) ? style.bgBitmapAsset.trim() : "";
         this.currentBgAnimRef = animRef;
         this.currentBgBitmapRef = bmpRef;
+        updateActiveAnimSpeed(style);
 
         if (style != null && assets != null && !animRef.isEmpty()) {
             this.bgBitmap = null;
@@ -130,6 +154,7 @@ public final class InteractiveCardFrame extends FrameLayout {
                 animLayer.setVideo(assets, animRef, bmpRef, dimAlpha);
             } else {
                 animLayer.setFrames(assets, animRef, style.bgAnimFps, true, dimAlpha);
+                applySpeedLinkedFps(lastSnapshot, lastPreferMph);
             }
         } else {
             if (animLayer != null) {
@@ -145,6 +170,37 @@ public final class InteractiveCardFrame extends FrameLayout {
                 this.bgBitmap = null;
                 this.bgBitmapShader = null;
             }
+        }
+    }
+
+    private void updateActiveAnimSpeed(WidgetStyle style) {
+        this.activeStaticFps = style != null ? style.bgAnimFps : 15;
+        if (style != null && style.animSpeed != null && style.animSpeed.hasSpeedKey()) {
+            this.activeAnimSpeed = style.animSpeed;
+        } else {
+            this.activeAnimSpeed = fallbackAnimSpeed;
+        }
+    }
+
+    public void updateTelemetry(TelemetryModel.Snapshot snapshot, boolean preferMph) {
+        this.lastSnapshot = snapshot != null ? snapshot : TelemetryModel.Snapshot.EMPTY;
+        this.lastPreferMph = preferMph;
+        applySpeedLinkedFps(this.lastSnapshot, preferMph);
+    }
+
+    private void applySpeedLinkedFps(TelemetryModel.Snapshot snapshot, boolean preferMph) {
+        if (animLayer == null || animLayer.getVisibility() != VISIBLE || currentBgAnimRef.isEmpty()) {
+            return;
+        }
+        if (AnimatedMediaLayer.isGifAsset(currentBgAnimRef) || AnimatedMediaLayer.isVideoAsset(currentBgAnimRef)) {
+            return;
+        }
+        if (activeAnimSpeed != null && activeAnimSpeed.isActive()) {
+            Map<String, String> values = snapshot != null ? snapshot.allValues : Collections.<String, String>emptyMap();
+            float effFps = activeAnimSpeed.evaluateFps(values, preferMph, (float) activeStaticFps);
+            animLayer.setDynamicFps(effFps);
+        } else {
+            animLayer.clearDynamicFps();
         }
     }
 

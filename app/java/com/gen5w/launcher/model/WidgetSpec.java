@@ -27,6 +27,9 @@ public final class WidgetSpec extends LayoutNode {
     public int maxLines = 1;
     public String scaleType = "fit"; // fit | cover
     public String mapSource = "auto"; // auto | car | phone (for live_map)
+    public String clockFormat = ""; // optional SimpleDateFormat pattern for kind=="clock" (single-line mode)
+    public boolean clockUppercase = false; // uppercase rendered clock text (and default date line)
+    public boolean showDate = true; // default clock secondary date line (always hidden when clockFormat is non-empty)
 
     public static WidgetSpec fromJson(JSONObject obj) {
         WidgetSpec w = new WidgetSpec();
@@ -77,6 +80,22 @@ public final class WidgetSpec extends LayoutNode {
         }
         if (!obj.isNull("mapSource")) {
             w.mapSource = normalizeMapSource(obj.optString("mapSource", "auto"));
+        }
+        String rawClockFmt = "";
+        if (!obj.isNull("clockFormat")) {
+            rawClockFmt = obj.optString("clockFormat", "");
+        }
+        if ((rawClockFmt == null || rawClockFmt.trim().isEmpty()) && !obj.isNull("format")) {
+            rawClockFmt = obj.optString("format", "");
+        }
+        w.clockFormat = rawClockFmt == null ? "" : rawClockFmt.trim();
+        if (!obj.isNull("clockUppercase")) {
+            w.clockUppercase = obj.optBoolean("clockUppercase", false);
+        } else if (!obj.isNull("uppercase")) {
+            w.clockUppercase = obj.optBoolean("uppercase", false);
+        }
+        if (!obj.isNull("showDate")) {
+            w.showDate = obj.optBoolean("showDate", true);
         }
         return w;
     }

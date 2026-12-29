@@ -23,6 +23,7 @@ public abstract class LayoutNode {
     private WidgetStyle otherStyle;
     public IndicatorStyle indicator;
     public AnimationSpec animation = new AnimationSpec();
+    public AnimSpeedSpec animSpeed = new AnimSpeedSpec();
     public ActionSpec action = new ActionSpec();
     public String visibleWhen = "";
     public String hideMode = "hidden"; // hidden (View.INVISIBLE) | collapse (View.GONE)
@@ -63,6 +64,7 @@ public abstract class LayoutNode {
             indicator = IndicatorStyle.fromJson(indObj);
         }
         animation = AnimationSpec.fromJson(obj.optJSONObject("animation"));
+        animSpeed = AnimSpeedSpec.fromJson(obj);
         action = ActionSpec.fromJson(obj.optJSONObject("action"));
         if (!obj.isNull("visibleWhen")) {
             visibleWhen = obj.optString("visibleWhen", visibleWhen);
@@ -87,6 +89,40 @@ public abstract class LayoutNode {
     /** Returns the alternate look's WidgetStyle if present, or null. */
     public WidgetStyle otherStyle() {
         return otherStyle;
+    }
+
+    /** Returns the effective speed-linked animation spec for the active look (style -> node -> animation). */
+    public AnimSpeedSpec effectiveAnimSpeed() {
+        return resolveAnimSpeedForStyle(style);
+    }
+
+    /** Resolves speed-linked animation spec for the given style with node/animation fallback. */
+    public AnimSpeedSpec resolveAnimSpeedForStyle(WidgetStyle st) {
+        if (st != null && st.animSpeed != null && st.animSpeed.hasSpeedKey()) {
+            return st.animSpeed;
+        }
+        if (animSpeed != null && animSpeed.hasSpeedKey()) {
+            return animSpeed;
+        }
+        if (animation != null && animation.animSpeed != null && animation.animSpeed.hasSpeedKey()) {
+            return animation.animSpeed;
+        }
+        return st != null ? st.animSpeed : animSpeed;
+    }
+
+    /** Whether either the current look or alternate day/night look configures an active speed-linked animation. */
+    public boolean hasAnySpeedLinkedAnim() {
+        AnimSpeedSpec cur = effectiveAnimSpeed();
+        if (cur != null && cur.isActive()) {
+            return true;
+        }
+        if (otherStyle != null) {
+            AnimSpeedSpec alt = resolveAnimSpeedForStyle(otherStyle);
+            if (alt != null && alt.isActive()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Trades the day look for the night one or back. Only ThemePack calls this, for the whole theme at once. */

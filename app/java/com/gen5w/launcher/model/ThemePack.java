@@ -28,6 +28,11 @@ public final class ThemePack {
         return day;
     }
 
+    /** Returns the alternate day/night BackgroundSpec if present, or null. */
+    public BackgroundSpec otherBackground() {
+        return otherBackground;
+    }
+
     /** Whether anything in this theme looks different by day. */
     public boolean hasDayLook() {
         return otherBackground != null || hasDayLook(root);
