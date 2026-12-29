@@ -30,6 +30,7 @@ public final class ThemeStoreClient {
     public static final String DEFAULT_BASE_URL = "https://market.ioniqthemes.com";
     public static final int MAX_CATALOG_BYTES = 4 * 1024 * 1024;
     public static final int MAX_THUMBNAIL_BYTES = 6 * 1024 * 1024;
+    public static final long MAX_PREVIEW_VIDEO_BYTES = 6L * 1024L * 1024L;
     public static final long MAX_PACKAGE_BYTES = 150L * 1024L * 1024L;
     private static final int CONNECT_TIMEOUT_MS = 12000;
     private static final int READ_TIMEOUT_MS = 25000;
@@ -180,6 +181,93 @@ public final class ThemeStoreClient {
         }
     }
 
+    public File downloadPreviewVideoToFile(String videoUrl, File destFile, long maxBytes) throws IOException {
+        return downloadPreviewVideoToFile(videoUrl, destFile, maxBytes, null);
+    }
+
+    public File downloadPreviewVideoToFile(
+            String videoUrl,
+            File destFile,
+            long maxBytes,
+            CancelFlag cancel) throws IOException {
+        String abs = resolveStoreUrl(videoUrl);
+        if (abs.isEmpty()) {
+            throw new IOException("Blocked or missing preview video URL.");
+        }
+        if (destFile == null) {
+            throw new IllegalArgumentException("Missing preview video destination file.");
+        }
+        long cap = maxBytes > 0L ? maxBytes : MAX_PREVIEW_VIDEO_BYTES;
+        File parent = destFile.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IOException("Cannot create preview video cache folder.");
+        }
+        File partFile = parent != null
+                ? new File(parent, destFile.getName() + ".part")
+                : new File(destFile.getPath() + ".part");
+        if (partFile.exists()) {
+            partFile.delete();
+        }
+
+        boolean completed = false;
+        HttpURLConnection conn = openGetConnection(abs);
+        try {
+            int code = conn.getResponseCode();
+            if (code != HttpURLConnection.HTTP_OK) {
+                throw new IOException("Preview video HTTP " + code);
+            }
+            long contentLength = parseContentLengthHeader(conn);
+            if (contentLength > cap) {
+                throw new IOException("Preview video exceeds " + cap + " byte safety limit.");
+            }
+            if (contentLength == 0L) {
+                throw new IOException("Preview video response was empty.");
+            }
+
+            InputStream in = conn.getInputStream();
+            FileOutputStream out = new FileOutputStream(partFile);
+            try {
+                byte[] buf = new byte[16384];
+                long total = 0L;
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    if (cancel != null && cancel.isCancelled()) {
+                        throw new IOException("Preview video download cancelled.");
+                    }
+                    total += n;
+                    if (total > cap) {
+                        throw new IOException("Preview video exceeds " + cap + " byte safety limit.");
+                    }
+                    out.write(buf, 0, n);
+                }
+                if (total <= 0L) {
+                    throw new IOException("Preview video response was empty.");
+                }
+                out.flush();
+            } finally {
+                try { in.close(); } catch (IOException ignored) {}
+                try { out.close(); } catch (IOException ignored) {}
+            }
+
+            if (cancel != null && cancel.isCancelled()) {
+                throw new IOException("Preview video download cancelled.");
+            }
+            if (destFile.exists() && !destFile.delete()) {
+                throw new IOException("Cannot replace existing preview video cache file.");
+            }
+            if (!partFile.renameTo(destFile)) {
+                throw new IOException("Cannot finalize preview video cache file.");
+            }
+            completed = true;
+            return destFile;
+        } finally {
+            conn.disconnect();
+            if (!completed && partFile.exists()) {
+                partFile.delete();
+            }
+        }
+    }
+
     public void downloadPackageStreamed(
             String downloadUrl,
             File destFile,
@@ -295,10 +383,48 @@ public final class ThemeStoreClient {
                 if (!t.isEmpty()) item.tags.add(t);
             }
         }
+        JSONArray shots = o.optJSONArray("screenshots");
+        if (shots != null) {
+            for (int i = 0; i < shots.length(); i++) {
+                JSONObject so = shots.optJSONObject(i);
+                if (so == null) continue;
+                String shotUrl = resolveStoreUrl(optCleanString(so, "url"));
+                if (shotUrl.isEmpty()) continue;
+                String shotCt = optCleanString(so, "contentType");
+                int shotW = Math.max(0, so.optInt("width", 0));
+                int shotH = Math.max(0, so.optInt("height", 0));
+                item.screenshots.add(new StoreThemeListing.StoreScreenshot(shotUrl, shotCt, shotW, shotH));
+            }
+        }
+        if (!o.isNull("previewVideo")) {
+            JSONObject pv = o.optJSONObject("previewVideo");
+            if (pv != null) {
+                String videoUrl = resolveStoreUrl(optCleanString(pv, "url"));
+                if (!videoUrl.isEmpty()) {
+                    String videoCt = optCleanString(pv, "contentType");
+                    String posterUrl = resolveStoreUrl(optCleanString(pv, "posterUrl"));
+                    String posterCt = optCleanString(pv, "posterContentType");
+                    int vw = Math.max(0, pv.optInt("width", 0));
+                    int vh = Math.max(0, pv.optInt("height", 0));
+                    long durMs = Math.max(0L, pv.optLong("durationMs", 0L));
+                    long sizeBytes = Math.max(0L, pv.optLong("fileSizeBytes", 0L));
+                    item.previewVideo = new StoreThemeListing.StorePreviewVideo(
+                            videoUrl, videoCt, posterUrl, posterCt, vw, vh, durMs, sizeBytes);
+                }
+            }
+        }
         if (item.id.isEmpty() && item.downloadUrl.isEmpty()) {
             return null;
         }
         return item;
+    }
+
+    private static String optCleanString(JSONObject o, String key) {
+        if (o == null || o.isNull(key)) {
+            return "";
+        }
+        String s = o.optString(key, "");
+        return s == null ? "" : s.trim();
     }
 
     public String resolveStoreUrl(String raw) {
@@ -346,8 +472,8 @@ public final class ThemeStoreClient {
         return haystack != null && haystack.toLowerCase(Locale.US).contains(needleLower);
     }
 
-    private static String buildQueryString(String category, String query) throws IOException {
-        StringBuilder sb = new StringBuilder("?sort=newest");
+    public static String buildQueryString(String category, String query) throws IOException {
+        StringBuilder sb = new StringBuilder("?includeMedia=true&sort=newest");
         if (category != null && !category.trim().isEmpty() && !"All Categories".equalsIgnoreCase(category.trim())) {
             sb.append("&category=").append(URLEncoder.encode(category.trim(), "UTF-8"));
         }
@@ -355,6 +481,21 @@ public final class ThemeStoreClient {
             sb.append("&q=").append(URLEncoder.encode(query.trim(), "UTF-8"));
         }
         return sb.toString();
+    }
+
+    private HttpURLConnection openGetConnection(String initialUrl) throws IOException {
+        return openConnectionWithRedirects(initialUrl);
+    }
+
+    private static long parseContentLengthHeader(HttpURLConnection conn) {
+        try {
+            String raw = conn.getHeaderField("Content-Length");
+            if (raw != null && !raw.trim().isEmpty()) {
+                return Long.parseLong(raw.trim());
+            }
+        } catch (Throwable ignored) {
+        }
+        return conn.getContentLength();
     }
 
     private HttpURLConnection openConnectionWithRedirects(String initialUrl) throws IOException {

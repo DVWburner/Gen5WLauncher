@@ -19,6 +19,8 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Memory-safe, bounded disk + RAM thumbnail cache and decoder for KitKat (API 19).
@@ -28,17 +30,37 @@ import java.util.concurrent.Executors;
 public final class StoreThumbnailLoader {
     private static final int MEM_CACHE_KB = 6 * 1024;
     private static final long MAX_DISK_CACHE_BYTES = 16L * 1024L * 1024L;
+    private static final long MAX_VIDEO_DISK_CACHE_BYTES = 15L * 1024L * 1024L;
+    private static final long MAX_VIDEO_FILE_BYTES = ThemeStoreClient.MAX_PREVIEW_VIDEO_BYTES;
+
+    public interface VideoCallback {
+        void onReady(File localMp4);
+        void onError(String errorMessage);
+    }
+
+    public interface VideoRequestHandle {
+        void cancel();
+        boolean isCancelled();
+    }
 
     private final File diskCacheDir;
+    private final File videoCacheDir;
+    private final Object videoDiskLock = new Object();
     private final ThemeStoreClient client;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
     private final LruCache<String, Bitmap> memCache;
+    private volatile boolean shutDown = false;
+    private final AtomicInteger activeVideoToken = new AtomicInteger(0);
 
     public StoreThumbnailLoader(Context context, ThemeStoreClient client) {
         this.diskCacheDir = new File(context.getCacheDir(), "store_thumbs");
         if (!this.diskCacheDir.exists()) {
             this.diskCacheDir.mkdirs();
+        }
+        this.videoCacheDir = new File(context.getCacheDir(), "store_videos");
+        if (!this.videoCacheDir.exists()) {
+            this.videoCacheDir.mkdirs();
         }
         this.client = client;
         this.memCache = new LruCache<String, Bitmap>(MEM_CACHE_KB) {
@@ -176,25 +198,198 @@ public final class StoreThumbnailLoader {
         });
     }
 
+    public VideoRequestHandle loadPreviewVideoFile(
+            final String videoUrl,
+            final VideoCallback callback) {
+        final int token = activeVideoToken.incrementAndGet();
+        final VideoRequestImpl handle = new VideoRequestImpl(token);
+        if (callback == null || shutDown) {
+            return handle;
+        }
+        if (videoUrl == null || videoUrl.trim().isEmpty()) {
+            mainHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (!handle.isCancelled()) {
+                        callback.onError("Missing preview video URL.");
+                    }
+                }
+            });
+            return handle;
+        }
+
+        final String trimmedUrl = videoUrl.trim();
+        try {
+            pool.submit(new Runnable() {
+                @Override
+                public void run() {
+                    if (handle.isCancelled()) {
+                        return;
+                    }
+                    try {
+                        final File readyFile;
+                        synchronized (videoDiskLock) {
+                            if (handle.isCancelled()) {
+                                return;
+                            }
+                            if (!videoCacheDir.exists()) {
+                                videoCacheDir.mkdirs();
+                            }
+                            File cached = getVideoDiskFile(trimmedUrl);
+                            if (cached.isFile() && cached.length() > 16L && cached.length() <= MAX_VIDEO_FILE_BYTES) {
+                                cached.setLastModified(System.currentTimeMillis());
+                                readyFile = cached;
+                            } else {
+                                if (cached.exists()) {
+                                    cached.delete();
+                                }
+                                readyFile = client.downloadPreviewVideoToFile(
+                                        trimmedUrl,
+                                        cached,
+                                        MAX_VIDEO_FILE_BYTES,
+                                        new ThemeStoreClient.CancelFlag() {
+                                            @Override
+                                            public boolean isCancelled() {
+                                                return handle.isCancelled();
+                                            }
+                                        });
+                                readyFile.setLastModified(System.currentTimeMillis());
+                                trimVideoDiskCacheIfNeeded(readyFile);
+                            }
+                        }
+                        if (handle.isCancelled()) {
+                            return;
+                        }
+                        mainHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (!handle.isCancelled()) {
+                                    callback.onReady(readyFile);
+                                }
+                            }
+                        });
+                    } catch (final Throwable t) {
+                        if (handle.isCancelled()) {
+                            return;
+                        }
+                        String rawMsg = t.getMessage();
+                        final String msg = (rawMsg == null || rawMsg.trim().isEmpty())
+                                ? "Could not download demo video."
+                                : rawMsg.trim();
+                        mainHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (!handle.isCancelled()) {
+                                    callback.onError(msg);
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+        }
+        return handle;
+    }
+
+    public void cancelPendingPreviewVideos() {
+        activeVideoToken.incrementAndGet();
+    }
+
+    public File getCachedPreviewVideoIfPresent(String videoUrl) {
+        if (videoUrl == null || videoUrl.trim().isEmpty()) {
+            return null;
+        }
+        File f = getVideoDiskFile(videoUrl.trim());
+        if (f.isFile() && f.length() > 16L && f.length() <= MAX_VIDEO_FILE_BYTES) {
+            return f;
+        }
+        return null;
+    }
+
+    private final class VideoRequestImpl implements VideoRequestHandle {
+        private final int token;
+        private volatile boolean cancelled = false;
+
+        VideoRequestImpl(int token) {
+            this.token = token;
+        }
+
+        @Override
+        public void cancel() {
+            cancelled = true;
+            activeVideoToken.compareAndSet(token, token + 1);
+        }
+
+        @Override
+        public boolean isCancelled() {
+            return cancelled || shutDown || token != activeVideoToken.get();
+        }
+    }
+
     public void shutdown() {
+        shutDown = true;
+        activeVideoToken.incrementAndGet();
         pool.shutdownNow();
         memCache.evictAll();
     }
 
-    private File getDiskFile(String url) {
-        String hash;
+    private File getVideoDiskFile(String url) {
+        return new File(videoCacheDir, sha256Hex(url, 32) + ".mp4");
+    }
+
+    private void trimVideoDiskCacheIfNeeded(File keepFile) {
+        File[] files = videoCacheDir.listFiles();
+        if (files == null || files.length == 0) return;
+        long total = 0L;
+        for (File f : files) {
+            if (f.isFile() && f.getName().endsWith(".mp4")) {
+                total += f.length();
+            }
+        }
+        if (total <= MAX_VIDEO_DISK_CACHE_BYTES) return;
+        Arrays.sort(files, new Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                long am = a.lastModified();
+                long bm = b.lastModified();
+                return am < bm ? -1 : (am == bm ? 0 : 1);
+            }
+        });
+        for (File f : files) {
+            if (!f.isFile() || !f.getName().endsWith(".mp4")) {
+                continue;
+            }
+            if (keepFile != null && keepFile.equals(f)) {
+                continue;
+            }
+            long sz = f.length();
+            if (f.delete()) {
+                total -= sz;
+            }
+            if (total <= MAX_VIDEO_DISK_CACHE_BYTES) {
+                break;
+            }
+        }
+    }
+
+    private static String sha256Hex(String input, int maxBytes) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] d = md.digest(url.getBytes("UTF-8"));
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < 16 && i < d.length; i++) {
+            byte[] d = md.digest(input.getBytes("UTF-8"));
+            int limit = maxBytes > 0 && maxBytes < d.length ? maxBytes : d.length;
+            StringBuilder sb = new StringBuilder(limit * 2);
+            for (int i = 0; i < limit; i++) {
                 sb.append(Integer.toHexString((d[i] & 0xFF) | 0x100).substring(1));
             }
-            hash = sb.toString();
+            return sb.toString();
         } catch (Throwable t) {
-            hash = Integer.toHexString(url.hashCode());
+            return Integer.toHexString(input.hashCode());
         }
-        return new File(diskCacheDir, hash + ".img");
+    }
+
+    private File getDiskFile(String url) {
+        return new File(diskCacheDir, sha256Hex(url, 16) + ".img");
     }
 
     private void writeDiskSafe(File target, byte[] data) {
