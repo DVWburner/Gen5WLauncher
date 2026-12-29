@@ -5640,10 +5640,20 @@ public partial class MainWindow : Window
             if (!aiPrompt.Contains("live_map", StringComparison.Ordinal)
                 || !aiPrompt.Contains("mapSource", StringComparison.Ordinal)
                 || !aiPrompt.Contains("phoneColorMatrix", StringComparison.Ordinal)
+                || !aiPrompt.Contains("phoneDayColorMatrix", StringComparison.Ordinal)
                 || !aiPrompt.Contains("carColorMatrix", StringComparison.Ordinal)
+                || !aiPrompt.Contains("carDayColorMatrix", StringComparison.Ordinal)
                 || !aiPrompt.Contains("mapMask", StringComparison.Ordinal)
-                || !aiPrompt.Contains("background.day", StringComparison.Ordinal))
-                throw new InvalidOperationException("AiThemeContextBuilder missing live_map / day documentation.");
+                || !aiPrompt.Contains("mapMaskCar", StringComparison.Ordinal)
+                || !aiPrompt.Contains("background.day", StringComparison.Ordinal)
+                || !aiPrompt.Contains("\"day\":", StringComparison.Ordinal)
+                || !aiPrompt.Contains("map.active", StringComparison.Ordinal)
+                || !aiPrompt.Contains("car.day_mode", StringComparison.Ordinal)
+                || !aiPrompt.Contains("engine.rpm", StringComparison.Ordinal)
+                || !aiPrompt.Contains("engine.boost_psi", StringComparison.Ordinal)
+                || !aiPrompt.Contains("engine.drive_mode", StringComparison.Ordinal)
+                || !aiPrompt.Contains("2048", StringComparison.Ordinal))
+                throw new InvalidOperationException("AiThemeContextBuilder missing required v0.6.7 live_map / day / ICE / visibleWhen documentation markers.");
 
             var cyanMat = PresetCatalog.MapTintPresets.First(p => p.Id == "midnight_cyan").Matrix!;
             var dayMat = PresetCatalog.MapTintPresets.First(p => p.Id == "soft_day_light").Matrix!;

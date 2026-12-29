@@ -14,7 +14,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.Drawing
 
 $Root = Split-Path -Parent $PSScriptRoot
-$Version = "0.6.5"
+$Version = "0.6.7"
 $ArtifactPrefix = "gen5w-launcher"
 $NemesisPkgId = "gen5w.launcher"
 if ($Version -notmatch '^\d+(\.\d+)+$') {

@@ -72,16 +72,16 @@ public static class WhatsNewTracker
 
     public static IReadOnlyList<WhatsNewHighlight> Highlights { get; } = new List<WhatsNewHighlight>
     {
-        new("NEW", "EV Utility Mode Control & Status",
-            "Toggle or set EV Utility Mode from any button (utility_mode_toggle / _on / _off) with PARK & EV Ready safety checks and the live hv.utility_mode sensor."),
-        new("NEW", "Conditional Show/Hide Rules",
-            "Show or hide any widget or panel based on live car state with one-click \"Show When\" presets (including Utility Mode Active), an inline ? guide, and instant canvas preview."),
-        new("NEW", "Button-Only Pages",
-            "Uncheck \"Swipeable\" on any page to keep goto_page sub-pages out of normal swipe loops and page indicators."),
-        new("NEW", "Hybrid Fuel Economy & Auto Car Units",
-            "Track live hev.average and hev.secondary fuel economy and automatically follow your car's live °C/°F and mi/km settings."),
-        new("FIXED", "Windows Up/Down, Climate Sync & CarPlay Fixes",
-            "Fixed inverted Windows Up/Down and Climate Sync controls, plus CarPlay track timers and play/pause reliability.")
+        new("NEW", "Embedded Live Map (Car OEM + Android Auto)",
+            "Add live_map cards streaming Car OEM Navigation or Android Auto directly on your home screen with fixed-bounds fallbacks, 7 GPU tint presets, and PNG edge masks."),
+        new("NEW", "In-Theme Day & Night Switching",
+            "Define instant in-place daytime colors, wallpapers, icons, and map masks via background.day and node \"day\" overrides — with 4s tunnel debounce and live Studio preview."),
+        new("NEW", "Gas / ICE & N-Series Performance Telemetry",
+            "18 demand-gated sensors for RPM, boost, oil & coolant temp, HP/torque, G-force, N drive modes, fuel level, DTE, and gear position — with zero overhead on EVs."),
+        new("NEW", "Unified NEMESIS v1.3 Package & Store Icon",
+            "Single gen5w.launcher package now bundles the optional zero-OEM-code Android Auto LivePatch, NEMESIS Store icon, and 9 in-car NEMESIS Manager settings."),
+        new("IMPROVED", "Smoother Swiping, Studio 134-Sensor Parity & AI Context",
+            "Added SwipeHold animation pausing, a 4 MB animation cache cap, seamless Launcher activity migration, plus upgraded Windows & macOS Studio tools and AI Context.")
     };
 
     public static bool ShouldShowForVersion(string? currentVersion = null, string? settingsFilePath = null)
