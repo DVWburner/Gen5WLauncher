@@ -35,6 +35,7 @@ final class CarControlOverlayDialog extends FrameLayout {
     interface Listener {
         void onCloseRequested();
         void onCommandDispatched();
+        void onQuietModeRequested();
     }
 
     private static final class ToggleTile {
@@ -106,6 +107,7 @@ final class CarControlOverlayDialog extends FrameLayout {
     private final ToggleTile rlSeatHeatBtn;
     private final ToggleTile rrSeatHeatBtn;
     private final ToggleTile muteBtn;
+    private final TextView quietBtn;
     private final ToggleTile precondBtn;
 
     private final String[] tempArgsF = { "LO", "66", "68", "70", "72", "74", "76", "HI" };
@@ -354,6 +356,21 @@ final class CarControlOverlayDialog extends FrameLayout {
         muteBtn = addCommandTile(audioRow, "Mute", "volume_mute_toggle", "", 0xFFEF4444);
         precondBtn = addCommandTile(audioRow, "Precond", "precondition_toggle", "", 0xFFF59E0B);
         seatAudioCard.addView(audioRow);
+
+        LinearLayout quietRow = makeButtonRow(context);
+        quietBtn = makeFlexButton(context, "Quiet Mode · Front speakers · —");
+        quietBtn.setOnClickListener(v -> {
+            sound.playClick(v);
+            listener.onQuietModeRequested();
+        });
+        addButtonToRow(quietRow, quietBtn, false);
+        seatAudioCard.addView(quietRow);
+    }
+
+    void setQuietMode(String state) {
+        quietBtn.setText("Quiet Mode · Front speakers · " + state);
+        quietBtn.setEnabled(!"…".equals(state));
+        styleButton(quietBtn, "ON".equals(state), 0xFF10B981);
     }
 
     void update(TelemetryModel.Snapshot s) {
