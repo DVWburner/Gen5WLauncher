@@ -1,6 +1,7 @@
 import { useId, useState } from 'react'
 import type { LayoutNode, Theme } from '../shared/model.ts'
 import c from './presets.ts'
+import { animationFolders } from './preview/media.ts'
 import { find, layouts, parent, walk, move, separateWidget, buildNode } from './tree.ts'
 
 type Attr = string | number | number[] | boolean | undefined
@@ -321,7 +322,7 @@ export function Inspector({
                 : name === 'fontFamily'
                   ? [...c.fontPresets, ...assets.filter((a) => /\.(ttf|otf)$/i.test(a))]
                   : name === 'framesDir'
-                    ? assets.filter((a) => a.endsWith('/frames.json')).map((a) => a.slice(0, -12))
+                    ? animationFolders(assets)
                     : name.endsWith('Asset') || ['icon', 'animIcon'].includes(name)
                       ? assets.filter((a) => !a.startsWith('anim/'))
                       : undefined

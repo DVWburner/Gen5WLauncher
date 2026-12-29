@@ -20,6 +20,17 @@ function isFrameName(file: unknown): file is string {
   return typeof file === 'string' && /^[^/\\]+\.(jpe?g|png|webp)$/i.test(file)
 }
 
+export function animationFolders(assets: readonly string[]) {
+  const folders = new Set<string>()
+  for (const path of assets) {
+    if (!path.startsWith('anim/')) continue
+    const folder = path.slice(0, path.lastIndexOf('/'))
+    const file = path.slice(folder.length + 1)
+    if (file === 'frames.json' || isFrameName(file)) folders.add(folder)
+  }
+  return [...folders]
+}
+
 function previewSvg(svg: string) {
   if (!/<svg[^>]+xmlns\s*=/.test(svg)) svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')
   const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement

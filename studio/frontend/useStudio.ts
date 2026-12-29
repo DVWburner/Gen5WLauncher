@@ -47,7 +47,6 @@ export function useStudio() {
     if (!current || pack?.key !== next.key) return
     const { layout } = next
     commit(layout, find(layout.root, current.id) ? current.id : layout.root.id)
-    setPages((pages) => remapPages(current.theme.root, layout.root, pages))
     setPack(next)
     setConflict(undefined)
     list((items) => items.map((e) => (e.key === next.key ? { ...e, id: layout.id, name: layout.name } : e)))
@@ -174,6 +173,8 @@ export function useStudio() {
     history.current.past.push(current)
     if (history.current.past.length > 100) history.current.past.shift()
     history.current.future = []
+    if (next.root !== current.theme.root)
+      setPages((pages) => remapPages(current.theme.root, next.root, pages))
     set({ theme: next, id })
   }
   function edit(mutate: (t: Theme) => void, id?: string) {

@@ -17,6 +17,7 @@ import { type Studio } from './useStudio.ts'
 import { buildNode, composites, find, layouts, validate } from './tree.ts'
 import c from './presets.ts'
 import { captureThumbnail } from './preview/index.tsx'
+import { animationFolders } from './preview/media.ts'
 import { ProjectPreview } from './preview/ProjectPreview.tsx'
 import { defaults } from './preview/telemetry.ts'
 import authoringTemplate from './authoring.md?raw'
@@ -570,21 +571,27 @@ function Export({ s }: Props) {
     </>
   )
 }
+function isAnimation(path: string) {
+  return path === 'anim' || path.startsWith('anim/')
+}
 function Media({ s }: Props) {
   const [mode, change] = useState('raw')
   const [filter, search] = useState('')
   const pack = s.pack!
+  const assets = [
+    ...animationFolders(pack.assets),
+    ...pack.assets.filter((path) => !path.startsWith('anim/') && !path.endsWith('layout.json')),
+  ]
   function apply(path: string, target: string, fps = 16) {
     s.edit((t) => {
       const node = find(t.root, s.node!.id)!
       if (target === 'wallpaper') {
-        if (path.startsWith('anim/'))
-          Object.assign(t.background, { type: 'animated_frames', framesDir: path, fps })
+        if (isAnimation(path)) Object.assign(t.background, { type: 'animated_frames', framesDir: path, fps })
         else if (path.endsWith('.gif')) Object.assign(t.background, { type: 'animated_gif', gifAsset: path })
         else Object.assign(t.background, { type: 'bitmap', bitmapAsset: path })
       } else if (target === 'card') {
         node.style ??= {}
-        if (path.startsWith('anim/') || path.endsWith('.gif'))
+        if (isAnimation(path) || path.endsWith('.gif'))
           Object.assign(node.style, { bgAnimAsset: path, bgAnimFps: fps })
         else node.style.bgBitmapAsset = path
       } else if (target === 'font') {
@@ -674,19 +681,14 @@ function Media({ s }: Props) {
       </form>
       <input placeholder="Search assets" value={filter} onChange={(e) => search(e.target.value)} />
       <div className="grid grid-cols-3 gap-2 mt-3">
-        {pack.assets
-          .filter(
-            (path) =>
-              path.toLowerCase().includes(filter.toLowerCase()) &&
-              (!path.startsWith('anim/') || path.endsWith('frames.json')) &&
-              !path.endsWith('layout.json'),
-          )
+        {assets
+          .filter((path) => path.toLowerCase().includes(filter.toLowerCase()))
           .map((path) => {
             const font = /\.(otf|ttf)$/i.test(path)
-            const value = path.replace(/\/frames.json$/, '')
+            const animation = isAnimation(path)
             return (
               <article key={path} className="min-w-0">
-                {!font && !path.endsWith('.json') && (
+                {!font && !animation && (
                   <img
                     loading="lazy"
                     className="object-contain h-16 mx-auto"
@@ -695,19 +697,16 @@ function Media({ s }: Props) {
                   />
                 )}
                 <p className="truncate" title={path}>
-                  {value}
+                  {path}
                 </p>
                 <div className="row wrap">
-                  {(font
-                    ? ['font']
-                    : value.startsWith('anim/')
-                      ? ['wallpaper', 'card']
-                      : ['icon', 'wallpaper', 'card']
-                  ).map((k) => (
-                    <button key={k} onClick={() => apply(value, k)}>
-                      {k}
-                    </button>
-                  ))}
+                  {(font ? ['font'] : animation ? ['wallpaper', 'card'] : ['icon', 'wallpaper', 'card']).map(
+                    (k) => (
+                      <button key={k} onClick={() => apply(path, k)}>
+                        {k}
+                      </button>
+                    ),
+                  )}
                 </div>
               </article>
             )

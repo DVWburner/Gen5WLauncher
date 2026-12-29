@@ -303,3 +303,72 @@ test('USB export keeps theme selections separate from the single preview folder'
   ])
   expect(JSON.parse(new TextDecoder().decode(single['Gen5WLauncher/pack/layout.json'])).name).toBe('Aurora')
 })
+
+test('pager tabs and canvas stay together after moving and removing pages', async ({ page }) => {
+  const layout = {
+    name: 'Page edits',
+    root: {
+      id: 'pager',
+      layout: 'pager',
+      children: ['Home', 'Power', 'Apps'].map((id, i) => ({
+        id,
+        layout: 'freeform',
+        style: { bgColor: ['#FFFF0000', '#FF00FF00', '#FF0000FF'][i] },
+      })),
+    },
+  }
+  const canvas = await openPreview(page, layout, {})
+  const tabs = page.locator('.tabs')
+  const check = async (name: string, rgb: number[]) => {
+    await expect(tabs.locator('.active')).toHaveText(name)
+    await expect
+      .poll(() =>
+        canvas.evaluate((c: HTMLCanvasElement) =>
+          Array.from(c.getContext('2d')!.getImageData(960, 360, 1, 1).data),
+        ),
+      )
+      .toEqual([...rgb, 255])
+  }
+  await tabs.getByText('Power').click()
+  await check('Power', [0, 255, 0])
+  await page.getByTitle('up', { exact: true }).click()
+  await check('Power', [0, 255, 0])
+  await page.getByTitle('Undo', { exact: true }).click()
+  await check('Power', [0, 255, 0])
+  await tabs.getByText('Apps').click()
+  await page.getByTitle('remove', { exact: true }).click()
+  await check('Power', [0, 255, 0])
+  await page.getByTitle('Undo', { exact: true }).click()
+  await check('Apps', [0, 0, 255])
+  await page.getByTitle('Redo', { exact: true }).click()
+  await check('Power', [0, 255, 0])
+})
+
+test('animation folders appear once in Assets and Inspector with or without frames.json', async ({
+  page,
+}) => {
+  const layout = { name: 'Animation library', root: { id: 'root', layout: 'freeform' } }
+  const frame = await swatch('#ff0000')
+  await openPreview(page, layout, {
+    'anim/f.png': frame,
+    'anim/frames.json': JSON.stringify({ frames: ['f.png'] }),
+    'anim/sky/f_0001.png': frame,
+    'anim/sky/f_0002.PNG': frame,
+    'anim/wave/f.png': frame,
+    'anim/wave/frames.json': JSON.stringify({ frames: ['f.png'], fps: 8 }),
+  })
+  await page.getByRole('button', { name: 'Assets', exact: true }).click()
+  const sky = page.locator('article').filter({ hasText: 'anim/sky' })
+  await expect(sky).toHaveCount(1)
+  await expect(page.getByText('anim', { exact: true })).toHaveCount(1)
+  await expect(page.locator('article').filter({ hasText: 'anim/wave' })).toHaveCount(1)
+  await sky.getByRole('button', { name: 'wallpaper' }).click()
+  await page.getByRole('button', { name: 'Theme', exact: true }).click()
+  const field = page.getByLabel('Frames Dir', { exact: true })
+  await expect(field).toHaveValue('anim/sky')
+  expect(
+    await field.evaluate((input: HTMLInputElement) =>
+      Array.from(input.list!.options, (option) => option.value).sort(),
+    ),
+  ).toEqual(['anim', 'anim/sky', 'anim/wave'])
+})

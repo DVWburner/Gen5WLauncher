@@ -2,7 +2,13 @@ import type { LayoutNode, Theme } from '../shared/model.ts'
 import catalog from './presets.ts'
 
 export function walk(root: LayoutNode): LayoutNode[] {
-  return [root, ...(root.children || []).flatMap(walk)]
+  const nodes: LayoutNode[] = []
+  function visit(node: LayoutNode) {
+    nodes.push(node)
+    node.children?.forEach(visit)
+  }
+  visit(root)
+  return nodes
 }
 export function find(root: LayoutNode, id: string) {
   return walk(root).find((n) => n.id === id)
@@ -30,9 +36,10 @@ export function remapPages(before: LayoutNode, after: LayoutNode, pages: Record<
   )
   const mapped: Record<string, number> = {}
   for (const n of walk(after)) {
-    if (n.layout !== 'pager') continue
-    const index = n.children?.findIndex((page) => page.id === active.get(n.id)) ?? -1
+    if (n.layout !== 'pager' || !n.children?.length) continue
+    const index = n.children.findIndex((page) => page.id === active.get(n.id))
     if (index >= 0) mapped[n.id] = index
+    else if (pages[n.id] && n.children.length > 1) mapped[n.id] = Math.min(pages[n.id], n.children.length - 1)
   }
   return mapped
 }
