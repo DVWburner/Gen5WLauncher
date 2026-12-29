@@ -188,6 +188,22 @@ public sealed class BackgroundSpecModel
     [JsonPropertyName("speed")]
     public double? Speed { get; set; } = 1.0;
 
+    [JsonPropertyName("animSpeedKey")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AnimSpeedKey { get; set; }
+
+    [JsonPropertyName("animMinFps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? AnimMinFps { get; set; }
+
+    [JsonPropertyName("animMaxFps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? AnimMaxFps { get; set; }
+
+    [JsonPropertyName("animSpeedRange")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double[]? AnimSpeedRange { get; set; }
+
     [JsonPropertyName("day")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BackgroundDayOverrideModel? Day { get; set; }
@@ -205,6 +221,11 @@ public sealed class BackgroundSpecModel
                 FramesDir = animDir;
             ExtensionData = null;
         }
+
+        AnimSpeedKey = string.IsNullOrWhiteSpace(AnimSpeedKey) ? null : AnimSpeedKey.Trim();
+        AnimMinFps = Services.ClockFormatHelper.NormalizeAnimMinFps(AnimMinFps);
+        AnimMaxFps = Services.ClockFormatHelper.NormalizeAnimMaxFps(AnimMaxFps);
+        AnimSpeedRange = Services.ClockFormatHelper.NormalizeAnimSpeedRange(AnimSpeedRange);
 
         if (Day != null)
         {
@@ -229,7 +250,11 @@ public sealed class BackgroundSpecModel
             GifAsset = !string.IsNullOrWhiteSpace(Day.GifAsset) ? Day.GifAsset : GifAsset,
             VideoAsset = !string.IsNullOrWhiteSpace(Day.VideoAsset) ? Day.VideoAsset : VideoAsset,
             Fps = Fps,
-            Speed = Speed
+            Speed = Speed,
+            AnimSpeedKey = AnimSpeedKey,
+            AnimMinFps = AnimMinFps,
+            AnimMaxFps = AnimMaxFps,
+            AnimSpeedRange = AnimSpeedRange is { Length: 2 } ? (double[])AnimSpeedRange.Clone() : null
         };
     }
 }
@@ -432,9 +457,20 @@ public sealed class LayoutNodeModel : INotifyPropertyChanged
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MapSource { get; set; }
 
+    [JsonPropertyName("clockFormat")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ClockFormat { get; set; }
+
+    [JsonPropertyName("clockUppercase")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ClockUppercase { get; set; }
+
     [JsonPropertyName("day")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NodeDayOverrideModel? Day { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 
     [JsonPropertyName("marginPx")]
     [JsonConverter(typeof(InsetsJsonConverter))]
@@ -597,6 +633,65 @@ public sealed class LayoutNodeModel : INotifyPropertyChanged
             Id = (IsPanel ? "panel_" : "w_") + Guid.NewGuid().ToString("N")[..6];
         }
         Style ??= new WidgetStyleModel();
+        if (ExtensionData != null)
+        {
+            if (string.IsNullOrWhiteSpace(ClockFormat)
+                && WidgetStyleModel.TryGetExtString(ExtensionData, "format", out string? legFmt))
+            {
+                ClockFormat = legFmt;
+            }
+            if (!ClockUppercase
+                && WidgetStyleModel.TryGetExtBool(ExtensionData, "uppercase", out bool legUc) && legUc)
+            {
+                ClockUppercase = true;
+            }
+            if (string.IsNullOrWhiteSpace(Style.AnimSpeedKey)
+                && WidgetStyleModel.TryGetExtString(ExtensionData, "animSpeedKey", out string? nodeSpeedKey))
+            {
+                Style.AnimSpeedKey = nodeSpeedKey;
+            }
+            if (!Style.AnimMinFps.HasValue
+                && WidgetStyleModel.TryGetExtDouble(ExtensionData, "animMinFps", out double nodeMinFps))
+            {
+                Style.AnimMinFps = nodeMinFps;
+            }
+            if (!Style.AnimMaxFps.HasValue
+                && WidgetStyleModel.TryGetExtDouble(ExtensionData, "animMaxFps", out double nodeMaxFps))
+            {
+                Style.AnimMaxFps = nodeMaxFps;
+            }
+            if (Style.AnimSpeedRange == null
+                && WidgetStyleModel.TryGetExtDoubleArray(ExtensionData, "animSpeedRange", out double[]? nodeRange))
+            {
+                Style.AnimSpeedRange = nodeRange;
+            }
+            ExtensionData = null;
+        }
+        if (Animation?.ExtensionData != null)
+        {
+            if (string.IsNullOrWhiteSpace(Style.AnimSpeedKey)
+                && WidgetStyleModel.TryGetExtString(Animation.ExtensionData, "animSpeedKey", out string? animKey))
+            {
+                Style.AnimSpeedKey = animKey;
+            }
+            if (!Style.AnimMinFps.HasValue
+                && WidgetStyleModel.TryGetExtDouble(Animation.ExtensionData, "animMinFps", out double aMinFps))
+            {
+                Style.AnimMinFps = aMinFps;
+            }
+            if (!Style.AnimMaxFps.HasValue
+                && WidgetStyleModel.TryGetExtDouble(Animation.ExtensionData, "animMaxFps", out double aMaxFps))
+            {
+                Style.AnimMaxFps = aMaxFps;
+            }
+            if (Style.AnimSpeedRange == null
+                && WidgetStyleModel.TryGetExtDoubleArray(Animation.ExtensionData, "animSpeedRange", out double[]? aRange))
+            {
+                Style.AnimSpeedRange = aRange;
+            }
+            Animation.ExtensionData = null;
+        }
+        ClockFormat = string.IsNullOrWhiteSpace(ClockFormat) ? null : ClockFormat.Trim();
         Style.NormalizeAliases();
         Action?.NormalizeAliases();
 
@@ -789,6 +884,22 @@ public sealed class WidgetStyleModel
     [JsonPropertyName("bgAnimFps")]
     public int? BgAnimFps { get; set; }
 
+    [JsonPropertyName("animSpeedKey")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AnimSpeedKey { get; set; }
+
+    [JsonPropertyName("animMinFps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? AnimMinFps { get; set; }
+
+    [JsonPropertyName("animMaxFps")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? AnimMaxFps { get; set; }
+
+    [JsonPropertyName("animSpeedRange")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double[]? AnimSpeedRange { get; set; }
+
     [JsonPropertyName("bgDimAlpha")]
     public int? BgDimAlpha { get; set; }
 
@@ -843,6 +954,10 @@ public sealed class WidgetStyleModel
         && string.IsNullOrWhiteSpace(BgBitmapAsset)
         && string.IsNullOrWhiteSpace(BgAnimAsset)
         && BgAnimFps == null
+        && string.IsNullOrWhiteSpace(AnimSpeedKey)
+        && AnimMinFps == null
+        && AnimMaxFps == null
+        && (AnimSpeedRange == null || AnimSpeedRange.Length != 2)
         && BgDimAlpha == null
         && (PhoneColorMatrix == null || PhoneColorMatrix.Length != 20)
         && (PhoneDayColorMatrix == null || PhoneDayColorMatrix.Length != 20)
@@ -881,6 +996,10 @@ public sealed class WidgetStyleModel
             BgBitmapAsset = !string.IsNullOrWhiteSpace(dayStyle.BgBitmapAsset) ? dayStyle.BgBitmapAsset : BgBitmapAsset,
             BgAnimAsset = !string.IsNullOrWhiteSpace(dayStyle.BgAnimAsset) ? dayStyle.BgAnimAsset : BgAnimAsset,
             BgAnimFps = dayStyle.BgAnimFps ?? BgAnimFps,
+            AnimSpeedKey = !string.IsNullOrWhiteSpace(dayStyle.AnimSpeedKey) ? dayStyle.AnimSpeedKey : AnimSpeedKey,
+            AnimMinFps = dayStyle.AnimMinFps ?? AnimMinFps,
+            AnimMaxFps = dayStyle.AnimMaxFps ?? AnimMaxFps,
+            AnimSpeedRange = dayStyle.AnimSpeedRange is { Length: 2 } ? dayStyle.AnimSpeedRange : AnimSpeedRange,
             BgDimAlpha = dayStyle.BgDimAlpha ?? BgDimAlpha,
             PhoneColorMatrix = dayStyle.PhoneColorMatrix is { Length: 20 } ? dayStyle.PhoneColorMatrix : PhoneColorMatrix,
             PhoneDayColorMatrix = dayStyle.PhoneDayColorMatrix is { Length: 20 } ? dayStyle.PhoneDayColorMatrix : PhoneDayColorMatrix,
@@ -900,6 +1019,10 @@ public sealed class WidgetStyleModel
         if (CarDayColorMatrix != null && CarDayColorMatrix.Length != 20) CarDayColorMatrix = null;
         MapMask = string.IsNullOrWhiteSpace(MapMask) ? null : MapMask.Trim();
         MapMaskCar = string.IsNullOrWhiteSpace(MapMaskCar) ? null : MapMaskCar.Trim();
+        AnimSpeedKey = string.IsNullOrWhiteSpace(AnimSpeedKey) ? null : AnimSpeedKey.Trim();
+        AnimMinFps = Services.ClockFormatHelper.NormalizeAnimMinFps(AnimMinFps);
+        AnimMaxFps = Services.ClockFormatHelper.NormalizeAnimMaxFps(AnimMaxFps);
+        AnimSpeedRange = Services.ClockFormatHelper.NormalizeAnimSpeedRange(AnimSpeedRange);
 
         if (ExtensionData == null) return;
         if (string.IsNullOrWhiteSpace(BgEndColor) && TryGetExtString(ExtensionData, "gradientEndColor", out string? gradEnd))
@@ -935,6 +1058,46 @@ public sealed class WidgetStyleModel
                 return true;
         }
         value = 0;
+        return false;
+    }
+
+    internal static bool TryGetExtBool(Dictionary<string, JsonElement> ext, string key, out bool value)
+    {
+        foreach (var kv in ext)
+        {
+            if (!string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase)) continue;
+            if (kv.Value.ValueKind == JsonValueKind.True) { value = true; return true; }
+            if (kv.Value.ValueKind == JsonValueKind.False) { value = false; return true; }
+            if (kv.Value.ValueKind == JsonValueKind.String
+                && bool.TryParse(kv.Value.GetString(), out bool parsed))
+            {
+                value = parsed;
+                return true;
+            }
+        }
+        value = false;
+        return false;
+    }
+
+    internal static bool TryGetExtDoubleArray(Dictionary<string, JsonElement> ext, string key, out double[]? value)
+    {
+        foreach (var kv in ext)
+        {
+            if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase)
+                && kv.Value.ValueKind == JsonValueKind.Array
+                && kv.Value.GetArrayLength() == 2)
+            {
+                if (kv.Value[0].ValueKind == JsonValueKind.Number && kv.Value[0].TryGetDouble(out double a)
+                    && kv.Value[1].ValueKind == JsonValueKind.Number && kv.Value[1].TryGetDouble(out double b)
+                    && !double.IsNaN(a) && !double.IsInfinity(a)
+                    && !double.IsNaN(b) && !double.IsInfinity(b))
+                {
+                    value = new[] { a, b };
+                    return true;
+                }
+            }
+        }
+        value = null;
         return false;
     }
 }
@@ -1021,6 +1184,9 @@ public sealed class AnimationSpecModel
 
     [JsonPropertyName("idleIntensity")]
     public double? IdleIntensity { get; set; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public sealed class ActionSpecModel

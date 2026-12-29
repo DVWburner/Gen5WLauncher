@@ -583,12 +583,22 @@ public sealed class StudioCanvasControl : Border
 
         if (bg.Type == "animated_frames" && backdropFrames.Count > 0)
         {
-            double msPerFrame = 1000.0 / Math.Max(1, backdropFps);
-            if ((DateTime.UtcNow - lastFrameSwap).TotalMilliseconds >= msPerFrame)
+            double effFps = backdropFps;
+            if (!string.IsNullOrWhiteSpace(bg.AnimSpeedKey) && bg.AnimSpeedRange is { Length: 2 })
             {
-                lastFrameSwap = DateTime.UtcNow;
-                backdropFrameIdx = (backdropFrameIdx + 1) % backdropFrames.Count;
-                backdropImage.Source = backdropFrames[backdropFrameIdx];
+                double simVal = ParseSimNumeric(bg.AnimSpeedKey, "", out bool valid);
+                effFps = ClockFormatHelper.ComputeSpeedLinkedFps(
+                    bg.AnimSpeedKey, valid ? simVal : null, bg.AnimMinFps, bg.AnimMaxFps, bg.AnimSpeedRange, backdropFps);
+            }
+            if (effFps > 0.05)
+            {
+                double msPerFrame = 1000.0 / Math.Max(0.1, effFps);
+                if ((DateTime.UtcNow - lastFrameSwap).TotalMilliseconds >= msPerFrame)
+                {
+                    lastFrameSwap = DateTime.UtcNow;
+                    backdropFrameIdx = (backdropFrameIdx + 1) % backdropFrames.Count;
+                    backdropImage.Source = backdropFrames[backdropFrameIdx];
+                }
             }
         }
         else if (bg.Type is "animated_aurora" or "animated_grid" or "animated_mesh" or "gradient" or "solid")
@@ -1140,8 +1150,27 @@ public sealed class StudioCanvasControl : Border
                 HorizontalAlignment = ResolveTextAlignment(w.Style?.TextAlign, HorizontalAlignment.Left),
                 Margin = new Thickness(Sx(6), 0, Sx(6), 0)
             };
-            sp.Children.Add(new TextBlock { Text = DateTime.Now.ToString("h:mm tt", CultureInfo.InvariantCulture), Foreground = new SolidColorBrush(txtCol), FontFamily = fontFam, FontStyle = fontStyle, FontSize = Smin(w.Style?.TitleSizePx ?? 30), FontWeight = titleWeight });
-            sp.Children.Add(new TextBlock { Text = DateTime.Now.ToString("ddd, MMM d", CultureInfo.InvariantCulture).ToUpperInvariant(), Foreground = new SolidColorBrush(accent), FontFamily = fontFam, FontStyle = fontStyle, FontSize = Smin(w.Style?.SubtitleSizePx ?? 15) });
+            if (!string.IsNullOrWhiteSpace(w.ClockFormat))
+            {
+                string formatted = ClockFormatHelper.FormatJavaSimpleDate(DateTime.Now, w.ClockFormat, w.ClockUppercase);
+                sp.Children.Add(new TextBlock
+                {
+                    Text = formatted,
+                    Foreground = new SolidColorBrush(txtCol),
+                    FontFamily = fontFam,
+                    FontStyle = fontStyle,
+                    FontSize = Smin(w.Style?.TitleSizePx ?? 30),
+                    FontWeight = titleWeight,
+                    TextAlignment = ToTextAlignment(w.Style?.TextAlign)
+                });
+            }
+            else
+            {
+                string timeText = DateTime.Now.ToString("h:mm tt", CultureInfo.InvariantCulture);
+                if (w.ClockUppercase) timeText = timeText.ToUpperInvariant();
+                sp.Children.Add(new TextBlock { Text = timeText, Foreground = new SolidColorBrush(txtCol), FontFamily = fontFam, FontStyle = fontStyle, FontSize = Smin(w.Style?.TitleSizePx ?? 30), FontWeight = titleWeight });
+                sp.Children.Add(new TextBlock { Text = DateTime.Now.ToString("ddd, MMM d", CultureInfo.InvariantCulture).ToUpperInvariant(), Foreground = new SolidColorBrush(accent), FontFamily = fontFam, FontStyle = fontStyle, FontSize = Smin(w.Style?.SubtitleSizePx ?? 15) });
+            }
             return sp;
         }
         if (kind == "telemetry_badge")
@@ -1960,6 +1989,7 @@ public sealed class StudioCanvasControl : Border
         "volume" => "audio.volume",
         "speed_mph" => "speed",
         "speed_kmh" => "speed",
+        "car.speed" => "speed",
         "odometer_mi" => "odometer",
         "odometer_km" => "odometer",
         "media_title" => "media.title",

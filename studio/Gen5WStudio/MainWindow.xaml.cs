@@ -106,6 +106,8 @@ public partial class MainWindow : Window
         PresetCombo.ItemsSource = PresetCatalog.ActionPresets;
         VisibilityPresetCombo.ItemsSource = PresetCatalog.VisibilityPresets;
         IdleEffectCombo.ItemsSource = PresetCatalog.IdleEffects;
+        TileAnimSpeedKeyCombo.ItemsSource = PresetCatalog.AnimSpeedKeySuggestions;
+        BgAnimSpeedKeyCombo.ItemsSource = PresetCatalog.AnimSpeedKeySuggestions;
         BgModeCombo.ItemsSource = PresetCatalog.BackgroundTypes;
         PackCategoryCombo.ItemsSource = PresetCatalog.ThemeCategories;
         MapPhoneNightPresetCombo.ItemsSource = PresetCatalog.MapTintPresets;
@@ -674,6 +676,15 @@ public partial class MainWindow : Window
             BgDayBitmapBox.Text = currentPack.Background.Type == "animated_frames"
                 ? (currentPack.Background.Day?.FramesDir ?? "")
                 : (currentPack.Background.Day?.BitmapAsset ?? "");
+            BgAnimSpeedKeyCombo.Text = currentPack.Background.AnimSpeedKey ?? "";
+            BgAnimMinFpsBox.Text = currentPack.Background.AnimMinFps?.ToString(CultureInfo.InvariantCulture) ?? "";
+            BgAnimMaxFpsBox.Text = currentPack.Background.AnimMaxFps?.ToString(CultureInfo.InvariantCulture) ?? "";
+            BgAnimRangeMinBox.Text = currentPack.Background.AnimSpeedRange is { Length: 2 }
+                ? currentPack.Background.AnimSpeedRange[0].ToString(CultureInfo.InvariantCulture)
+                : "";
+            BgAnimRangeMaxBox.Text = currentPack.Background.AnimSpeedRange is { Length: 2 }
+                ? currentPack.Background.AnimSpeedRange[1].ToString(CultureInfo.InvariantCulture)
+                : "";
 
             HierarchyTree.ItemsSource = null;
             RestoreExpandedStates(currentPack.Root, expandedSnapshot);
@@ -894,6 +905,10 @@ public partial class MainWindow : Window
 
                 if (!isPageIndWidget)
                 {
+                    ClockFormatBox.Text = node.ClockFormat ?? "";
+                    ClockFormatPlaceholder.Visibility = string.IsNullOrEmpty(ClockFormatBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+                    ClockUppercaseCheck.IsChecked = node.ClockUppercase;
+
                     TitleBox.Text = node.Title ?? "";
                     SubtitleBox.Text = node.Subtitle ?? "";
                     BadgeBox.Text = node.BadgeText ?? "";
@@ -1017,6 +1032,15 @@ public partial class MainWindow : Window
             RadiusBox.Foreground = node.Style?.CornerRadiusPx.HasValue == true ? ExplicitValueBrush : AutoValueBrush;
             OpacityBox.Text = node.Style?.Opacity?.ToString(CultureInfo.InvariantCulture) ?? "";
             TileAnimBox.Text = node.Style?.BgAnimAsset ?? node.Style?.BgBitmapAsset ?? "";
+            TileAnimSpeedKeyCombo.Text = node.Style?.AnimSpeedKey ?? "";
+            TileAnimMinFpsBox.Text = node.Style?.AnimMinFps?.ToString(CultureInfo.InvariantCulture) ?? "";
+            TileAnimMaxFpsBox.Text = node.Style?.AnimMaxFps?.ToString(CultureInfo.InvariantCulture) ?? "";
+            TileAnimRangeMinBox.Text = node.Style?.AnimSpeedRange is { Length: 2 }
+                ? node.Style.AnimSpeedRange[0].ToString(CultureInfo.InvariantCulture)
+                : "";
+            TileAnimRangeMaxBox.Text = node.Style?.AnimSpeedRange is { Length: 2 }
+                ? node.Style.AnimSpeedRange[1].ToString(CultureInfo.InvariantCulture)
+                : "";
             IdleEffectCombo.SelectedItem = node.Animation?.IdleEffect ?? "none";
             TransparentCheck.IsChecked = node.Style?.Transparent == true;
 
@@ -1110,6 +1134,7 @@ public partial class MainWindow : Window
             bool isHero = kind == "ev_hero";
 
             LiveMapFieldsGroup.Visibility = isLiveMap ? Visibility.Visible : Visibility.Collapsed;
+            ClockFieldsGroup.Visibility = isClock ? Visibility.Visible : Visibility.Collapsed;
 
             bool showContentSection = !(isClock || isSwitcher || isLiveMap);
             ContentSensorSection.Visibility = showContentSection ? Visibility.Visible : Visibility.Collapsed;
@@ -1229,6 +1254,7 @@ public partial class MainWindow : Window
             SetGridColumnVisible(IdleEffectCol, IdleEffectCell, false, 1.0);
 
             TileAnimRow.Visibility = Visibility.Collapsed;
+            TileAnimSpeedGroup.Visibility = Visibility.Collapsed;
             TransparentCheck.Visibility = Visibility.Collapsed;
         }
         else
@@ -1247,6 +1273,7 @@ public partial class MainWindow : Window
             SetGridColumnVisible(IdleEffectCol, IdleEffectCell, true, 1.0);
 
             TileAnimRow.Visibility = (!node.IsPanel && kind is "progress_bar" or "live_map") ? Visibility.Collapsed : Visibility.Visible;
+            TileAnimSpeedGroup.Visibility = TileAnimRow.Visibility;
             TransparentCheck.Visibility = Visibility.Visible;
         }
 
@@ -1325,6 +1352,11 @@ public partial class MainWindow : Window
         else if (WidgetFieldsGroup.Visibility == Visibility.Visible)
         {
             selectedNode.Kind = NodeTypeCombo.SelectedItem?.ToString() ?? selectedNode.Kind;
+            if (ClockFieldsGroup.Visibility == Visibility.Visible)
+            {
+                selectedNode.ClockFormat = NullIfEmpty(ClockFormatBox.Text);
+                selectedNode.ClockUppercase = ClockUppercaseCheck.IsChecked == true;
+            }
             if (ContentSensorSection.Visibility == Visibility.Visible)
             {
                 if (TitleFieldGroup.Visibility == Visibility.Visible)
@@ -1558,6 +1590,16 @@ public partial class MainWindow : Window
                     selectedNode.Style.BgAnimAsset = null;
                     selectedNode.Style.BgBitmapAsset = null;
                 }
+            }
+
+            if (TileAnimSpeedGroup.Visibility == Visibility.Visible)
+            {
+                selectedNode.Style.AnimSpeedKey = NullIfEmpty(TileAnimSpeedKeyCombo.Text);
+                selectedNode.Style.AnimMinFps = ClockFormatHelper.NormalizeAnimMinFps(ParseOptDouble(TileAnimMinFpsBox.Text));
+                selectedNode.Style.AnimMaxFps = ClockFormatHelper.NormalizeAnimMaxFps(ParseOptDouble(TileAnimMaxFpsBox.Text));
+                selectedNode.Style.AnimSpeedRange = ClockFormatHelper.BuildAnimSpeedRange(
+                    ParseOptDouble(TileAnimRangeMinBox.Text),
+                    ParseOptDouble(TileAnimRangeMaxBox.Text));
             }
 
             if (IdleEffectCell.Visibility == Visibility.Visible)
@@ -2403,6 +2445,56 @@ public partial class MainWindow : Window
     private void OnInspectorTextApplied(object sender, RoutedEventArgs e) => CommitInspectorToSelectedNode();
     private void OnApplyInspectorButtonClick(object sender, RoutedEventArgs e) => CommitInspectorToSelectedNode();
 
+    private void OnClockFormatTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (ClockFormatPlaceholder != null)
+            ClockFormatPlaceholder.Visibility = string.IsNullOrEmpty(ClockFormatBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnClearTileAnimSpeedClick(object sender, RoutedEventArgs e)
+    {
+        if (selectedNode == null) return;
+        suppressEvents = true;
+        try
+        {
+            TileAnimSpeedKeyCombo.Text = "";
+            TileAnimMinFpsBox.Text = "";
+            TileAnimMaxFpsBox.Text = "";
+            TileAnimRangeMinBox.Text = "";
+            TileAnimRangeMaxBox.Text = "";
+        }
+        finally { suppressEvents = false; }
+        CommitInspectorToSelectedNode();
+    }
+
+    private void OnBgAnimSpeedKeyChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (suppressEvents) return;
+        if (e.AddedItems.Count > 0 && e.AddedItems[0] != null)
+        {
+            suppressEvents = true;
+            try { BgAnimSpeedKeyCombo.Text = e.AddedItems[0]?.ToString() ?? ""; }
+            finally { suppressEvents = false; }
+        }
+        OnThemeMetaApplied(sender, e);
+    }
+
+    private void OnClearBgAnimSpeedClick(object sender, RoutedEventArgs e)
+    {
+        if (!HasActiveTheme) return;
+        suppressEvents = true;
+        try
+        {
+            BgAnimSpeedKeyCombo.Text = "";
+            BgAnimMinFpsBox.Text = "";
+            BgAnimMaxFpsBox.Text = "";
+            BgAnimRangeMinBox.Text = "";
+            BgAnimRangeMaxBox.Text = "";
+        }
+        finally { suppressEvents = false; }
+        OnThemeMetaApplied(sender, e);
+    }
+
     private void OnBgModeChanged(object sender, SelectionChangedEventArgs e) => OnThemeMetaApplied(sender, e);
 
     private void OnPackMetaComboChanged(object sender, SelectionChangedEventArgs e) => OnThemeMetaApplied(sender, e);
@@ -2470,6 +2562,13 @@ public partial class MainWindow : Window
             currentPack.Background.Day.NormalizeAliases();
             if (currentPack.Background.Day.IsEmpty) currentPack.Background.Day = null;
         }
+
+        currentPack.Background.AnimSpeedKey = NullIfEmpty(BgAnimSpeedKeyCombo.Text);
+        currentPack.Background.AnimMinFps = ClockFormatHelper.NormalizeAnimMinFps(ParseOptDouble(BgAnimMinFpsBox.Text));
+        currentPack.Background.AnimMaxFps = ClockFormatHelper.NormalizeAnimMaxFps(ParseOptDouble(BgAnimMaxFpsBox.Text));
+        currentPack.Background.AnimSpeedRange = ClockFormatHelper.BuildAnimSpeedRange(
+            ParseOptDouble(BgAnimRangeMinBox.Text),
+            ParseOptDouble(BgAnimRangeMaxBox.Text));
 
         UpdateSimReadouts();
         UpdatePackHeaderLabel();
@@ -5892,17 +5991,183 @@ public partial class MainWindow : Window
                 BindWholePack(currentPack.Root);
             }
 
+            // 9d) v0.6.8: Custom Clock Format + Uppercase, Speed-Linked Animation Rate, sxm_info + audio.muted, & AI Context
+            if (PresetCatalog.StudioVersion != "0.6.8")
+                throw new InvalidOperationException($"Expected StudioVersion '0.6.8', got '{PresetCatalog.StudioVersion}'.");
+            if (!PresetCatalog.ActionPresets.Any(p => !p.IsHeader && p.ActionType == "sxm_info"))
+                throw new InvalidOperationException("PresetCatalog.ActionPresets missing 'sxm_info' preset.");
+            int audioMutedCount = PresetCatalog.TelemetrySensors.Count(s => !s.IsHeader && s.Key == "audio.muted");
+            if (audioMutedCount != 1)
+                throw new InvalidOperationException($"Expected exactly 1 'audio.muted' sensor entry, found {audioMutedCount}.");
+
+            if (!aiPrompt.Contains("clockFormat", StringComparison.Ordinal)
+                || !aiPrompt.Contains("clockUppercase", StringComparison.Ordinal)
+                || !aiPrompt.Contains("animSpeedKey", StringComparison.Ordinal)
+                || !aiPrompt.Contains("animMinFps", StringComparison.Ordinal)
+                || !aiPrompt.Contains("animMaxFps", StringComparison.Ordinal)
+                || !aiPrompt.Contains("animSpeedRange", StringComparison.Ordinal)
+                || !aiPrompt.Contains("sxm_info", StringComparison.Ordinal)
+                || !aiPrompt.Contains("audio.muted", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("AiThemeContextBuilder missing required v0.6.8 clockFormat / animSpeedKey / sxm_info / audio.muted documentation.");
+            }
+
+            // Java SimpleDateFormat preview helper checks (valid + invalid patterns)
+            var refDt = new DateTime(2026, 7, 4, 15, 8, 9);
+            if (!ClockFormatHelper.TryFormatJavaSimpleDate(refDt, "MMM, dd, yyyy, hh:mm a", false, out string fmt1)
+                || fmt1 != "Jul, 04, 2026, 03:08 PM")
+                throw new InvalidOperationException($"ClockFormatHelper formatted MMM/dd/yyyy/hh:mm a as '{fmt1}'.");
+            if (!ClockFormatHelper.TryFormatJavaSimpleDate(refDt, "MMM, dd, yyyy, hh:mm a", true, out string fmt1Up)
+                || fmt1Up != "JUL, 04, 2026, 03:08 PM")
+                throw new InvalidOperationException($"ClockFormatHelper uppercase failed: '{fmt1Up}'.");
+            if (!ClockFormatHelper.TryFormatJavaSimpleDate(refDt, "EEEE, MMMM d 'at' HH:mm:ss", false, out string fmt2)
+                || fmt2 != "Saturday, July 4 at 15:08:09")
+                throw new InvalidOperationException($"ClockFormatHelper literal/24h failed: '{fmt2}'.");
+            if (!ClockFormatHelper.TryFormatJavaSimpleDate(refDt, "EEE yy/M/d H:m", false, out string fmt3)
+                || fmt3 != "Sat 26/7/4 15:8")
+                throw new InvalidOperationException($"ClockFormatHelper short tokens failed: '{fmt3}'.");
+            if (ClockFormatHelper.TryFormatJavaSimpleDate(refDt, "invalid pattern qqq", false, out string fmtBad1)
+                || fmtBad1 != "3:08 PM")
+                throw new InvalidOperationException($"ClockFormatHelper failed to fall back on invalid tokens: '{fmtBad1}'.");
+            if (ClockFormatHelper.TryFormatJavaSimpleDate(refDt, "MMM 'unterminated", true, out string fmtBad2)
+                || fmtBad2 != "3:08 PM")
+                throw new InvalidOperationException($"ClockFormatHelper failed to fall back on unterminated literal: '{fmtBad2}'.");
+
+            // Speed-linked FPS interpolation & 0-FPS pause checks
+            double fpsZero = ClockFormatHelper.ComputeSpeedLinkedFps("speed_mph", 0, 0, 24, new[] { 0.0, 88.0 }, 16);
+            double fpsMid = ClockFormatHelper.ComputeSpeedLinkedFps("speed_mph", 44, 0, 24, new[] { 0.0, 88.0 }, 16);
+            double fpsMax = ClockFormatHelper.ComputeSpeedLinkedFps("speed_mph", 120, 0, 35, new[] { 0.0, 88.0 }, 16);
+            if (Math.Abs(fpsZero - 0.0) > 0.001 || Math.Abs(fpsMid - 12.0) > 0.001 || Math.Abs(fpsMax - 30.0) > 0.001)
+                throw new InvalidOperationException($"ComputeSpeedLinkedFps math failed: zero={fpsZero}, mid={fpsMid}, max={fpsMax}.");
+
+            // JSON round-trip: canonical clockFormat/clockUppercase + legacy format/uppercase read aliases + speed-linked background & style
+            const string v068AliasJson = """
+            {
+              "formatVersion": 2,
+              "id": "clock-anim-alias-test",
+              "name": "Clock & Anim Alias Test",
+              "background": {
+                "type": "animated_frames",
+                "framesDir": "anim/road",
+                "fps": 16,
+                "animSpeedKey": "speed_mph",
+                "animMinFps": 0,
+                "animMaxFps": 24,
+                "animSpeedRange": [0, 88]
+              },
+              "root": {
+                "id": "r",
+                "type": "panel",
+                "layout": "flex_col",
+                "children": [
+                  { "id": "clk_alias", "kind": "clock", "format": "MMM, dd, yyyy, hh:mm a", "uppercase": true },
+                  { "id": "clk_default", "kind": "clock" },
+                  {
+                    "id": "card_speed",
+                    "kind": "tile",
+                    "title": "RPM Card",
+                    "style": {
+                      "bgAnimAsset": "anim/tach",
+                      "bgAnimFps": 15,
+                      "animSpeedKey": "engine.rpm",
+                      "animMinFps": 2,
+                      "animMaxFps": 30,
+                      "animSpeedRange": [800, 6500]
+                    }
+                  },
+                  { "id": "card_plain", "kind": "tile", "title": "Plain" }
+                ]
+              }
+            }
+            """;
+            var v068Pack = ThemePackModel.FromJson(v068AliasJson);
+            var clkAlias = FindNodeById(v068Pack.Root, "clk_alias")!;
+            var clkDefault = FindNodeById(v068Pack.Root, "clk_default")!;
+            var cardSpeed = FindNodeById(v068Pack.Root, "card_speed")!;
+            var cardPlain = FindNodeById(v068Pack.Root, "card_plain")!;
+            if (clkAlias.ClockFormat != "MMM, dd, yyyy, hh:mm a" || !clkAlias.ClockUppercase
+                || clkDefault.ClockFormat != null || clkDefault.ClockUppercase
+                || v068Pack.Background.AnimSpeedKey != "speed_mph"
+                || v068Pack.Background.AnimMinFps != 0 || v068Pack.Background.AnimMaxFps != 24
+                || v068Pack.Background.AnimSpeedRange is not { Length: 2 } || v068Pack.Background.AnimSpeedRange[1] != 88
+                || cardSpeed.Style?.AnimSpeedKey != "engine.rpm"
+                || cardSpeed.Style?.AnimMinFps != 2 || cardSpeed.Style?.AnimMaxFps != 30
+                || cardSpeed.Style?.AnimSpeedRange is not { Length: 2 } || cardSpeed.Style.AnimSpeedRange[0] != 800
+                || cardPlain.Style?.AnimSpeedKey != null || cardPlain.Style?.AnimSpeedRange != null)
+            {
+                throw new InvalidOperationException("v0.6.8 clockFormat/clockUppercase or speed-linked anim deserialization failed.");
+            }
+            string v068Serialized = v068Pack.ToJsonString();
+            if (!v068Serialized.Contains("\"clockFormat\":", StringComparison.Ordinal)
+                || !v068Serialized.Contains("\"clockUppercase\": true", StringComparison.Ordinal)
+                || v068Serialized.Contains("\"format\":", StringComparison.Ordinal)
+                || v068Serialized.Contains("\"uppercase\":", StringComparison.Ordinal)
+                || v068Serialized.Contains("\"clockUppercase\": false", StringComparison.Ordinal)
+                || !v068Serialized.Contains("\"animSpeedKey\": \"speed_mph\"", StringComparison.Ordinal)
+                || !v068Serialized.Contains("\"animSpeedKey\": \"engine.rpm\"", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("v0.6.8 canonical serialization check failed.");
+            }
+            // Ensure plain themes do NOT emit empty animSpeed* / clock* fields
+            var plainCheckPack = PresetCatalog.CreateNewPack("plain-no-bloat", "Plain", "T", "blank_grid", true);
+            string plainCheckJson = plainCheckPack.ToJsonString();
+            if (plainCheckJson.Contains("animSpeedKey", StringComparison.Ordinal)
+                || plainCheckJson.Contains("animMinFps", StringComparison.Ordinal)
+                || plainCheckJson.Contains("animMaxFps", StringComparison.Ordinal)
+                || plainCheckJson.Contains("animSpeedRange", StringComparison.Ordinal)
+                || plainCheckJson.Contains("clockFormat", StringComparison.Ordinal)
+                || plainCheckJson.Contains("clockUppercase", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Unused themes must not serialize empty v0.6.8 clock/animSpeed fields.");
+            }
+
+            // Live WPF canvas preview check: single-line custom clock vs 2-line default clock + inspector visibility
+            var prevPackForClock = currentPack;
+            currentPack = v068Pack;
+            BindWholePack(clkAlias);
+            if (ClockFieldsGroup.Visibility != Visibility.Visible
+                || ClockFormatBox.Text != "MMM, dd, yyyy, hh:mm a"
+                || ClockUppercaseCheck.IsChecked != true
+                || BgAnimSpeedKeyCombo.Text != "speed_mph"
+                || BgAnimRangeMaxBox.Text != "88")
+            {
+                throw new InvalidOperationException("Clock / Background speed-linked inspector binding failed.");
+            }
+            var clockPreviewTexts = new List<string>();
+            static void CollectWpfTexts(DependencyObject parent, List<string> acc)
+            {
+                if (parent is TextBlock tb && !string.IsNullOrEmpty(tb.Text)) acc.Add(tb.Text);
+                int n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent);
+                for (int i = 0; i < n; i++) CollectWpfTexts(System.Windows.Media.VisualTreeHelper.GetChild(parent, i), acc);
+            }
+            var singleLineClockPack = PresetCatalog.CreateNewPack("clk-single-preview", "Single Clock", "T", "blank_grid", true);
+            singleLineClockPack.Root.Children![1].Children!.Add(new LayoutNodeModel
+            {
+                Id = "single_clk",
+                Kind = "clock",
+                ClockFormat = "MMM, dd, yyyy",
+                ClockUppercase = true
+            });
+            StudioCanvas.Bind(singleLineClockPack, workspace, sim, singleLineClockPack.Root);
+            CollectWpfTexts(StudioCanvas, clockPreviewTexts);
+            string expectedToday = DateTime.Now.ToString("MMM, dd, yyyy", CultureInfo.InvariantCulture).ToUpperInvariant();
+            string defaultDateLine = DateTime.Now.ToString("ddd, MMM d", CultureInfo.InvariantCulture).ToUpperInvariant();
+            if (!clockPreviewTexts.Contains(expectedToday) || clockPreviewTexts.Contains(defaultDateLine))
+                throw new InvalidOperationException($"WPF single-line uppercase clock preview check failed (expected '{expectedToday}', must hide '{defaultDateLine}'): {string.Join(" | ", clockPreviewTexts)}");
+            currentPack = prevPackForClock;
+            BindWholePack(currentPack.Root);
+
             // 10) First-run What's New tracker persistence (first run = true, second same version = false, new version = true)
             string settingsTestFile = Path.Combine(storeTestRoot, "settings.json");
-            if (!WhatsNewTracker.ShouldShowForVersion("0.6.4", settingsTestFile))
+            if (!WhatsNewTracker.ShouldShowForVersion("0.6.8", settingsTestFile))
                 throw new InvalidOperationException("WhatsNewTracker must return true on first run.");
-            WhatsNewTracker.MarkSeen("0.6.4", settingsTestFile);
-            if (WhatsNewTracker.ShouldShowForVersion("0.6.4", settingsTestFile))
+            WhatsNewTracker.MarkSeen("0.6.8", settingsTestFile);
+            if (WhatsNewTracker.ShouldShowForVersion("0.6.8", settingsTestFile))
                 throw new InvalidOperationException("WhatsNewTracker must return false on second run for same version.");
-            if (!WhatsNewTracker.ShouldShowForVersion("0.6.5", settingsTestFile))
+            if (!WhatsNewTracker.ShouldShowForVersion("0.6.9", settingsTestFile))
                 throw new InvalidOperationException("WhatsNewTracker must return true when Studio version advances.");
             File.WriteAllText(settingsTestFile, "{ corrupt json");
-            if (!WhatsNewTracker.ShouldShowForVersion("0.6.4", settingsTestFile))
+            if (!WhatsNewTracker.ShouldShowForVersion("0.6.8", settingsTestFile))
                 throw new InvalidOperationException("WhatsNewTracker should fail safely to true on corrupt settings.json.");
             var testWhatsNewDlg = new WhatsNewDialog();
             testWhatsNewDlg.Close();

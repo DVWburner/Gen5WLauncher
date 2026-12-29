@@ -240,6 +240,12 @@ public static class ThemePackageService
             node.MapSource = null;
         }
 
+        if (node.IsPanel || !string.Equals(node.Kind, "clock", StringComparison.OrdinalIgnoreCase))
+        {
+            node.ClockFormat = null;
+            node.ClockUppercase = false;
+        }
+
         if (node.Day != null)
         {
             node.Day.Normalize();
