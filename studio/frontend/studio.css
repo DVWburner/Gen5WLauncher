@@ -299,8 +299,23 @@ dialog {
   border-radius: 14px;
   box-shadow: 0 25px 80px #0008;
 }
-dialog:is(.library, .export, .new, .saveAs) {
+dialog:is(.library, .export, .new, .saveAs, .settings) {
   width: min(540px, 90vw);
+}
+dialog.settings .cli-switch {
+  gap: 10px;
+  background: transparent;
+  padding: 5px;
+}
+.cli-switch::after {
+  content: '';
+  width: 36px;
+  height: 20px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 10px 50%, white 7px, transparent 8px) #46546a;
+}
+.cli-switch[aria-checked='true']::after {
+  background: radial-gradient(circle at 26px 50%, #08221c 7px, transparent 8px) var(--accent);
 }
 dialog::backdrop {
   background: #030912ac;

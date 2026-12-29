@@ -6,6 +6,7 @@ import { find, insert, move, parent, reveal, validate, copyNode } from './tree.t
 
 type Dialog =
   | 'welcome'
+  | 'settings'
   | 'library'
   | 'new'
   | 'add'
@@ -26,7 +27,7 @@ export function useStudio() {
   const [entries, list] = useState<Entry[]>([])
   const [current, set] = useState<Snapshot>()
   const [dialog, open] = useState<Dialog>()
-  const pauseAutosave = dialog !== undefined && dialog !== 'welcome'
+  const pauseAutosave = dialog !== undefined && dialog !== 'welcome' && dialog !== 'settings'
   const [notice, notify] = useState('')
   const [error, fail] = useState('')
   const [activity, lock] = useState<Activity>()

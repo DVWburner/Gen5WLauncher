@@ -39,6 +39,43 @@ Optionally, install FFmpeg on your `PATH` for video conversion.
 
 ![Gen5W Studio visual theme designer](docs/images/gen5w-studio.png)
 
+### Edit a theme with an AI agent
+
+Open Studio normally (`npm start` from a source checkout). Click the gear on **Open project** or in the editor toolbar and turn on **Settings → CLI access**. Access starts immediately and Studio remembers your choice on future launches. To stop access, turn the switch off.
+
+Keep Studio open. From the source checkout, run these commands in another terminal.
+
+```sh
+npm run --silent studio -- help
+npm run --silent studio -- list
+npm run --silent studio -- create "Night Drive"
+```
+
+`create` copies the EV template. To import a single ThemePack, run `npm run --silent studio -- import my-theme.zip`. Both commands ask you to select an empty folder in Studio. Use the returned `key` or one from `list` in place of `KEY`.
+
+The CLI shares Studio’s open session over a local socket or Windows named pipe. Access is off by default. Enable it only for trusted local tools. For a single session, you can still launch Studio with `--enable-cli` without changing the saved preference. With a packaged build, replace `npm run --silent studio --` below with the executable path followed by `--studio-cli`.
+
+Wait for any edits to save before running a patch. Afterward, reopen the folder with **Open folder** to see the changes. The editor does not refresh automatically.
+
+```sh
+npm run --silent studio -- layers KEY
+npm run --silent studio -- get KEY --layer rail_nav_lbl
+```
+
+Use the top-level `revision` string from that read for `REVISION`. The number in `layout.revision` is the release revision.
+
+```sh
+echo '{"title":"Maps","style":{"textColor":"#FF11EE99"}}' | npm run --silent studio -- patch KEY REVISION --layer rail_nav_lbl
+npm run --silent studio -- get KEY --layer rail_nav_lbl
+npm run --silent studio -- usb KEY night-drive.zip
+```
+
+Omit `--layer` to read or patch the whole layout. Patches merge nested objects, replace arrays in full and remove optional properties set to `null`. Studio validates each save and returns the new revision. If you get status `409`, read the latest theme before retrying.
+
+- Upload an asset with `npm run --silent studio -- asset KEY FILE`. Use the returned path in a patch. Only referenced assets go into the theme-only USB ZIP. Existing ZIPs are never overwritten.
+- Check a saved layout with `npm run --silent studio -- validate KEY`. To check a proposed layout without saving it, pipe the complete `layout.json` into `npm run --silent studio -- validate`.
+- Use `--silent` for JSON on stdout. Errors go to stderr as JSON with a nonzero exit code.
+
 ---
 
 ## Key Features

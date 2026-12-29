@@ -1,6 +1,6 @@
-import type { Theme } from '../shared/model.ts'
+import type { Pack } from '../shared/model.ts'
+export type { Pack }
 export type Entry = { key: string; name: string; id: string; folder?: string }
-export type Pack = { key: string; layout: Theme; assets: string[]; revision: string }
 export async function response(
   path: string,
   body?: unknown,

@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { createStudio, type DesktopOptions } from '../backend/app.ts'
+import { registerCli } from '../backend/cli-socket.ts'
+import { runCli } from '../backend/cli.ts'
 
 const origin = 'studio://app'
 protocol.registerSchemesAsPrivileged([
@@ -17,7 +19,7 @@ const titles = {
   import: 'Choose an empty folder for the import',
 }
 
-function registerStudio(win: BrowserWindow, profile: Electron.Session) {
+async function registerStudio(win: BrowserWindow, profile: Electron.Session) {
   const root = app.getAppPath()
   const chooseFolder: DesktopOptions['chooseFolder'] = async (purpose) => {
     const open = purpose === 'open'
@@ -42,6 +44,7 @@ function registerStudio(win: BrowserWindow, profile: Electron.Session) {
     ([, code]) =>
       "'sha256-" + createHash('sha256').update(code.replace(/\r\n?/g, '\n')).digest('base64') + "'",
   )
+  await registerCli(studio, app.getPath('userData'), process.argv.includes('--enable-cli'))
   profile.protocol.handle('studio', async (request) => {
     const { host, pathname, search } = new URL(request.url)
     const source = request.headers.get('origin')
@@ -106,7 +109,7 @@ async function start() {
     autoHideMenuBar: true,
     webPreferences: { session: profile, sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
-  registerStudio(win, profile)
+  await registerStudio(win, profile)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
   win.webContents.on('will-prevent-unload', (event) => {
@@ -133,7 +136,10 @@ async function start() {
 }
 
 app.on('window-all-closed', () => app.quit())
-if (app.requestSingleInstanceLock()) {
+const cli = process.argv.indexOf('--studio-cli')
+if (cli !== -1) {
+  void runCli(process.argv.slice(cli + 1), app.getPath('userData')).then((code) => app.exit(code))
+} else if (app.requestSingleInstanceLock()) {
   app.on('second-instance', () => {
     const win = BrowserWindow.getAllWindows()[0]
     if (win?.isMinimized()) win.restore()

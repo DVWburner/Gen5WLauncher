@@ -1,3 +1,6 @@
+export const workspaceKey = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
+export type Pack = { key: string; layout: Theme; assets: string[]; revision: string }
+
 export type Theme = {
   formatVersion: number
   id: string

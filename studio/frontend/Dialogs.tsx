@@ -6,6 +6,8 @@ import {
   GalleryVerticalEnd,
   Plus,
   Search,
+  Settings,
+  Terminal,
   Store as StoreIcon,
   X,
   Trash2,
@@ -125,6 +127,53 @@ function CloseButton({ s }: Props) {
     </button>
   )
 }
+export function SettingsButton({ s }: Props) {
+  return (
+    <button title="Settings" aria-label="Settings" disabled={s.busy} onClick={() => s.open('settings')}>
+      <Settings />
+    </button>
+  )
+}
+
+type CliStatus = { enabled: boolean; error?: string }
+
+function StudioSettings({ s }: Props) {
+  const [cli, setCli] = useState<CliStatus>()
+  useEffect(() => {
+    void api<CliStatus>('settings/cli').then(setCli, (error) =>
+      setCli({ enabled: false, error: error.message }),
+    )
+  }, [])
+  return (
+    <>
+      <div className="row">
+        <Terminal />
+        <strong id="cli-access">CLI access</strong>
+        <button
+          className="ml-auto cli-switch"
+          role="switch"
+          aria-labelledby="cli-access"
+          aria-describedby="cli-description"
+          aria-checked={!!cli?.enabled}
+          disabled={!cli}
+          onClick={() =>
+            void s.run(async () => {
+              setCli(await api<CliStatus>('settings/cli', { enabled: !cli?.enabled }, 'PUT'))
+            })
+          }
+        >
+          {cli ? (cli.enabled ? 'On' : 'Off') : 'Loading…'}
+        </button>
+      </div>
+      <p id="cli-description">
+        Allow local tools running under your account to read, edit and export Studio projects. Changes take
+        effect immediately. Studio remembers this setting on this computer.
+      </p>
+      {cli?.error && <p role="alert">{cli.error}</p>}
+    </>
+  )
+}
+
 export function Welcome({ s }: Props) {
   return (
     <>
@@ -136,6 +185,7 @@ export function Welcome({ s }: Props) {
           <StoreIcon />
           Theme Store
         </button>
+        <SettingsButton s={s} />
         {s.dialog === 'welcome' && <CloseButton s={s} />}
       </div>
       <fieldset disabled={s.busy} className="project-columns">
@@ -765,6 +815,7 @@ function Simulation({ s }: Props) {
 }
 const titles = {
   welcome: 'Open project',
+  settings: 'Settings',
   library: 'Open theme',
   new: 'New theme',
   saveAs: 'Save a copy',
@@ -807,6 +858,8 @@ export function Dialogs({ s }: Props) {
       <fieldset disabled={s.busy}>
         {d === 'welcome' ? (
           <Welcome s={s} />
+        ) : d === 'settings' ? (
+          <StudioSettings s={s} />
         ) : d === 'library' ? (
           <Library s={s} />
         ) : d === 'new' || d === 'saveAs' ? (

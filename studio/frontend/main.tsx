@@ -33,7 +33,7 @@ import {
   X,
 } from 'lucide-react'
 import catalog from './presets.ts'
-import { Dialogs, Welcome } from './Dialogs.tsx'
+import { Dialogs, SettingsButton, Welcome } from './Dialogs.tsx'
 import { Inspector } from './Inspector.tsx'
 import { pageTarget } from './preview/layout.ts'
 import { Preview } from './preview/index.tsx'
@@ -324,6 +324,7 @@ function App() {
             <Redo2 />
           </button>
           <div className="grow" />
+          {s.desktop && <SettingsButton s={s} />}
           <button onClick={() => s.open('store')}>
             <Store />
             Theme Store

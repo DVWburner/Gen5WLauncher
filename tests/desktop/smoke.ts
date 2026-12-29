@@ -1,6 +1,7 @@
 // Run after the desktop build with node --import tsx tests/desktop/smoke.ts [ThemePack.zip ...]
 // Set STUDIO_EXECUTABLE to test an unpacked build and STUDIO_EVIDENCE to keep screenshots and exports.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import {
   copyFileSync,
   mkdirSync,
@@ -268,6 +269,36 @@ const launch = () =>
     args: [...(executablePath ? [] : ['.']), '--user-data-dir=' + profile],
   })
 
+function cli(app: ElectronApplication, args: string[], input = '', expectedStatus = 0) {
+  const result = spawnSync(
+    app.process().spawnfile,
+    [
+      ...(executablePath ? [] : ['.']),
+      ...(process.platform === 'linux' && process.env.CI === 'true' ? ['--no-sandbox'] : []),
+      '--user-data-dir=' + profile,
+      '--studio-cli',
+      ...args,
+    ],
+    { input, encoding: 'utf8', timeout: 20000 },
+  )
+  assert.equal(result.status, expectedStatus, String(result.error ?? result.stderr))
+  return JSON.parse(expectedStatus ? result.stderr : result.stdout)
+}
+
+async function toggleCli(app: ElectronApplication, enabled: boolean) {
+  const page = await app.firstWindow()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  const toggle = settings.getByRole('switch', { name: 'CLI access' })
+  await expect(toggle).toBeEnabled()
+  await expect(toggle).toBeChecked({ checked: !enabled })
+  await toggle.click()
+  await expect(toggle).toBeChecked({ checked: enabled })
+  if (evidence) await settings.screenshot({ path: join(evidence, enabled ? 'cli-on.png' : 'cli-off.png') })
+  await settings.getByRole('button', { name: 'Close' }).click()
+  await expect(settings).toBeHidden()
+}
+
 async function storeDownload(app: ElectronApplication) {
   const page = await app.firstWindow()
   await page.getByRole('button', { name: 'Theme Store', exact: true }).click()
@@ -286,6 +317,9 @@ let app: ElectronApplication | undefined
 try {
   if (evidence) mkdirSync(evidence, { recursive: true })
   app = await launch()
+  assert.match(cli(app, ['list'], '', 1).error, /Settings/)
+  await toggleCli(app, true)
+  assert.deepEqual(cli(app, ['list']), [])
   await smoke(app)
   if (!process.argv[2]) {
     const destination = folder('Themes')
@@ -355,14 +389,32 @@ try {
       'Expected the edited local background, ignoring the bundled thumbnail',
     )
     if (evidence) await page.screenshot({ path: join(evidence, 'recent-projects.png') })
+    const [store] = cli(app, ['list']).filter((item: { name: string }) => item.name === 'Store sample')
+    const {
+      layout: { root },
+    } = cli(app, ['get', store.key])
+    const { revision, layer } = cli(app, ['get', store.key, '--layer', root.id])
+    assert.equal(layer.id, root.id)
+    cli(app, ['patch', store.key, revision], JSON.stringify({ name: 'Store sample edited' }))
+    await page.reload()
     await page.getByPlaceholder('Filter local themes').fill('store sample')
     await expect(recent).toHaveCount(1)
     await recent.getByRole('button', { name: /^Store sample/ }).click()
     await expect(page.locator('canvas[data-preview]')).toHaveAttribute(
       'aria-label',
-      'Theme preview, Store sample',
+      'Theme preview, Store sample edited',
     )
-    console.log('Passed store download, startup without autoload and reopening a recent project')
+    await toggleCli(app, false)
+    assert.match(cli(app, ['list'], '', 1).error, /Settings/)
+    await page.getByRole('button', { name: 'Open', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Open project' })).toBeVisible()
+    await app.close()
+    app = await launch()
+    await expect((await app.firstWindow()).getByRole('heading', { name: 'Open project' })).toBeVisible()
+    assert.match(cli(app, ['list'], '', 1).error, /Settings/)
+    console.log(
+      'Passed Settings, CLI access across restarts, edits, store download and reopening a recent project',
+    )
   }
 } finally {
   await app?.close()

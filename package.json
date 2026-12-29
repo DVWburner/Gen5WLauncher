@@ -9,6 +9,7 @@
     "version:check": "node --import tsx scripts/version.ts check",
     "version:sync": "node --import tsx scripts/version.ts sync",
     "build": "electron-vite build",
+    "studio": "electron . --studio-cli",
     "prestart": "npm run build",
     "start": "electron .",
     "typecheck": "tsc --noEmit",

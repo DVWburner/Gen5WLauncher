@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
+import { workspaceKey } from '../shared/model.ts'
 import { type Files, PackError, parseJson, record, safePath } from './packs-archive.ts'
 
 export type Purpose = 'create' | 'duplicate' | 'download' | 'import' | 'open'
@@ -24,7 +25,6 @@ export type DesktopOptions = {
 }
 export class Cancelled extends Error {}
 
-const workspaceKey = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
 function directory(path: string) {
   if (!isAbsolute(path) || !lstatSync(path, { throwIfNoEntry: false })?.isDirectory())
     throw new PackError('Theme folder unavailable. Open the folder again.', 404)
