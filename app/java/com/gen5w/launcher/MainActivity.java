@@ -213,13 +213,14 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
         nowPlaying.setListener(new NowPlayingController.Listener() {
             @Override
             public void onNowPlayingUpdated(NowPlayingNormalizer.State state, android.graphics.Bitmap albumArt) {
-                if (bindings != null) {
+                if (resumed && bindings != null) {
                     bindings.updateNowPlayingArt(albumArt);
                     bindings.updateTelemetry(effectiveTelemetrySnapshot(telemetry.getLatest()));
                 }
             }
         });
-        nowPlaying.start();
+        // Start once in onResume. Keep the receiver active across pauses so
+        // source and transport state can still follow the head unit.
     }
 
     @Override
@@ -234,6 +235,7 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
     protected void onResume() {
         super.onResume();
         resumed = true;
+        HomeRequests.clear();
         if (ThemePackManager.getPackChangeSeq(this) != loadedPackChangeSeq) {
             reloadThemePack();
         }
@@ -248,6 +250,10 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
         }
         if (nowPlaying != null) {
             nowPlaying.start();
+            if (bindings != null) {
+                bindings.updateNowPlayingArt(nowPlaying.getAlbumArt());
+                bindings.updateTelemetry(effectiveTelemetrySnapshot(telemetry.getLatest()));
+            }
         }
         mainHandler.removeCallbacks(periodicTicker);
         mainHandler.post(periodicTicker);

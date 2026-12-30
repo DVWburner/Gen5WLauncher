@@ -2773,7 +2773,14 @@ public final class ThemeManagerActivity extends Activity implements TelemetryMod
     private void openGen5WHome() {
         Intent home = new Intent(this, Launcher.class);
         home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        startActivity(home);
+        if (!HomeRequests.begin(android.os.SystemClock.elapsedRealtime())) return;
+        try {
+            startActivity(home);
+        } catch (RuntimeException failed) {
+            HomeRequests.clear();
+            Toast.makeText(this, "Unable to open Home", Toast.LENGTH_SHORT).show();
+            return;
+        }
         finish();
     }
 
