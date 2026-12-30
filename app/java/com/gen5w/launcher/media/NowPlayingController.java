@@ -104,6 +104,12 @@ public final class NowPlayingController {
     private int lastArtworkHash = 0;
     private int lastArtworkLen = 0;
     private String lastArtworkUri = "";
+    private final MediaSelection selection = new MediaSelection();
+    private final Runnable expireEarlyPacket = () -> selection.expireEarlyPacket(SystemClock.elapsedRealtime());
+    private final Runnable refreshSource = () -> {
+        if (!this.released && this.receiverRegistered) requestWidgetUpdate();
+    };
+
     private int artworkDecodeSeq = 0;
 
     private final Gen5wBluetooth btTransport;
@@ -367,6 +373,7 @@ public final class NowPlayingController {
             for (String act : NowPlayingNormalizer.ALL_MEDIA_BROADCAST_ACTIONS) {
                 filter.addAction(act);
             }
+            for (String signal : MediaSelection.SIGNALS) filter.addAction(signal);
             try {
                 appContext.registerReceiver(mediaReceiver, filter);
                 receiverRegistered = true;
@@ -394,6 +401,8 @@ public final class NowPlayingController {
 
     public void release() {
         released = true;
+        mainHandler.removeCallbacks(refreshSource);
+        mainHandler.removeCallbacks(expireEarlyPacket);
         muteFeedback = null;
         muteExecutor.shutdownNow();
         if (receiverRegistered) {
@@ -440,8 +449,18 @@ public final class NowPlayingController {
         Map<String, Object> extrasMap = extractBundleMap(intent.getExtras());
         NowPlayingNormalizer.State prev = currentState;
         boolean wasBluetooth = "bt_audio".equals(prev.sourceId);
-        NowPlayingNormalizer.State next = NowPlayingNormalizer.applyBroadcast(
-                prev, action, extrasMap, SystemClock.elapsedRealtime());
+        NowPlayingNormalizer.State next = selection.accept(prev, action, extrasMap, SystemClock.elapsedRealtime());
+        if (selection.receivedEarlyPacket()) {
+            mainHandler.removeCallbacks(expireEarlyPacket);
+            mainHandler.postDelayed(expireEarlyPacket, 1200L);
+        }
+        if (next == null) return;
+        action = selection.packetAction(action);
+        extrasMap = selection.packetData(extrasMap);
+        if (selection.needsRefresh()) {
+            mainHandler.removeCallbacks(refreshSource);
+            mainHandler.postDelayed(refreshSource, 300L);
+        }
         boolean sourceChanged = !prev.sourceId.equals(next.sourceId)
                 || !prev.sourceLabel.equals(next.sourceLabel);
         if (sourceChanged) {
