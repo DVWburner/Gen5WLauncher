@@ -257,14 +257,8 @@ public final class HomeSwitcher {
                         pmHelper.bringHomeToFront(PreferredHomeHelper.STOCK_HOME);
                     }
                 } else if (customPreferred || (state.homeEnabled && !state.userChoseStock && state.trippedReason.isEmpty())) {
-                    if (state.strikes >= 2) {
-                        revertLocked("boot_strikes", true, "Gen5W Home failsafe: reverted to stock after repeated resets");
-                    } else {
-                        coldBootStrikeRecorded = true;
-                        state.strikes += 1;
-                        state.lastEvent = "cold_boot_strike_" + state.strikes;
-                        store.save(state);
-                        healthConfirmDeadlineMs = startElapsedMs + HEALTH_CONFIRM_MS;
+                    if (recordColdBootLocked("cold_boot_strike_")) {
+                        if (state.strikes > 0) healthConfirmDeadlineMs = startElapsedMs + HEALTH_CONFIRM_MS;
                         procWatch.resetWatch();
                     }
                 }
@@ -490,6 +484,26 @@ public final class HomeSwitcher {
         return pmHelper.resolveCurrentHome();
     }
 
+    private boolean recordColdBootLocked(String eventPrefix) {
+        String bootId = BootStrikeGuard.readId(new File("/proc/sys/kernel/random/boot_id"));
+        if (bootId.isEmpty()) {
+            System.out.println("[HomeSwitcher] boot ID unavailable, using legacy strike policy");
+        }
+        BootStrikeGuard.Result result = BootStrikeGuard.record(state, bootId);
+        if (result == BootStrikeGuard.Result.REVERT) {
+            revertLocked("boot_strikes", true, "Gen5W Home failsafe: reverted to stock after repeated resets");
+            return false;
+        }
+        coldBootStrikeRecorded = true;
+        if (result == BootStrikeGuard.Result.COUNTED) {
+            state.lastEvent = eventPrefix + state.strikes;
+            store.save(state);
+        } else {
+            System.out.println("[HomeSwitcher] same boot, keeping strikes=" + state.strikes);
+        }
+        return true;
+    }
+
     private void maybeActivateAfterGrace(long now) {
         if (!state.homeEnabled || state.userChoseStock) {
             return;
@@ -510,14 +524,7 @@ public final class HomeSwitcher {
             return;
         }
         if (startedAsColdBoot && !coldBootStrikeRecorded) {
-            if (state.strikes >= 2) {
-                revertLocked("boot_strikes", true, "Gen5W Home failsafe: reverted to stock after repeated resets");
-                return;
-            }
-            coldBootStrikeRecorded = true;
-            state.strikes += 1;
-            state.lastEvent = "boot_activating_strike_" + state.strikes;
-            store.save(state);
+            if (!recordColdBootLocked("boot_activating_strike_")) return;
         } else if (!startedAsColdBoot) {
             state.lastEvent = "hot_restart_activating";
             store.save(state);
