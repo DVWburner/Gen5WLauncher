@@ -2,6 +2,13 @@
 
 ## v0.6.9 — 2026-12-29
 
+### Vehicle Controls Bug Fixes (Climate Air Intake & Individual Power Windows)
+- **Climate Recirculate / Fresh Air Fix (`ClimateIntakeSpec`, `DirectCarServiceBridge`, `ThemeStoreHostTest`):**
+  - Fixed `DATCFlag.INTAKE` (`11` / `0x0b`) Fresh Air / Recirculate OFF payload from invalid `2` (`BaseDisp.NO_USED`, ignored by the DATC ECU) to OEM-verified `0` (`INTAKE_REC_OFF`) with `set2 = -1` (`INVALID_VALUE`) and `setFrontClimateControl` fallback, matching `automotive.odex`, `DATCService`, `HKMC_EngineerMode`, and `HKMC_VoiceHandler`.
+  - Reads live `getVRClimateStatus(11)` (`DATC_IntakeDisp`) before toggling so `climate_recirc_toggle` works reliably both `OFF -> ON` (`1`) and `ON -> OFF` (`0`), adds `climate_recirc_off` alias for `climate_fresh_air`, ignores `NO_USED(2)`/`INVALID(3)` sentinels when polling `climate.recirc`, and sets Fresh Air (`0`) during `climate_max_defrost`.
+- **Individual Power Window Polarity Fix (`WindowCommandSpec`, `DirectCarServiceBridge`, `ThemeStoreHostTest`):**
+  - Fixed inverted individual `C_*WindowCmdAVN` (`set_DrvWDW_Cmd_AVN`, `set_AstWDW_Cmd_AVN`, `set_RLWDW_Cmd_AVN`, `set_RRWDW_Cmd_AVN`) and BCM fallback codes to match OEM `BCMConstants$WindowCmdType`, `HKMC_EngineerMode` (`VRSunroof`), and `HKMC_VoiceHandler` (`FeatureVehicle`): `1 = MANUAL_DOWN`, `2 = MANUAL_UP`, `3 = OPEN_25P`, `4 = OPEN_50P`, `5 = AUTO_DOWN` (Full Down / Open), `6 = AUTO_UP` (Full Up / Close), keeping grouped `window_all_*` (`set_Window_ALL_UPDOWN` `4/1/0/2`, BCM `5/6/4/3`) unchanged and adding paired `window_left_*`/`window_right_*`/`window_front_*`/`window_rear_*` and `_up`/`_down` aliases.
+
 ### Theme Store v1.4 Multi-Screenshot Gallery & KitKat-Safe Demo Video Preview (In-Car Launcher)
 - **Store Media Models, TLS Video Downloader & LRU Disk Cache (`StoreThemeListing`, `ThemeStoreClient`, `StoreThumbnailLoader`):**
   - Updated Store browse queries with `?includeMedia=true`, safely parsing `screenshots[]` and `previewVideo` with HTTPS URL validation (stripping non-HTTPS/unsafe URLs).

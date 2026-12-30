@@ -1,5 +1,6 @@
 import com.gen5w.launcher.ipc.AppSearchMatcher;
 import com.gen5w.launcher.ipc.CarLightDebouncer;
+import com.gen5w.launcher.ipc.ClimateIntakeSpec;
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.ipc.NowPlayingNormalizer;
 import com.gen5w.launcher.ipc.TemperatureNormalizer;
@@ -87,6 +88,7 @@ public final class ThemeStoreHostTest {
             testSwipeEnabledAndVisibilitySchemaParsing();
             testLiveMapAndDayNightSchemaParsing();
             testCarLightTunnelDebounce();
+            testClimateIntakeRecircSpec();
             testWindowCommandPolarity();
             testUtilityModeSpec();
             if (runLive) {
@@ -1408,28 +1410,120 @@ public final class ThemeStoreHostTest {
         System.out.println("ok  CarLightDebouncer 4000ms tunnel debounce, immediate boot/manual/override & cancel paths verified");
     }
 
+    private static void testClimateIntakeRecircSpec() {
+        // OEM-verified DATCFlag.INTAKE (11 / 0x0b):
+        //   INTAKE_REC_OFF (Fresh Air) = 0, INTAKE_REC_ON (Recirculate) = 1, VR set2 = -1 (INVALID_VALUE).
+        //   Sending 2 (BaseDisp.NO_USED) is ignored by the DATC ECU!
+        check(ClimateIntakeSpec.DATC_FLAG_INTAKE == 11
+                && ClimateIntakeSpec.INTAKE_FRESH_AIR == 0
+                && ClimateIntakeSpec.INTAKE_RECIRC_ON == 1
+                && ClimateIntakeSpec.VR_SET2_UNUSED == -1,
+                "ClimateIntakeSpec constants must match OEM DATCFlag.INTAKE=11, OFF=0, ON=1, set2=-1");
+
+        check(ClimateIntakeSpec.isCommand("climate_recirc_toggle")
+                && ClimateIntakeSpec.isCommand("climate_recirc_on")
+                && ClimateIntakeSpec.isCommand("climate_recirc_off")
+                && ClimateIntakeSpec.isCommand("climate_fresh_air")
+                && ClimateIntakeSpec.isCommand(" CLIMATE_FRESH_AIR ")
+                && !ClimateIntakeSpec.isCommand("climate_sync_toggle")
+                && !ClimateIntakeSpec.isCommand(null),
+                "ClimateIntakeSpec.isCommand classification mismatch");
+
+        // 1. Live DATC_IntakeDisp normalization: 0 -> "0" (Fresh Air), 1 -> "1" (Recirc ON), 2/3/<0/NaN/null -> null
+        check("0".equals(ClimateIntakeSpec.normalizeStatusToBinary(Float.valueOf(0.0f))),
+                "DATC_IntakeDisp=0 must normalize to \"0\" (Fresh Air)");
+        check("1".equals(ClimateIntakeSpec.normalizeStatusToBinary(Float.valueOf(1.0f))),
+                "DATC_IntakeDisp=1 must normalize to \"1\" (Recirc ON)");
+        check(ClimateIntakeSpec.normalizeStatusToBinary(Float.valueOf(2.0f)) == null
+                && ClimateIntakeSpec.normalizeStatusToBinary(Float.valueOf(3.0f)) == null
+                && ClimateIntakeSpec.normalizeStatusToBinary(Float.valueOf(-1.0f)) == null
+                && ClimateIntakeSpec.normalizeStatusToBinary(Float.valueOf(Float.NaN)) == null
+                && ClimateIntakeSpec.normalizeStatusToBinary(Float.valueOf(Float.POSITIVE_INFINITY)) == null
+                && ClimateIntakeSpec.normalizeStatusToBinary(null) == null,
+                "NO_USED(2), INVALID(3), negative, NaN, and null DATC_IntakeDisp must normalize to null");
+
+        // 2. Explicit Recirc ON sends 1 regardless of current state
+        ClimateIntakeSpec.Resolution onFromOff = ClimateIntakeSpec.resolve("climate_recirc_on", Float.valueOf(0.0f), "0");
+        ClimateIntakeSpec.Resolution onFromOn = ClimateIntakeSpec.resolve("climate_recirc_on", Float.valueOf(1.0f), "1");
+        check(onFromOff != null && onFromOff.wantRecirc && onFromOff.datcFlag == 11
+                && onFromOff.payloadVal == 1 && onFromOff.vrSet2 == -1 && "1".equals(onFromOff.binaryState),
+                "climate_recirc_on (from OFF) must send flag=11, val=1, set2=-1");
+        check(onFromOn != null && onFromOn.wantRecirc && onFromOn.datcFlag == 11
+                && onFromOn.payloadVal == 1 && onFromOn.vrSet2 == -1 && "1".equals(onFromOn.binaryState),
+                "climate_recirc_on (from ON) must send flag=11, val=1, set2=-1");
+
+        // 3. Explicit Fresh Air / Recirc OFF sends 0 (INTAKE_REC_OFF, NEVER 2!) regardless of current state
+        ClimateIntakeSpec.Resolution freshFromOn = ClimateIntakeSpec.resolve("climate_fresh_air", Float.valueOf(1.0f), "1");
+        ClimateIntakeSpec.Resolution freshFromOff = ClimateIntakeSpec.resolve("climate_fresh_air", Float.valueOf(0.0f), "0");
+        ClimateIntakeSpec.Resolution offAlias = ClimateIntakeSpec.resolve("climate_recirc_off", Float.valueOf(1.0f), "1");
+        check(freshFromOn != null && !freshFromOn.wantRecirc && freshFromOn.datcFlag == 11
+                && freshFromOn.payloadVal == 0 && freshFromOn.vrSet2 == -1 && "0".equals(freshFromOn.binaryState),
+                "climate_fresh_air (from ON) must send flag=11, val=0 (INTAKE_REC_OFF), set2=-1");
+        check(freshFromOff != null && !freshFromOff.wantRecirc && freshFromOff.payloadVal == 0 && freshFromOff.vrSet2 == -1,
+                "climate_fresh_air (from OFF) must send flag=11, val=0, set2=-1");
+        check(offAlias != null && !offAlias.wantRecirc && offAlias.datcFlag == 11
+                && offAlias.payloadVal == 0 && offAlias.vrSet2 == -1 && "0".equals(offAlias.binaryState),
+                "climate_recirc_off must alias Fresh Air and send flag=11, val=0, set2=-1");
+
+        // 4. Recirculate Toggle works BOTH ways (OFF -> ON sends 1; ON -> OFF sends 0)
+        ClimateIntakeSpec.Resolution togOffToOn = ClimateIntakeSpec.resolve("climate_recirc_toggle", Float.valueOf(0.0f), "0");
+        ClimateIntakeSpec.Resolution togOnToOff = ClimateIntakeSpec.resolve("climate_recirc_toggle", Float.valueOf(1.0f), "1");
+        check(togOffToOn != null && togOffToOn.wantRecirc && togOffToOn.payloadVal == 1 && togOffToOn.vrSet2 == -1,
+                "climate_recirc_toggle from OFF must send 1 (Recirc ON)");
+        check(togOnToOff != null && !togOnToOff.wantRecirc && togOnToOff.payloadVal == 0 && togOnToOff.vrSet2 == -1,
+                "climate_recirc_toggle from ON must send 0 (Fresh Air / Recirc OFF)");
+
+        // 5. Live DATC_IntakeDisp overrides stale snapshot; sentinel live status falls back to snapshot
+        ClimateIntakeSpec.Resolution liveOnStaleOff = ClimateIntakeSpec.resolve("climate_recirc_toggle", Float.valueOf(1.0f), "0");
+        ClimateIntakeSpec.Resolution liveOffStaleOn = ClimateIntakeSpec.resolve("climate_recirc_toggle", Float.valueOf(0.0f), "1");
+        ClimateIntakeSpec.Resolution sentinelLiveSnapOn = ClimateIntakeSpec.resolve("climate_recirc_toggle", Float.valueOf(2.0f), "1");
+        ClimateIntakeSpec.Resolution nullLiveSnapOff = ClimateIntakeSpec.resolve("climate_recirc_toggle", null, "0");
+        check(liveOnStaleOff != null && !liveOnStaleOff.wantRecirc && liveOnStaleOff.payloadVal == 0,
+                "Live DATC=1 must override stale snap=\"0\" so toggle turns Recirc OFF (0)");
+        check(liveOffStaleOn != null && liveOffStaleOn.wantRecirc && liveOffStaleOn.payloadVal == 1,
+                "Live DATC=0 must override stale snap=\"1\" so toggle turns Recirc ON (1)");
+        check(sentinelLiveSnapOn != null && !sentinelLiveSnapOn.wantRecirc && sentinelLiveSnapOn.payloadVal == 0,
+                "NO_USED(2) live status must fall back to snap=\"1\" so toggle turns Recirc OFF (0)");
+        check(nullLiveSnapOff != null && nullLiveSnapOff.wantRecirc && nullLiveSnapOff.payloadVal == 1,
+                "Null live status must fall back to snap=\"0\" so toggle turns Recirc ON (1)");
+
+        check(ClimateIntakeSpec.resolve("climate_ac_toggle", Float.valueOf(1.0f), "1") == null,
+                "Non-intake command must resolve to null");
+        System.out.println("ok  ClimateIntakeSpec verified against OEM DATCService/VRClimate (flag 11: 0=Fresh Air, 1=Recirc ON, set2=-1, toggle both ways)");
+    }
+
     private static void testWindowCommandPolarity() {
-        // Hardware-verified Gen5WDigitalControlApp ground truth:
+        // OEM-verified Gen5W ground truth (automotive.odex BCMConstants$WindowCmdType +
+        // HKMC_EngineerMode VRSunroof C_*WindowCmdAVN5/6 + HKMC_VoiceHandler FeatureVehicle.U()/gu()):
         //   window_all_open  (All DOWN): set_Window_ALL_UPDOWN(4), BCM fallback (5,5,7,5,5)
         //   window_all_close (All UP)  : set_Window_ALL_UPDOWN(1), BCM fallback (6,6,7,6,6)
         //   window_all_half  (All 50%) : set_Window_ALL_UPDOWN(0), BCM fallback (4,4,7,4,4)
         //   window_all_vent  (Vent 25%): set_Window_ALL_UPDOWN(2) + RL/RR(3), BCM fallback (3,3,7,3,3)
         WindowCommandSpec allOpen = WindowCommandSpec.resolve("window_all_open");
         check(allOpen != null && "set_Window_ALL_UPDOWN".equals(allOpen.vrMethod)
+                && allOpen.secondaryVrMethod == null
                 && allOpen.vrVal == 4 && allOpen.bcmDrv == 5 && allOpen.bcmAst == 5
                 && allOpen.bcmIms == 7 && allOpen.bcmRl == 5 && allOpen.bcmRr == 5
                 && !allOpen.needsRearVentFollowup,
-                "window_all_open must map to VR=4, BCM=(5,5,7,5,5) matching Gen5WDigitalControlApp");
+                "window_all_open must map to VR=4, BCM=(5,5,7,5,5)");
+        WindowCommandSpec allDownAlias = WindowCommandSpec.resolve("window_all_down");
+        check(allDownAlias != null && allDownAlias.vrVal == 4 && allDownAlias.bcmDrv == 5,
+                "window_all_down must alias window_all_open");
 
         WindowCommandSpec allClose = WindowCommandSpec.resolve("window_all_close");
         check(allClose != null && "set_Window_ALL_UPDOWN".equals(allClose.vrMethod)
+                && allClose.secondaryVrMethod == null
                 && allClose.vrVal == 1 && allClose.bcmDrv == 6 && allClose.bcmAst == 6
                 && allClose.bcmIms == 7 && allClose.bcmRl == 6 && allClose.bcmRr == 6
                 && !allClose.needsRearVentFollowup,
-                "window_all_close must map to VR=1, BCM=(6,6,7,6,6) matching Gen5WDigitalControlApp");
+                "window_all_close must map to VR=1, BCM=(6,6,7,6,6)");
+        WindowCommandSpec allUpAlias = WindowCommandSpec.resolve("window_all_up");
+        check(allUpAlias != null && allUpAlias.vrVal == 1 && allUpAlias.bcmDrv == 6,
+                "window_all_up must alias window_all_close");
 
         WindowCommandSpec allHalf = WindowCommandSpec.resolve("window_all_half");
         check(allHalf != null && "set_Window_ALL_UPDOWN".equals(allHalf.vrMethod)
+                && allHalf.secondaryVrMethod == null
                 && allHalf.vrVal == 0 && allHalf.bcmDrv == 4 && allHalf.bcmAst == 4
                 && allHalf.bcmIms == 7 && allHalf.bcmRl == 4 && allHalf.bcmRr == 4
                 && !allHalf.needsRearVentFollowup,
@@ -1437,12 +1531,22 @@ public final class ThemeStoreHostTest {
 
         WindowCommandSpec allVent = WindowCommandSpec.resolve("window_all_vent");
         check(allVent != null && "set_Window_ALL_UPDOWN".equals(allVent.vrMethod)
+                && allVent.secondaryVrMethod == null
                 && allVent.vrVal == 2 && allVent.bcmDrv == 3 && allVent.bcmAst == 3
                 && allVent.bcmIms == 7 && allVent.bcmRl == 3 && allVent.bcmRr == 3
                 && allVent.needsRearVentFollowup,
                 "window_all_vent must map to VR=2 + rear vent followup, BCM=(3,3,7,3,3)");
 
-        // Individual window polarity (matching Gen5WDigitalControlApp): 6 = Full DOWN (open), 5 = Full UP (close)
+        // Individual window polarity (BCMConstants$WindowCmdType):
+        //   1 = MANUAL_DOWN (Inch DOWN), 2 = MANUAL_UP (Inch UP), 3 = OPEN_25P (Vent),
+        //   4 = OPEN_50P (50%), 5 = AUTO_DOWN (Full DOWN / open), 6 = AUTO_UP (Full UP / close).
+        // Must match BCM_ALL_* polarity with zero conflict!
+        check(WindowCommandSpec.SINGLE_OPEN_DOWN == WindowCommandSpec.BCM_ALL_OPEN_DOWN
+                && WindowCommandSpec.SINGLE_CLOSE_UP == WindowCommandSpec.BCM_ALL_CLOSE_UP
+                && WindowCommandSpec.SINGLE_HALF == WindowCommandSpec.BCM_ALL_HALF
+                && WindowCommandSpec.SINGLE_VENT == WindowCommandSpec.BCM_ALL_VENT,
+                "Single and All BCM window polarity constants must never conflict");
+
         String[][] positions = {
                 { "fl", "set_DrvWDW_Cmd_AVN" },
                 { "fr", "set_AstWDW_Cmd_AVN" },
@@ -1453,21 +1557,38 @@ public final class ThemeStoreHostTest {
             String pos = positions[i][0];
             String vrMethod = positions[i][1];
             WindowCommandSpec open = WindowCommandSpec.resolve("window_" + pos + "_open");
+            WindowCommandSpec down = WindowCommandSpec.resolve("window_" + pos + "_down");
             WindowCommandSpec close = WindowCommandSpec.resolve("window_" + pos + "_close");
+            WindowCommandSpec up = WindowCommandSpec.resolve("window_" + pos + "_up");
             WindowCommandSpec half = WindowCommandSpec.resolve("window_" + pos + "_half");
             WindowCommandSpec vent = WindowCommandSpec.resolve("window_" + pos + "_vent");
-            WindowCommandSpec inchUp = WindowCommandSpec.resolve("window_" + pos + "_inch_up");
             WindowCommandSpec inchDown = WindowCommandSpec.resolve("window_" + pos + "_inch_down");
-            checkSingleWindow(open, vrMethod, 6, i);
-            checkSingleWindow(close, vrMethod, 5, i);
+            WindowCommandSpec inchUp = WindowCommandSpec.resolve("window_" + pos + "_inch_up");
+            checkSingleWindow(open, vrMethod, 5, i);
+            checkSingleWindow(down, vrMethod, 5, i);
+            checkSingleWindow(close, vrMethod, 6, i);
+            checkSingleWindow(up, vrMethod, 6, i);
             checkSingleWindow(half, vrMethod, 4, i);
             checkSingleWindow(vent, vrMethod, 3, i);
-            checkSingleWindow(inchUp, vrMethod, 1, i);
-            checkSingleWindow(inchDown, vrMethod, 2, i);
+            checkSingleWindow(inchDown, vrMethod, 1, i);
+            checkSingleWindow(inchUp, vrMethod, 2, i);
         }
+
+        // Pair window commands (left/right/front/rear) must share the exact same OEM polarity (5=DOWN, 6=UP)
+        checkPairWindow(WindowCommandSpec.resolve("window_left_open"), "set_DrvWDW_Cmd_AVN", "set_RLWDW_Cmd_AVN", 5, 0, 2);
+        checkPairWindow(WindowCommandSpec.resolve("window_left_down"), "set_DrvWDW_Cmd_AVN", "set_RLWDW_Cmd_AVN", 5, 0, 2);
+        checkPairWindow(WindowCommandSpec.resolve("window_left_close"), "set_DrvWDW_Cmd_AVN", "set_RLWDW_Cmd_AVN", 6, 0, 2);
+        checkPairWindow(WindowCommandSpec.resolve("window_left_up"), "set_DrvWDW_Cmd_AVN", "set_RLWDW_Cmd_AVN", 6, 0, 2);
+        checkPairWindow(WindowCommandSpec.resolve("window_right_open"), "set_AstWDW_Cmd_AVN", "set_RRWDW_Cmd_AVN", 5, 1, 3);
+        checkPairWindow(WindowCommandSpec.resolve("window_right_close"), "set_AstWDW_Cmd_AVN", "set_RRWDW_Cmd_AVN", 6, 1, 3);
+        checkPairWindow(WindowCommandSpec.resolve("window_front_open"), "set_DrvWDW_Cmd_AVN", "set_AstWDW_Cmd_AVN", 5, 0, 1);
+        checkPairWindow(WindowCommandSpec.resolve("window_front_close"), "set_DrvWDW_Cmd_AVN", "set_AstWDW_Cmd_AVN", 6, 0, 1);
+        checkPairWindow(WindowCommandSpec.resolve("window_rear_open"), "set_RLWDW_Cmd_AVN", "set_RRWDW_Cmd_AVN", 5, 2, 3);
+        checkPairWindow(WindowCommandSpec.resolve("window_rear_close"), "set_RLWDW_Cmd_AVN", "set_RRWDW_Cmd_AVN", 6, 2, 3);
+
         check(WindowCommandSpec.resolve("door_lock") == null && WindowCommandSpec.resolve("window_unknown") == null,
                 "Non-window commands must resolve to null");
-        System.out.println("ok  Window command polarity verified against Gen5WDigitalControlApp (all + FL/FR/RL/RR)");
+        System.out.println("ok  Window command polarity verified against OEM BCMConstants/EngineerMode/VoiceHandler (all + FL/FR/RL/RR + left/right/front/rear)");
     }
 
     private static void testUtilityModeSpec() {
@@ -1539,13 +1660,31 @@ public final class ThemeStoreHostTest {
     }
 
     private static void checkSingleWindow(WindowCommandSpec s, String expectedMethod, int expectedCode, int slot) {
-        check(s != null && expectedMethod.equals(s.vrMethod) && s.vrVal == expectedCode
+        check(s != null && expectedMethod.equals(s.vrMethod) && s.secondaryVrMethod == null
+                && s.vrVal == expectedCode
                 && !s.needsRearVentFollowup && s.bcmIms == 7
                 && s.bcmDrv == (slot == 0 ? expectedCode : 0)
                 && s.bcmAst == (slot == 1 ? expectedCode : 0)
                 && s.bcmRl == (slot == 2 ? expectedCode : 0)
                 && s.bcmRr == (slot == 3 ? expectedCode : 0),
                 "Single window spec mismatch for " + expectedMethod + " code=" + expectedCode);
+    }
+
+    private static void checkPairWindow(
+            WindowCommandSpec s,
+            String expectedMethodA,
+            String expectedMethodB,
+            int expectedCode,
+            int slotA,
+            int slotB) {
+        check(s != null && expectedMethodA.equals(s.vrMethod) && expectedMethodB.equals(s.secondaryVrMethod)
+                && s.vrVal == expectedCode
+                && !s.needsRearVentFollowup && s.bcmIms == 7
+                && s.bcmDrv == ((slotA == 0 || slotB == 0) ? expectedCode : 0)
+                && s.bcmAst == ((slotA == 1 || slotB == 1) ? expectedCode : 0)
+                && s.bcmRl == ((slotA == 2 || slotB == 2) ? expectedCode : 0)
+                && s.bcmRr == ((slotA == 3 || slotB == 3) ? expectedCode : 0),
+                "Pair window spec mismatch for " + expectedMethodA + "+" + expectedMethodB + " code=" + expectedCode);
     }
 
     private static void check(boolean cond, String msg) {

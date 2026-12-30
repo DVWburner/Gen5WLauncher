@@ -1077,6 +1077,7 @@ $HostTestSrcs = @(
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\IceEngineNormalizer.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\VisibilityRuleEvaluator.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\CarLightDebouncer.java"),
+    (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\ClimateIntakeSpec.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\UtilityModeSpec.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\WindowCommandSpec.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\StoreTlsHelper.java"),

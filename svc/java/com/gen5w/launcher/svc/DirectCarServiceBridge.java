@@ -5,6 +5,7 @@ import android.os.IBinder;
 import android.os.Parcel;
 import android.os.RemoteException;
 
+import com.gen5w.launcher.ipc.ClimateIntakeSpec;
 import com.gen5w.launcher.ipc.DriverProfileNormalizer;
 import com.gen5w.launcher.ipc.HybridEconomy;
 import com.gen5w.launcher.ipc.IceEngineNormalizer;
@@ -836,7 +837,10 @@ final class DirectCarServiceBridge {
         Float fAc = callDatcStatus(9);
         putDatcBool(out, "climate.ac", fAc, 1);
         putDatcBool(out, "climate.front_defrost", callDatcStatus(10), 1);
-        putDatcBool(out, "climate.recirc", callDatcStatus(11), 1);
+        String recircBin = ClimateIntakeSpec.normalizeStatusToBinary(callDatcStatus(ClimateIntakeSpec.DATC_FLAG_INTAKE));
+        if (recircBin != null) {
+            out.put("climate.recirc", recircBin);
+        }
         Float fSync = callDatcStatus(22);
         boolean synced = false;
         if (fSync != null && !Float.isNaN(fSync) && fSync >= 0f) {
@@ -1208,10 +1212,11 @@ final class DirectCarServiceBridge {
         }
 
         // --- Power Windows, Sunroof & Sunshade ---
-        // Hardware-verified on Ioniq 5 (matches Gen5WDigitalControlApp):
+        // OEM-verified (automotive.odex BCMConstants$WindowCmdType + HKMC_EngineerMode + HKMC_VoiceHandler):
         //   set_Window_ALL_UPDOWN: 0 = ALL 50%, 1 = ALL FULL UP (Close), 2 = ALL 25% Vent, 4 = ALL FULL DOWN (Open).
-        //   setAllWindows BCM fallback: open = 5, close = 6, half = 4, vent = 3.
-        //   Individual C_*WindowCmdAVN: 1 = Inch UP, 2 = Inch DOWN, 3 = 25% Vent, 4 = 50%, 5 = FULL UP (Close), 6 = FULL DOWN (Open).
+        //   Individual C_*WindowCmdAVN & BCM requestWindowAndIMSCmd:
+        //     1 = MANUAL_DOWN (Inch DOWN), 2 = MANUAL_UP (Inch UP), 3 = OPEN_25P (Vent),
+        //     4 = OPEN_50P (50%), 5 = AUTO_DOWN (Full DOWN / Open), 6 = AUTO_UP (Full UP / Close).
         WindowCommandSpec wSpec = WindowCommandSpec.resolve(cmd);
         if (wSpec != null) {
             return executeWindowCommand(wSpec);
@@ -1281,7 +1286,7 @@ final class DirectCarServiceBridge {
         if ("climate_max_ac".equals(cmd)) {
             boolean celsius = isCelsius(snap);
             boolean ok = callDatcSetVr(9, 1, 0);
-            callDatcSetVr(11, 1, 0);
+            callDatcSetVr(ClimateIntakeSpec.DATC_FLAG_INTAKE, ClimateIntakeSpec.INTAKE_RECIRC_ON, ClimateIntakeSpec.VR_SET2_UNUSED);
             callDatcSetVr(6, 1, 0);
             callDatcSetVr(5, 9, 0);
             applyZoneTempValue(true, celsius ? "17" : "62", snap);
@@ -1291,16 +1296,22 @@ final class DirectCarServiceBridge {
         if ("climate_max_defrost".equals(cmd)) {
             boolean celsius = isCelsius(snap);
             boolean ok = callDatcSetVr(10, 1, 0);
+            if (!callDatcSetVr(ClimateIntakeSpec.DATC_FLAG_INTAKE, ClimateIntakeSpec.INTAKE_FRESH_AIR, ClimateIntakeSpec.VR_SET2_UNUSED)) {
+                callDatcSetFront(ClimateIntakeSpec.DATC_FLAG_INTAKE, ClimateIntakeSpec.INTAKE_FRESH_AIR);
+            }
             callIntWrite1(SVC_VR, IFACE_VR, "set_RrDefogger_Cmd_AVN", 1);
             callDatcSetVr(5, 9, 0);
             applyZoneTempValue(true, celsius ? "30" : "86", snap);
             return new CommandReply(ok, ok ? "MAX Defrost Applied (Front + Rear)" : "DATC unavailable");
         }
-        if ("climate_recirc_toggle".equals(cmd) || "climate_recirc_on".equals(cmd) || "climate_fresh_air".equals(cmd)) {
-            boolean nextRecirc = "climate_recirc_on".equals(cmd)
-                    || ("climate_recirc_toggle".equals(cmd) && !"1".equals(snap.get("climate.recirc")));
-            boolean ok = callDatcSetVr(11, nextRecirc ? 1 : 2, 0);
-            return new CommandReply(ok, ok ? (nextRecirc ? "Recirculate Air" : "Fresh Air Intake") : "DATC unavailable");
+        if (ClimateIntakeSpec.isCommand(cmd)) {
+            // OEM DATCFlag.INTAKE (11 / 0x0b): HU_DATC_IntakeSet polarity is 0 = FRESH AIR (INTAKE_REC_OFF),
+            // 1 = RECIRCULATE (INTAKE_REC_ON), set2 = -1 (INVALID_VALUE). Never send 2 (BaseDisp.NO_USED).
+            Float liveIntake = callDatcStatus(ClimateIntakeSpec.DATC_FLAG_INTAKE);
+            ClimateIntakeSpec.Resolution intake = ClimateIntakeSpec.resolve(cmd, liveIntake, snap.get("climate.recirc"));
+            boolean ok = callDatcSetVr(intake.datcFlag, intake.payloadVal, intake.vrSet2)
+                    || callDatcSetFront(intake.datcFlag, intake.payloadVal);
+            return new CommandReply(ok, ok ? intake.okLabel : "DATC unavailable");
         }
         if ("climate_sync_toggle".equals(cmd) || "climate_sync_on".equals(cmd) || "climate_sync_off".equals(cmd)) {
             boolean curSync;
@@ -1622,6 +1633,9 @@ final class DirectCarServiceBridge {
             callIntWrite1(SVC_VR, IFACE_VR, WindowCommandSpec.VR_RL_METHOD, WindowCommandSpec.SINGLE_VENT);
             sleepQuietly(240L);
             callIntWrite1(SVC_VR, IFACE_VR, WindowCommandSpec.VR_RR_METHOD, WindowCommandSpec.SINGLE_VENT);
+        } else if (ok && spec.secondaryVrMethod != null) {
+            sleepQuietly(240L);
+            callIntWrite1(SVC_VR, IFACE_VR, spec.secondaryVrMethod, spec.vrVal);
         } else if (!ok) {
             ok = callIntWrite5(SVC_BCM, IFACE_BCM, "requestWindowAndIMSCmd",
                     spec.bcmDrv, spec.bcmAst, spec.bcmIms, spec.bcmRl, spec.bcmRr);
