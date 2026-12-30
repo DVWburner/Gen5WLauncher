@@ -272,6 +272,12 @@ public final class HorizontalPagerView extends ViewGroup {
         if (!allowSmooth) endSwipe();
     }
 
+    public void returnToHomePage() {
+        // Match addPage's initial selection, skipping leading button-only pages.
+        // The non-animated path also settles any in-flight scroll and indicators.
+        setCurrentPage(swipeableIndices.isEmpty() ? 0 : swipeableIndices.get(0), false);
+    }
+
     public boolean navigateNextSwipeable(boolean smooth) {
         int size = swipeableIndices.size();
         if (size == 0) {

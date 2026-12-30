@@ -283,6 +283,12 @@ public final class LayoutEngine {
             }
         }
 
+        public void returnToHomePage() {
+            if (!pagers.isEmpty()) {
+                pagers.get(0).returnToHomePage();
+            }
+        }
+
         public boolean navigateToPage(String target) {
             if (pagers.isEmpty()) {
                 return false;

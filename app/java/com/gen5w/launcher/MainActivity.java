@@ -227,6 +227,13 @@ public class MainActivity extends Activity implements TelemetryModel.Listener, C
         super.onNewIntent(intent);
         setIntent(intent);
         closeOverlays();
+        // Gen5W Themes opens the Home component explicitly with no action.
+        // A normal resume from another app should keep the current page.
+        if (bindings != null && intent != null
+                && (Intent.ACTION_MAIN.equals(intent.getAction())
+                    || (intent.getAction() == null && intent.getComponent() != null))) {
+            bindings.returnToHomePage();
+        }
         pollSwitcher("STATUS");
     }
 
