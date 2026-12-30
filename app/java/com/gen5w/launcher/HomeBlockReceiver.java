@@ -53,6 +53,7 @@ public final class HomeBlockReceiver extends BroadcastReceiver {
         if (now - lastHandledElapsedMs < DEBOUNCE_MS) {
             return;
         }
+        if (!HomeRequests.begin(now)) return;
         lastHandledElapsedMs = now;
 
         try {
@@ -63,6 +64,8 @@ public final class HomeBlockReceiver extends BroadcastReceiver {
                     | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             context.startActivity(launch);
         } catch (Throwable t) {
+            HomeRequests.clear();
+            lastHandledElapsedMs = 0L;
             Log.w(TAG, "Failed to bring MainActivity to front on HOME_BLOCK: " + t);
         }
     }

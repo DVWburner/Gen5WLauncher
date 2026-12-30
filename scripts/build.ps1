@@ -1080,6 +1080,7 @@ $HostTestSrcs = @(
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\ClimateIntakeSpec.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\UtilityModeSpec.java"),
     (Join-Path $Root "shared\java\com\gen5w\launcher\ipc\WindowCommandSpec.java"),
+    (Join-Path $Root "app\java\com\gen5w\launcher\HomeRequests.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\StoreTlsHelper.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\StoreThemeListing.java"),
     (Join-Path $Root "app\java\com\gen5w\launcher\store\ThemeStoreClient.java"),
@@ -1092,6 +1093,7 @@ Invoke-Checked $Javac (@(
     "-d", $HostTestDir
 ) + $HostTestSrcs) "Compile host unit test suites"
 
+Invoke-Checked $Java @("-ea", "-cp", $HostTestDir, "com.gen5w.launcher.HomeRequestsTest") "Run HomeRequestsTest"
 Invoke-Checked $Java @("-ea", "-cp", $HostTestDir, "ThemeStoreHostTest") "Run ThemeStoreHostTest"
 Invoke-Checked $Java @("-ea", "-cp", $HostTestDir, "com.gen5w.launcher.ipc.HybridEconomyTest") "Run HybridEconomyTest"
 Invoke-Checked $Java @("-ea", "-cp", $HostTestDir, "VisibilityRuleEvaluatorTest") "Run VisibilityRuleEvaluatorTest"
