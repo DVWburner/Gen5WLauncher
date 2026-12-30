@@ -18,6 +18,7 @@ final class SwitcherStateStore {
         boolean userChoseStock;
         boolean autoActivateOnBoot = true;
         int strikes;
+        String lastCountedBootId = "";
         String trippedReason = "";
         String lastEvent = "initialized";
     }
@@ -57,6 +58,7 @@ final class SwitcherStateStore {
             } catch (NumberFormatException ignored) {
                 s.strikes = 0;
             }
+            s.lastCountedBootId = p.getProperty("lastCountedBootId", "");
             s.trippedReason = nonNull(p.getProperty("trippedReason", ""));
             s.lastEvent = nonNull(p.getProperty("lastEvent", "loaded"));
         } catch (IOException e) {
@@ -79,6 +81,7 @@ final class SwitcherStateStore {
         p.setProperty("userChoseStock", Boolean.toString(s.userChoseStock));
         p.setProperty("autoActivateOnBoot", Boolean.toString(s.autoActivateOnBoot));
         p.setProperty("strikes", Integer.toString(Math.max(0, s.strikes)));
+        p.setProperty("lastCountedBootId", nonNull(s.lastCountedBootId));
         p.setProperty("trippedReason", nonNull(s.trippedReason));
         p.setProperty("lastEvent", nonNull(s.lastEvent));
 
